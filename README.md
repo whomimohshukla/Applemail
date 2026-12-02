@@ -2,6 +2,33 @@
 
 **AI-powered company discovery and professional outreach intelligence.**
 
+## Current implementation
+
+The initial application foundation includes a React + TypeScript client and
+an Express + TypeScript API. Accounts use Google or LinkedIn OpenID Connect
+only; there is no password-based signup or login. The API stores users and
+OAuth identities in PostgreSQL with Prisma, and persists sessions in
+PostgreSQL. Signed-in users can update their display name, sign out, or delete
+their account.
+
+### Run locally
+
+1. Install Node.js 20+ and run `npm install` from the repository root.
+2. Create a PostgreSQL database named `applemail`.
+3. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
+   random `SESSION_SECRET` of at least 32 characters, then add the Google and
+   LinkedIn OAuth client credentials.
+4. Register these provider callback URLs:
+   - Google: `http://localhost:4000/api/v1/auth/google/callback`
+   - LinkedIn: `http://localhost:4000/api/v1/auth/linkedin/callback`
+5. Run `npm run db:migrate --workspace server -- --name initial` and then
+   `npm run dev`.
+
+The client is available at `http://localhost:5173`; the API health check is
+`http://localhost:4000/api/v1/health`. OAuth providers must be configured
+before sign-in can be used. In production, serve the client and API over HTTPS
+and configure the API's `CLIENT_URL`, `API_URL`, and `DATABASE_URL` accordingly.
+
 AppleMail helps people discover companies worth contacting, understand
 why those companies may be relevant to their experience, identify the
 right people to approach, and manage thoughtful, evidence-backed
