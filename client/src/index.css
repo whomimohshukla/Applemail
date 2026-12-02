@@ -1,21 +1,168 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap");
 @import "tailwindcss";
 
 @theme {
   --font-sans: "DM Sans", sans-serif;
-  --font-display: "Manrope", sans-serif;
+  --font-display: "DM Sans", sans-serif;
+  --font-mono: "DM Mono", monospace;
+  --font-accent: "Instrument Serif", Georgia, serif;
+  --animate-rise: rise-in 700ms cubic-bezier(.2,.7,.2,1) both;
+  --animate-rise-delayed: rise-in 850ms 120ms cubic-bezier(.2,.7,.2,1) both;
+  --animate-float: float-in 900ms 250ms cubic-bezier(.2,.7,.2,1) both;
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes float-in {
+    from {
+      opacity: 0;
+      transform: translateY(26px) scale(.99);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
 }
 
 @layer base {
   html {
-    min-width: 320px;
+    min-width: 0;
     min-height: 100%;
   }
 
   body {
-    @apply m-0 min-h-screen bg-[#f8f8f7] font-sans text-[#242424] antialiased;
+    @apply m-0 min-h-screen bg-[#faf9f7] font-sans text-neutral-800 antialiased;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     font-optical-sizing: auto;
+  }
+}
+
+.landing-hero {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 5%, rgba(236, 233, 227, .34), transparent 32rem),
+    linear-gradient(180deg, #faf9f7 0%, #faf9f7 72%, rgba(250, 249, 247, 0) 100%);
+}
+
+.landing-grid {
+  z-index: -1;
+  background-image:
+    linear-gradient(rgba(120, 113, 103, .02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 113, 103, .02) 1px, transparent 1px);
+  background-position: center 0;
+  background-size: 40px 40px;
+  mask-image: linear-gradient(to bottom, black 0%, rgba(0, 0, 0, .24) 48%, transparent 88%);
+}
+
+.landing-orb {
+  z-index: -1;
+  background: radial-gradient(circle, rgba(236, 233, 227, .3), rgba(250, 249, 247, 0) 68%);
+}
+
+.nav-link {
+  position: relative;
+  padding-block: 10px;
+  color: #737373;
+  font-size: 13px;
+  transition: color 180ms ease;
+}
+
+.nav-link::after {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  left: 0;
+  height: 1px;
+  content: "";
+  background: #525252;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 220ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.nav-link:hover,
+.nav-link:focus-visible {
+  color: #262626;
+}
+
+.nav-link:hover::after,
+.nav-link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.menu-stroke {
+  transform-origin: center;
+  transition: transform 220ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.menu-stroke-top-open {
+  transform: translateY(4px) rotate(45deg);
+}
+
+.menu-stroke-bottom-open {
+  transform: translateY(-4px) rotate(-45deg);
+}
+
+.mobile-nav {
+  transform-origin: top;
+  animation: nav-menu-in 220ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+.mobile-nav-link {
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: #525252;
+  font-size: 14px;
+  opacity: 0;
+  animation: nav-link-in 240ms cubic-bezier(.2, .7, .2, 1) both;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.mobile-nav-link:hover,
+.mobile-nav-link:focus-visible {
+  background: #f5f5f4;
+  color: #262626;
+}
+
+@keyframes nav-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes nav-link-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

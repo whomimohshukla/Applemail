@@ -14,4 +14,17 @@ const envSchema = z.object({
   LINKEDIN_CLIENT_SECRET: z.string().optional()
 });
 
-export const env = envSchema.parse(process.env);
+const parsedEnv = envSchema.safeParse(process.env);
+
+if (!parsedEnv.success) {
+  const issues = parsedEnv.error.issues
+    .map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`)
+    .join("\n");
+
+  throw new Error(
+    `Server environment configuration is invalid:\n${issues}\n` +
+    "Create server/.env from server/.env.example and fill in the required local settings."
+  );
+}
+
+export const env = parsedEnv.data;

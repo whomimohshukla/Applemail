@@ -11,6 +11,11 @@ API stores users and OAuth identities in PostgreSQL with Prisma, and persists
 sessions in PostgreSQL.
 Signed-in users can update their display name, sign out, or delete their account.
 
+The client uses a small feature-oriented structure: `pages/` holds full
+screens, `components/` holds reusable UI, `lib/` contains API helpers, and
+`types/` contains shared client types. The homepage, company preview, cards,
+navigation, and settings are kept separate rather than combined in `App.tsx`.
+
 ### Run locally
 
 1. Install Node.js 20+ and run `npm install` from the repository root.
