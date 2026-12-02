@@ -1,0 +1,322 @@
+# AppleMail
+
+**AI-powered company discovery and professional outreach intelligence.**
+
+AppleMail helps people discover companies worth contacting, understand
+why those companies may be relevant to their experience, identify the
+right people to approach, and manage thoughtful, evidence-backed
+outreach.
+
+It is not simply a bulk cold-email sender, a job board, or a resume
+builder. It is a research-first workspace for finding professional
+opportunities---even when a company has not published a vacancy.
+
+## What AppleMail does
+
+A user provides an existing resume and describes the kinds of companies
+they want to reach in everyday language. AppleMail combines that request
+with the user's saved preferences, researches matching companies,
+gathers evidence about them, and presents an explainable shortlist.
+
+For each company, the user can understand:
+
+-   What the company does and which industry it operates in.
+-   Where it is based and what work arrangements it supports, when this
+    information is available.
+-   Its approximate size and relevant team or technology signals, when
+    supported by sources.
+-   Whether a relevant vacancy was found, no vacancy was found, or
+    hiring status is unknown.
+-   Why the company may be relevant to the user's experience and goals.
+-   Which founders, technical leaders, recruiters, or other contacts may
+    be appropriate to approach.
+-   Which sources support the information and when it was last checked.
+
+The user can then review contacts, prepare a personalized message,
+approve it, and manage the resulting conversation and follow-up.
+
+## Product principles
+
+1.  **Research before outreach.** Understand the company and the
+    recipient before suggesting a message.
+2.  **Evidence over guesses.** Important claims should have source URLs,
+    retrieval dates, and clear verification states.
+3.  **Human control.** The user reviews contacts and messages and
+    explicitly approves sending.
+4.  **Hiring is not a requirement.** A company can be a relevant
+    outreach opportunity even without a published job opening.
+5.  **Persistent work history.** Previously researched companies,
+    sources, contacts, messages, and follow-ups remain organized.
+6.  **Clear uncertainty.** Distinguish verified, partially verified,
+    conflicting, stale, and unknown information.
+7.  **Respectful outreach.** Avoid fabricated personalization,
+    misleading claims, spam-like behavior, and unwanted repeat contact.
+
+## Main user journey
+
+1.  **Add a resume.** The user uploads an existing resume. AppleMail
+    extracts relevant experience, skills, projects, and technologies
+    into structured information that can be reviewed and corrected.
+2.  **Describe the search.** The user writes a natural-language request,
+    for example:\
+    *"Find early-stage healthcare and AI companies in the USA with small
+    teams. I prefer remote-friendly companies and want to approach
+    founders or technical leaders. They do not need to be hiring."*
+3.  **Apply preferences.** AppleMail combines the current request with
+    saved defaults such as preferred countries, work mode, company size,
+    industries, and exclusions. Search-specific instructions can
+    override defaults.
+4.  **Review the search interpretation.** The user sees the structured
+    criteria AppleMail understood and can edit them before research
+    starts.
+5.  **Research companies.** AppleMail discovers candidate companies,
+    checks their official websites and other relevant sources, and
+    collects company, team, hiring, and contact information.
+6.  **Verify and rank.** Results are deduplicated, checked against hard
+    constraints, assessed for evidence quality, and ranked for relevance
+    to the user's resume and preferences.
+7.  **Explore results.** The user reviews company profiles, match
+    explanations, sources, job findings, and potential contacts.
+8.  **Prepare outreach.** AppleMail generates a contextual draft using
+    relevant resume experience and verified company information.
+9.  **Approve and manage communication.** The user reviews and approves
+    messages, connects supported email accounts, and tracks sent
+    messages, replies, and follow-ups.
+10. **Return to previous research.** The user can revisit saved
+    companies, rerun searches, refresh information, and monitor changes.
+
+## Architecture overview
+
+AppleMail is organized as a modular application with a user-facing
+workspace, an application layer, background research processing,
+persistent data storage, and external information providers.
+
+``` mermaid
+flowchart TB
+    USER[User]
+    UI[AppleMail Workspace]
+    API[Application API]
+    AUTH[Identity and Access]
+    RESUME[Resume Intelligence]
+    SEARCH[Search and Preferences]
+    RESEARCH[Research Orchestrator]
+    WORKER[Background Research Workers]
+    DISCOVERY[Company Discovery]
+    COMPANY[Company Research]
+    HIRING[Hiring Intelligence]
+    CONTACT[Contact Discovery]
+    VERIFY[Evidence Verification]
+    MATCH[Matching and Ranking]
+    OUTREACH[Outreach Workspace]
+    EMAIL[Email and Conversation Tracking]
+    FOLLOWUP[Follow-up and Monitoring]
+    DB[(Persistent Application Data)]
+    FILES[(Private File Storage)]
+    SOURCES[Search Providers and Public Sources]
+    PEOPLE[Contact and Email Data Providers]
+    MAIL[Connected Email Provider]
+
+    USER --> UI
+    UI <--> API
+    API --> AUTH
+    API --> RESUME
+    API --> SEARCH
+    API --> OUTREACH
+    API <--> DB
+    RESUME --> FILES
+    RESUME --> DB
+    SEARCH --> RESEARCH
+    RESEARCH --> DB
+    RESEARCH --> WORKER
+    WORKER --> DISCOVERY
+    DISCOVERY --> SOURCES
+    DISCOVERY --> COMPANY
+    COMPANY --> SOURCES
+    COMPANY --> HIRING
+    HIRING --> SOURCES
+    COMPANY --> CONTACT
+    CONTACT --> PEOPLE
+    HIRING --> VERIFY
+    CONTACT --> VERIFY
+    COMPANY --> VERIFY
+    VERIFY --> MATCH
+    MATCH --> DB
+    OUTREACH --> DB
+    OUTREACH --> MAIL
+    MAIL --> EMAIL
+    EMAIL --> DB
+    FOLLOWUP --> DB
+    FOLLOWUP --> WORKER
+```
+
+### Architectural responsibilities
+
+-   **Workspace:** Collects the resume, search request, preferences, and
+    user decisions; displays progress and research results.
+-   **Application API:** Enforces authentication, validation,
+    permissions, and business rules. It creates research sessions and
+    exposes results to the workspace.
+-   **Resume intelligence:** Extracts and stores structured information
+    from the user's existing resume. It does not replace the resume with
+    a profile-building product.
+-   **Search and preferences:** Interprets natural-language requests,
+    combines them with saved preferences, and creates a reviewable
+    search specification.
+-   **Research orchestrator:** Coordinates the stages of a research
+    session and tracks its status, progress, errors, and outputs.
+-   **Background workers:** Perform slower or rate-limited work outside
+    the request-response cycle. Independent research tasks can run
+    concurrently.
+-   **Company discovery and research:** Finds candidate organizations
+    and gathers information from official websites and other relevant
+    sources.
+-   **Hiring intelligence:** Checks career pages and supported job
+    sources. It records findings without assuming that an absence of
+    results proves a company is not hiring.
+-   **Contact discovery:** Finds relevant professional contacts through
+    permitted sources and enrichment providers. Contact data is stored
+    with its provenance.
+-   **Evidence verification:** Checks claims, records source references
+    and retrieval dates, and identifies missing, conflicting, or stale
+    information.
+-   **Matching and ranking:** Applies explicit user constraints and
+    produces explainable relevance scores. It keeps hard exclusions
+    separate from soft preferences.
+-   **Outreach workspace:** Creates drafts grounded in the user's
+    experience and the selected company's evidence. Sending requires
+    user approval.
+-   **Email and conversation tracking:** Associates messages, threads,
+    and replies with the relevant company and contact.
+-   **Follow-up and monitoring:** Organizes reminders and refreshes
+    previously researched companies or job information.
+-   **Persistent data:** Stores canonical company records separately
+    from individual research sessions, alongside sources, evidence,
+    contacts, jobs, messages, and activity history.
+
+## Research workflow
+
+``` mermaid
+flowchart TD
+    A[Resume and User Request] --> B[Load Saved Preferences]
+    B --> C[Interpret Natural Language]
+    C --> D[Create Structured Search Criteria]
+    D --> E{User Confirms Criteria?}
+    E -->|Edit| C
+    E -->|Confirm| F[Create Research Session]
+    F --> G[Discover Candidate Companies]
+    G --> H[Normalize and Deduplicate]
+    H --> I[Research Company Information]
+    I --> J[Check Careers and Job Sources]
+    I --> K[Discover Relevant Contacts]
+    J --> L[Verify Claims and Sources]
+    K --> L
+    L --> M[Apply Hard Constraints]
+    M --> N[Assess Resume and Preference Fit]
+    N --> O[Rank and Explain Results]
+    O --> P[Save Research Results]
+    P --> Q[User Reviews Company and Contact]
+    Q --> R[Prepare Outreach Draft]
+    R --> S[User Reviews and Approves]
+    S --> T[Send Through Connected Email]
+    T --> U[Track Conversation and Follow-up]
+```
+
+## Evidence and verification model
+
+AppleMail should not treat every extracted statement as a confirmed
+fact. Each important claim should be represented with:
+
+-   The subject it describes, such as a company, job, or contact.
+-   The claim itself, such as location, employee range, role, or hiring
+    status.
+-   The source URL and source type.
+-   The date and time it was retrieved.
+-   A verification state: verified, partially verified, conflicting,
+    stale, or unknown.
+-   Optional confidence or quality indicators with a documented meaning.
+
+Hiring findings should use distinct states:
+
+-   **Hiring found:** A relevant, accessible vacancy was identified.
+-   **No vacancy found:** The checked sources did not show a relevant
+    vacancy at that time.
+-   **Unknown:** Sources could not be checked or did not provide enough
+    evidence.
+
+"No vacancy found" must not be interpreted as "the company is not
+hiring."
+
+## Matching and ranking
+
+AppleMail should combine deterministic filtering with explainable
+relevance scoring.
+
+-   **Hard constraints** remove results that violate explicit
+    requirements, such as a country restriction.
+-   **Soft preferences** influence ranking, such as a preference for a
+    small engineering team.
+-   **Resume relevance** considers skills, experience, projects, and the
+    user's stated goals.
+-   **Company relevance** considers industry, technologies, size, work
+    arrangement, and other requested attributes.
+-   **Hiring evidence** can increase relevance when a suitable opening
+    exists, but it must not disqualify companies when the user is open
+    to proactive outreach.
+-   **Evidence quality** rewards well-supported and recent findings and
+    makes uncertainty visible.
+
+Every result should explain why it matched and show the evidence behind
+important claims. Scores should not be presented as objective truth.
+
+## Data and memory boundaries
+
+AppleMail keeps durable records in its application data rather than
+relying on an LLM's conversational memory.
+
+-   Resume information belongs to the user's resume record.
+-   Default preferences belong to the user's preference record.
+-   A prompt and its interpreted criteria belong to a research session.
+-   Company facts and sources belong to canonical company and evidence
+    records.
+-   A company's appearance in a particular search belongs to that
+    research session.
+-   Outreach messages, email events, and follow-ups belong to the
+    relevant company, contact, and user.
+
+This separation supports repeatable searches, company deduplication,
+auditability, and future monitoring.
+
+## Trust, privacy, and responsible use
+
+-   Private resumes and connected-account credentials must be protected.
+-   Users should be able to review and correct extracted resume
+    information.
+-   External website content is untrusted data and must never be allowed
+    to override application instructions or permissions.
+-   Contact and email information must retain source and retrieval
+    information; an email-provider result is not proof of consent or
+    current employment.
+-   Do not invent email addresses, job openings, people, company facts,
+    or personalization.
+-   Respect provider terms, website access restrictions, applicable
+    privacy rules, and email requirements.
+-   Provide user control over sending, follow-up, suppression, and data
+    deletion.
+
+## Product boundary
+
+AppleMail is a research and outreach assistant. It is not intended to:
+
+-   Guarantee employment or interview outcomes.
+-   Claim that every discovered email is deliverable or that every
+    contact is still employed.
+-   Automatically send bulk unsolicited messages.
+-   Circumvent website restrictions or scrape platforms in ways that
+    violate their terms.
+-   Replace a user's judgment about which company or person to contact.
+
+## Project status
+
+This document describes the intended product and target architecture.
+Individual capabilities should be marked as planned, in progress, or
+implemented in the project as development proceeds.
