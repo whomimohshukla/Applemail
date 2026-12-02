@@ -13,7 +13,7 @@ const providers: Record<OAuthProvider, { issuer: string; clientId?: string; clie
     clientSecret: env.GOOGLE_CLIENT_SECRET
   },
   linkedin: {
-    issuer: "https://www.linkedin.com",
+    issuer: "https://www.linkedin.com/oauth",
     clientId: env.LINKEDIN_CLIENT_ID,
     clientSecret: env.LINKEDIN_CLIENT_SECRET
   }

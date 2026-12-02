@@ -43,7 +43,11 @@ export const startOAuth: RequestHandler<{ provider: string }> = async (req, res,
 
 export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
   try {
-    const provider = req.params.provider as OAuthProvider;
+    const provider = req.params.provider;
+    if (provider !== "google" && provider !== "linkedin") {
+      res.status(404).send("Sign-in provider not found.");
+      return;
+    }
     const oauth = req.session.oauth;
     if (!oauth || oauth.provider !== provider) {
       res.status(400).send("Sign-in session expired. Please try again.");

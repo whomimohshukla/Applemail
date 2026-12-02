@@ -4,12 +4,12 @@
 
 ## Current implementation
 
-The initial application foundation includes a React + TypeScript client and
-an Express + TypeScript API. Accounts use Google or LinkedIn OpenID Connect
-only; there is no password-based signup or login. The API stores users and
-OAuth identities in PostgreSQL with Prisma, and persists sessions in
-PostgreSQL. Signed-in users can update their display name, sign out, or delete
-their account.
+The initial application foundation includes a React + TypeScript client styled
+with Tailwind CSS and an Express + TypeScript API. Accounts use Google or
+LinkedIn OpenID Connect only; there is no password-based signup or login. The
+API stores users and OAuth identities in PostgreSQL with Prisma, and persists
+sessions in PostgreSQL.
+Signed-in users can update their display name, sign out, or delete their account.
 
 ### Run locally
 
