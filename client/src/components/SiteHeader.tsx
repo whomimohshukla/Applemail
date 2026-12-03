@@ -18,7 +18,8 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
               <a className="nav-link" href="#features">Why AppleMail</a>
             </nav>
             <div className="flex items-center gap-2">
-              <a className="inline-flex items-center gap-2 rounded-lg bg-neutral-800 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-neutral-700 max-sm:hidden" href="#get-started">
+              <a className="nav-link max-sm:hidden" href="/login">Sign in</a>
+              <a className="inline-flex items-center gap-2 rounded-lg bg-neutral-800 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-neutral-700 max-sm:hidden" href="/signup">
                 Get started <ArrowUpRight />
               </a>
               <button
@@ -39,7 +40,8 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
               <nav className="mobile-nav absolute right-0 top-[calc(100%+8px)] grid w-[min(20rem,calc(100vw-2rem))] gap-1 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl md:hidden" aria-label="Mobile navigation">
                 <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" style={{ animationDelay: "40ms" }} href="#preview">How it works</a>
                 <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" style={{ animationDelay: "90ms" }} href="#features">Why AppleMail</a>
-                <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" style={{ animationDelay: "140ms" }} href="#get-started">Get started</a>
+                <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" style={{ animationDelay: "140ms" }} href="/login">Sign in</a>
+                <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" style={{ animationDelay: "190ms" }} href="/signup">Get started</a>
               </nav>
             )}
           </>
