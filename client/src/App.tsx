@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { HomePage } from "./pages/HomePage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
+import { AuthPage } from "./pages/AuthPage.js";
 import { request } from "./lib/api.js";
 import type { User } from "./types/user.js";
 
@@ -11,6 +12,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [pathname, setPathname] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const updatePathname = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", updatePathname);
+    return () => window.removeEventListener("popstate", updatePathname);
+  }, []);
 
   const loadUser = useCallback(async () => {
     try {
@@ -89,7 +97,23 @@ export default function App() {
   }
 
   if (!user) {
-    return <HomePage error={error} />;
+    if (pathname === "/login" || pathname === "/signup") {
+      return (
+        <AuthPage
+          mode={pathname === "/signup" ? "signup" : "login"}
+          error={error}
+          onAuthenticated={(authenticatedUser) => {
+            setUser(authenticatedUser);
+            setName(authenticatedUser.name);
+            setError("");
+          }}
+        />
+      );
+    }
+
+    return (
+      <HomePage />
+    );
   }
 
   return (
