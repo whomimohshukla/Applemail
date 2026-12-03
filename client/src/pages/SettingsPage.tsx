@@ -2,7 +2,9 @@ import { SiteHeader } from "../components/SiteHeader.js";
 import type { User } from "../types/user.js";
 
 function providerName(provider: string) {
-  return provider === "google" ? "Google" : "LinkedIn";
+  if (provider === "google") return "Google";
+  if (provider === "linkedin") return "LinkedIn";
+  return "Email";
 }
 
 export function SettingsPage({
