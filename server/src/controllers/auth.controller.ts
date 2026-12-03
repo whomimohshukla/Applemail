@@ -12,7 +12,10 @@ import { env } from "../config/env.js";
 import { emailAuthCache } from "../models/email-auth.cache.js";
 import { getCallbackUrl, getOAuthConfiguration, type OAuthProvider } from "../config/oauth.js";
 import { userModel } from "../models/user.model.js";
-import { getEmailDeliveryConfigurationError, isEmailDeliveryConfigured } from "../services/email.service.js";
+import {
+  getEmailDeliveryConfigurationError,
+  isEmailDeliveryConfigured
+} from "../services/email.service.js";
 import { queueLoginNotification, queueVerificationEmail } from "../services/email-queue.service.js";
 
 const emailCodeRequestSchema = z.object({
@@ -45,6 +48,10 @@ async function establishSession(req: Parameters<RequestHandler>[0], userId: stri
 }
 
 async function notifySuccessfulLogin(email: string, name: string, method: string) {
+  if (!isEmailDeliveryConfigured()) {
+    console.warn("AppleMail login notification was skipped because SMTP is not configured.");
+    return;
+  }
   try {
     await queueLoginNotification(email, name, method);
   } catch (error) {
@@ -186,7 +193,7 @@ export const sendEmailCode: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    res.status(202).json({ message: "If this address can receive email, a verification code is on its way." });
+    res.status(202).json({ message: "Your verification code is queued for delivery." });
   } catch (error) {
     next(error);
   }
