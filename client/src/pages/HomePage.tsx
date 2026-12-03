@@ -1,35 +1,9 @@
-import { authUrl } from "../lib/api.js";
 import { CompanyPreview } from "../components/CompanyPreview.js";
 import { FeatureCard } from "../components/FeatureCard.js";
-import { ArrowDown, ArrowRight, GoogleIcon, LinkedInIcon, LockIcon } from "../components/Icons.js";
+import { ArrowDown, ArrowRight } from "../components/Icons.js";
 import { SiteHeader } from "../components/SiteHeader.js";
 
-function SocialSignIn({ error }: { error: string }) {
-  return (
-    <div id="get-started" className="flex flex-col items-center">
-      <div className="flex flex-wrap justify-center gap-3">
-        <a
-          href={authUrl("google")}
-          className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500 focus-visible:ring-offset-2"
-        >
-          <GoogleIcon /> Continue with Google <ArrowRight />
-        </a>
-        <a
-          href={authUrl("linkedin")}
-          className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-lg border border-neutral-200 bg-white px-5 text-sm font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 focus-visible:ring-offset-2"
-        >
-          <LinkedInIcon /> Continue with LinkedIn
-        </a>
-      </div>
-      <p className="mt-4 flex items-center gap-2 text-xs text-neutral-500">
-        <LockIcon /> Secure sign-in. No password to create.
-      </p>
-      {error && <p className="mt-4 rounded-lg border border-neutral-200 bg-white px-4 py-3 text-sm" role="alert">{error}</p>}
-    </div>
-  );
-}
-
-export function HomePage({ error }: { error: string }) {
+export function HomePage() {
   return (
     <main className="overflow-hidden bg-[#faf9f7] text-neutral-800">
       <SiteHeader />
@@ -49,10 +23,15 @@ export function HomePage({ error }: { error: string }) {
           <p className="animate-rise-delayed mx-auto mt-6 max-w-[650px] text-[16px] leading-[1.85] text-neutral-500 max-sm:mt-5 max-sm:text-[15px] max-sm:leading-7">
             Tell AppleMail what you’re looking for. We help you research relevant companies, understand the evidence behind each match, and find the right people to approach—even when no job is posted.
           </p>
-          <div className="animate-rise-delayed mt-8">
-            <SocialSignIn error={error} />
+          <div className="animate-rise-delayed mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a href="/signup" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700">
+              Get started <ArrowRight />
+            </a>
+            <a href="/login" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-200 bg-white px-5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50">
+              Sign in
+            </a>
           </div>
-          <a href="#preview" className="mt-9 inline-flex items-center gap-2 text-[13px] font-medium text-neutral-500 transition hover:text-neutral-800">
+          <a href="#preview" className="mt-8 inline-flex items-center gap-2 text-[13px] font-medium text-neutral-500 transition hover:text-neutral-800">
             See how AppleMail works <ArrowDown />
           </a>
         </div>
@@ -62,8 +41,8 @@ export function HomePage({ error }: { error: string }) {
         <div className="mx-auto max-w-6xl">
           <div className="mb-7 flex items-end justify-between gap-6 max-sm:flex-col max-sm:items-start max-sm:gap-2">
             <div>
-                <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">FROM YOUR GOALS TO A GROUNDED SHORTLIST</p>
-                <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.04em] max-sm:text-xl">A little more context. A much better first step.</h2>
+              <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">FROM YOUR GOALS TO A GROUNDED SHORTLIST</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.04em] max-sm:text-xl">A little more context. A much better first step.</h2>
             </div>
             <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11px] text-neutral-500">Product preview</span>
           </div>
@@ -108,8 +87,8 @@ export function HomePage({ error }: { error: string }) {
             <p className="text-xs font-medium text-neutral-500">YOUR NEXT CHAPTER, ON YOUR TERMS</p>
             <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.045em]">Find companies worth a closer look.</h2>
           </div>
-          <a href="#get-started" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-4 text-sm font-medium text-white transition hover:bg-neutral-700">
-            Get started <ArrowRight />
+          <a href="/signup" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-4 text-sm font-medium text-white transition hover:bg-neutral-700">
+            Create an account <ArrowRight />
           </a>
         </div>
       </section>
