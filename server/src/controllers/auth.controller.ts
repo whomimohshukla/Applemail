@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import {
@@ -45,16 +45,14 @@ async function establishSession(req: Parameters<RequestHandler>[0], userId: stri
   });
 }
 
-async function notifySuccessfulLogin(email: string, name: string, method: string) {
+function notifySuccessfulLogin(email: string, name: string, method: string) {
   if (!isEmailDeliveryConfigured()) {
     console.warn("AppleMail login notification was skipped because SMTP is not configured.");
     return;
   }
-  try {
-    await queueLoginNotification(email, name, method);
-  } catch (error) {
-    console.error("Could not send AppleMail login notification email.", error);
-  }
+  void queueLoginNotification(email, name, method).catch((error: unknown) => {
+    console.error("Could not queue AppleMail login notification email.", error);
+  });
 }
 
 export const startOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
@@ -145,7 +143,7 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
     });
 
     await establishSession(req, user.id);
-    await notifySuccessfulLogin(user.email, user.name, provider === "google" ? "Google" : "LinkedIn");
+    notifySuccessfulLogin(user.email, user.name, provider === "google" ? "Google" : "LinkedIn");
     res.redirect(env.CLIENT_URL);
   } catch (error) {
     next(error);
@@ -172,11 +170,14 @@ export const sendEmailCode: RequestHandler = async (req, res, next) => {
     const name = input.data.name?.trim() || email;
     const code = randomInt(100_000, 1_000_000).toString();
     const codeHash = hashEmailCode(email, code);
+    const deliveryId = randomUUID();
     const created = await emailAuthCache.createChallenge({
       email,
       name,
       intent: input.data.intent,
-      codeHash
+      codeHash,
+      deliveryId,
+      code
     });
 
     if (!created) {
@@ -185,9 +186,9 @@ export const sendEmailCode: RequestHandler = async (req, res, next) => {
     }
 
     try {
-      await queueVerificationEmail(email, name, code);
+      await queueVerificationEmail(email, name, deliveryId);
     } catch (error) {
-      await emailAuthCache.deleteChallenge(email, codeHash);
+      await emailAuthCache.deleteChallenge(email, codeHash, deliveryId);
       console.error("Could not send AppleMail verification email.", error);
       res.status(503).json({ error: "We could not send your verification email. Check the email settings and try again." });
       return;
@@ -224,7 +225,7 @@ export const verifyEmailCode: RequestHandler = async (req, res, next) => {
     }
 
     await establishSession(req, user.id);
-    await notifySuccessfulLogin(user.email, user.name, "Email");
+    notifySuccessfulLogin(user.email, user.name, "Email");
     res.json({ user: toPublicUser(user, ["email"]) });
   } catch (error) {
     next(error);
