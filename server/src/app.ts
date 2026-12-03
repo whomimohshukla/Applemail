@@ -43,8 +43,12 @@ app.use("/api/v1/users", userRouter);
 app.use((_req, res) => {
   res.status(404).json({ error: "Route not found" });
 });
-app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error(error);
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
   res.status(500).json({ error: "An unexpected server error occurred" });
 });
 

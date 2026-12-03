@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import { redis } from "../config/redis.js";
+
+const challengeLifetimeSeconds = 10 * 60;
+const resendCooldownSeconds = 60;
+const maxAttempts = 5;
+
+const createChallengeScript = `
+  if redis.call("SET", KEYS[2], "1", "EX", ARGV[1], "NX") == false then
+    return 0
+  end
+  redis.call("HSET", KEYS[1],
+    "codeHash", ARGV[2],
+    "name", ARGV[3],
+    "intent", ARGV[4],
+    "attempts", "0")
+  redis.call("EXPIRE", KEYS[1], ARGV[5])
+  return 1
+`;
+
+const consumeChallengeScript = `
+  if redis.call("EXISTS", KEYS[1]) == 0 then
+    return {"expired"}
+  end
+  local attempts = tonumber(redis.call("HGET", KEYS[1], "attempts") or "0")
+  if attempts >= tonumber(ARGV[2]) then
+    redis.call("DEL", KEYS[1], KEYS[2])
+    return {"locked"}
+  end
+  local expectedHash = redis.call("HGET", KEYS[1], "codeHash")
+  if expectedHash ~= ARGV[1] then
+    attempts = redis.call("HINCRBY", KEYS[1], "attempts", 1)
+    if attempts >= tonumber(ARGV[2]) then
+      redis.call("DEL", KEYS[1], KEYS[2])
+      return {"locked"}
+    end
+    return {"invalid"}
+  end
+  local name = redis.call("HGET", KEYS[1], "name")
+  local intent = redis.call("HGET", KEYS[1], "intent")
+  redis.call("DEL", KEYS[1], KEYS[2])
+  return {"verified", name, intent}
+`;
+
+export type EmailAuthIntent = "login" | "signup";
+
+export const emailAuthCache = {
+  async createChallenge(input: {
+    email: string;
+    name: string;
+    intent: EmailAuthIntent;
+    codeHash: string;
+  }) {
+    const [challengeKey, cooldownKey] = getKeys(input.email);
+    const created = await redis.eval(
+      createChallengeScript,
+      2,
+      challengeKey,
+      cooldownKey,
+      String(resendCooldownSeconds),
+      input.codeHash,
+      input.name,
+      input.intent,
+      String(challengeLifetimeSeconds)
+    );
+    return Number(created) === 1;
+  },
+
+  async consumeChallenge(email: string, codeHash: string) {
+    const [challengeKey, cooldownKey] = getKeys(email);
+    const result = await redis.eval(
+      consumeChallengeScript,
+      2,
+      challengeKey,
+      cooldownKey,
+      codeHash,
+      String(maxAttempts)
+    );
+    if (!Array.isArray(result)) {
+      throw new Error("Redis returned an invalid email verification result.");
+    }
+
+    const [status, name, intent] = result.map(String);
+    if (status !== "verified") {
+      return { status } as const;
+    }
+    if (intent !== "login" && intent !== "signup") {
+      throw new Error("Redis returned an invalid email verification intent.");
+    }
+    return { status, name, intent } as const;
+  },
+
+  async deleteChallenge(email: string, codeHash: string) {
+    const [challengeKey, cooldownKey] = getKeys(email);
+    await redis.eval(
+      `
+        if redis.call("HGET", KEYS[1], "codeHash") == ARGV[1] then
+          redis.call("DEL", KEYS[1], KEYS[2])
+        end
+        return 1
+      `,
+      2,
+      challengeKey,
+      cooldownKey,
+      codeHash
+    );
+  }
+};
+
+function getKeys(email: string): [string, string] {
+  const digest = createHash("sha256").update(email).digest("hex");
+  return [`applemail:email-otp:${digest}`, `applemail:email-otp-cooldown:${digest}`];
+}

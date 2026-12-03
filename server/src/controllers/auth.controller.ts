@@ -1,5 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 import type { RequestHandler } from "express";
+import { z } from "zod";
 import {
   authorizationCodeGrant,
   buildAuthorizationUrl,
@@ -8,8 +9,48 @@ import {
   randomState
 } from "openid-client";
 import { env } from "../config/env.js";
+import { emailAuthCache } from "../models/email-auth.cache.js";
 import { getCallbackUrl, getOAuthConfiguration, type OAuthProvider } from "../config/oauth.js";
 import { userModel } from "../models/user.model.js";
+import { getEmailDeliveryConfigurationError, isEmailDeliveryConfigured } from "../services/email.service.js";
+import { queueLoginNotification, queueVerificationEmail } from "../services/email-queue.service.js";
+
+const emailCodeRequestSchema = z.object({
+  intent: z.enum(["login", "signup"]),
+  name: z.string().trim().min(1).max(80).optional(),
+  email: z.string().trim().email().max(254)
+}).strict();
+
+const emailCodeVerifySchema = z.object({
+  email: z.string().trim().email().max(254),
+  code: z.string().regex(/^\d{6}$/)
+}).strict();
+
+function hashEmailCode(email: string, code: string) {
+  return createHmac("sha256", env.SESSION_SECRET).update(`${email}:${code}`).digest("hex");
+}
+
+function toPublicUser(user: { id: string; email: string; name: string }, providers: string[]) {
+  return { id: user.id, email: user.email, name: user.name, providers };
+}
+
+async function establishSession(req: Parameters<RequestHandler>[0], userId: string) {
+  await new Promise<void>((resolve, reject) => {
+    req.session.regenerate((error) => (error ? reject(error) : resolve()));
+  });
+  req.session.userId = userId;
+  await new Promise<void>((resolve, reject) => {
+    req.session.save((error) => (error ? reject(error) : resolve()));
+  });
+}
+
+async function notifySuccessfulLogin(email: string, name: string, method: string) {
+  try {
+    await queueLoginNotification(email, name, method);
+  } catch (error) {
+    console.error("Could not send AppleMail login notification email.", error);
+  }
+}
 
 export const startOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
   try {
@@ -96,14 +137,88 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
       name
     });
 
-    await new Promise<void>((resolve, reject) => {
-      req.session.regenerate((error) => (error ? reject(error) : resolve()));
-    });
-    req.session.userId = user.id;
-    await new Promise<void>((resolve, reject) => {
-      req.session.save((error) => (error ? reject(error) : resolve()));
-    });
+    await establishSession(req, user.id);
+    await notifySuccessfulLogin(user.email, user.name, provider === "google" ? "Google" : "LinkedIn");
     res.redirect(env.CLIENT_URL);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendEmailCode: RequestHandler = async (req, res, next) => {
+  try {
+    const input = emailCodeRequestSchema.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ error: "Enter a valid email address and the requested account details." });
+      return;
+    }
+    if (input.data.intent === "signup" && !input.data.name) {
+      res.status(400).json({ error: "Enter your name to create an account." });
+      return;
+    }
+    if (!isEmailDeliveryConfigured()) {
+      res.status(503).json({ error: `Email sign-in is not configured. ${getEmailDeliveryConfigurationError() ?? "Check SMTP settings in server/.env."}` });
+      return;
+    }
+
+    const email = input.data.email.toLowerCase();
+    const name = input.data.name?.trim() || email;
+    const code = randomInt(100_000, 1_000_000).toString();
+    const codeHash = hashEmailCode(email, code);
+    const created = await emailAuthCache.createChallenge({
+      email,
+      name,
+      intent: input.data.intent,
+      codeHash
+    });
+
+    if (!created) {
+      res.status(429).json({ error: "Please wait a minute before requesting another code." });
+      return;
+    }
+
+    try {
+      await queueVerificationEmail(email, name, code);
+    } catch (error) {
+      await emailAuthCache.deleteChallenge(email, codeHash);
+      console.error("Could not send AppleMail verification email.", error);
+      res.status(503).json({ error: "We could not send your verification email. Check the email settings and try again." });
+      return;
+    }
+
+    res.status(202).json({ message: "If this address can receive email, a verification code is on its way." });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyEmailCode: RequestHandler = async (req, res, next) => {
+  try {
+    const input = emailCodeVerifySchema.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ error: "Enter the email address and six-digit code." });
+      return;
+    }
+
+    const email = input.data.email.toLowerCase();
+    const submittedHash = hashEmailCode(email, input.data.code);
+    const verification = await emailAuthCache.consumeChallenge(email, submittedHash);
+    if (verification.status !== "verified") {
+      res.status(400).json({ error: "That code is invalid or has expired. Request a new one and try again." });
+      return;
+    }
+
+    const user = verification.intent === "signup"
+      ? await userModel.findOrCreateFromVerifiedEmail(email, verification.name)
+      : await userModel.findByEmail(email);
+    if (!user) {
+      res.status(400).json({ error: "That code is invalid or has expired. Request a new one and try again." });
+      return;
+    }
+
+    await establishSession(req, user.id);
+    await notifySuccessfulLogin(user.email, user.name, "Email");
+    res.json({ user: toPublicUser(user, ["email"]) });
   } catch (error) {
     next(error);
   }
@@ -121,14 +236,7 @@ export const getCurrentUser: RequestHandler = async (req, res, next) => {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    res.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        providers: user.identities.map((identity) => identity.provider)
-      }
-    });
+    res.json({ user: toPublicUser(user, user.identities.map((identity) => identity.provider)) });
   } catch (error) {
     next(error);
   }

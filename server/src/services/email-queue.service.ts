@@ -1,0 +1,84 @@
+import { Queue, Worker, type Job } from "bullmq";
+import { redis } from "../config/redis.js";
+import {
+  deliverEmailVerificationCode,
+  deliverLoginNotification
+} from "./email.service.js";
+
+type EmailJob =
+  | { type: "verification"; email: string; name: string; code: string }
+  | { type: "login-notification"; email: string; name: string; method: string };
+
+const queueName = "email";
+const prefix = "applemail";
+const queueConnection = redis.duplicate();
+
+const emailQueue = new Queue<EmailJob>(queueName, {
+  connection: queueConnection,
+  prefix,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: { type: "exponential", delay: 1_000 },
+    removeOnComplete: 1_000,
+    removeOnFail: 2_000
+  }
+});
+
+let worker: Worker<EmailJob> | undefined;
+
+emailQueue.on("error", (error) => {
+  console.error("AppleMail email queue error.", error);
+});
+
+export async function queueVerificationEmail(email: string, name: string, code: string) {
+  const job = await emailQueue.add("verification", {
+    type: "verification",
+    email,
+    name,
+    code
+  });
+  return job.id;
+}
+
+export async function queueLoginNotification(email: string, name: string, method: string) {
+  await emailQueue.add("login-notification", {
+    type: "login-notification",
+    email,
+    name,
+    method
+  });
+}
+
+async function deliver(job: Job<EmailJob>) {
+  if (job.data.type === "verification") {
+    await deliverEmailVerificationCode(job.data.email, job.data.name, job.data.code);
+    return;
+  }
+  await deliverLoginNotification(job.data.email, job.data.name, job.data.method);
+}
+
+export async function startEmailWorker() {
+  await redis.connect();
+  await redis.ping();
+  worker = new Worker<EmailJob>(queueName, deliver, {
+    connection: redis.duplicate(),
+    prefix,
+    concurrency: 5
+  });
+  worker.on("failed", (job, error) => {
+    console.error(`AppleMail email job ${job?.id ?? "unknown"} failed.`, error);
+  });
+  worker.on("error", (error) => {
+    console.error("AppleMail email worker error.", error);
+  });
+  await worker.waitUntilReady();
+}
+
+export async function closeEmailQueue() {
+  await Promise.all([
+    worker?.close(),
+    emailQueue.close(),
+    queueConnection.quit(),
+    redis.quit()
+  ]);
+}

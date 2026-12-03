@@ -16,6 +16,13 @@ export const userModel = {
     });
   },
 
+  findByEmail(email: string) {
+    return prisma.user.findUnique({
+      where: { email },
+      include: { identities: { select: { provider: true } } }
+    });
+  },
+
   updateName(id: string, name: string) {
     return prisma.user.update({ where: { id }, data: { name } });
   },
@@ -67,6 +74,33 @@ export const userModel = {
           }
         }
       });
+    });
+  },
+
+  async findOrCreateFromVerifiedEmail(email: string, name: string) {
+    return prisma.$transaction(async (transaction) => {
+      const user = await transaction.user.upsert({
+        where: { email },
+        create: { email, name },
+        update: {}
+      });
+
+      await transaction.oAuthIdentity.upsert({
+        where: {
+          provider_providerAccountId: {
+            provider: "email",
+            providerAccountId: email
+          }
+        },
+        create: {
+          provider: "email",
+          providerAccountId: email,
+          userId: user.id
+        },
+        update: {}
+      });
+
+      return user;
     });
   }
 };
