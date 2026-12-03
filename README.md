@@ -8,10 +8,13 @@ The initial application foundation includes a React + TypeScript client styled
 with Tailwind CSS and an Express + TypeScript API. Accounts use Google or
 LinkedIn OpenID Connect or passwordless email verification. Email sign-in
 uses a one-time code sent through SMTP; each successful sign-in also triggers
-a security notification to the account email. The API stores users,
-identities, and email verification challenges in PostgreSQL with Prisma, and
-persists sessions in PostgreSQL.
+a security notification to the account email. The API stores users and
+identities in PostgreSQL with Prisma, stores expiring email codes in Redis,
+and sends verification and security emails through a BullMQ worker. Sessions
+remain in PostgreSQL.
 Signed-in users can update their display name, sign out, or delete their account.
+API input is validated with Zod, and Redis-backed per-IP rate limits protect
+the API, OAuth, email-code requests, and email-code verification.
 
 The client uses a small feature-oriented structure: `pages/` holds full
 screens, `components/` holds reusable UI, `lib/` contains API helpers, and
@@ -22,8 +25,10 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
 
 1. Install Node.js 20+ and run `npm install` from the repository root.
 2. Start the dedicated local Redis container with `npm run redis:up`.
-   BullMQ uses this Redis instance for email jobs, and OTP challenges expire
-   automatically from Redis. Stop it with `npm run redis:down`.
+   BullMQ uses this Redis instance for email jobs, while OTP challenges and
+   rate-limit counters use expiring Redis keys; OTP resend throttling is also
+   enforced there. The worker runs with the API, so no separate BullMQ
+   container is needed. Stop Redis with `npm run redis:down`.
 3. Create a PostgreSQL database named `applemail`.
 4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
    random `SESSION_SECRET` of at least 32 characters. Add the Google and

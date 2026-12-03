@@ -29,6 +29,8 @@ const emailCodeVerifySchema = z.object({
   code: z.string().regex(/^\d{6}$/)
 }).strict();
 
+const oauthProviderSchema = z.enum(["google", "linkedin"]);
+
 function toPublicUser(user: { id: string; email: string; name: string }, providers: string[]) {
   return { id: user.id, email: user.email, name: user.name, providers };
 }
@@ -57,11 +59,12 @@ async function notifySuccessfulLogin(email: string, name: string, method: string
 
 export const startOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
   try {
-    const provider = req.params.provider as OAuthProvider;
-    if (provider !== "google" && provider !== "linkedin") {
+    const parsedProvider = oauthProviderSchema.safeParse(req.params.provider);
+    if (!parsedProvider.success) {
       res.status(404).json({ error: "Sign-in provider not found" });
       return;
     }
+    const provider: OAuthProvider = parsedProvider.data;
 
     const configuration = await getOAuthConfiguration(provider);
     const codeVerifier = randomBytes(32).toString("base64url");
@@ -87,11 +90,12 @@ export const startOAuth: RequestHandler<{ provider: string }> = async (req, res,
 
 export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
   try {
-    const provider = req.params.provider;
-    if (provider !== "google" && provider !== "linkedin") {
+    const parsedProvider = oauthProviderSchema.safeParse(req.params.provider);
+    if (!parsedProvider.success) {
       res.status(404).send("Sign-in provider not found.");
       return;
     }
+    const provider: OAuthProvider = parsedProvider.data;
     const oauth = req.session.oauth;
     if (!oauth || oauth.provider !== provider) {
       res.status(400).send("Sign-in session expired. Please try again.");

@@ -78,7 +78,8 @@ async function deliver(job: Job<EmailJob>) {
 }
 
 export async function startEmailWorker() {
-  await redis.connect();
+  // Redis can begin connecting as soon as the rate-limit store issues a command.
+  // PING waits for that connection instead of calling connect() a second time.
   await redis.ping();
   worker = new Worker<EmailJob>(queueName, deliver, {
     connection: redis.duplicate(),
