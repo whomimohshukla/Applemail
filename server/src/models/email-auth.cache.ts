@@ -16,6 +16,7 @@ const createChallengeScript = `
     "intent", ARGV[4],
     "attempts", "0")
   redis.call("EXPIRE", KEYS[1], ARGV[5])
+  redis.call("SET", KEYS[3], ARGV[6], "EX", ARGV[5])
   return 1
 `;
 
@@ -55,18 +56,22 @@ export const emailAuthCache = {
     name: string;
     intent: EmailAuthIntent;
     codeHash: string;
+    deliveryId: string;
+    code: string;
   }) {
     const [challengeKey, cooldownKey] = getKeys(input.email);
     const created = await redis.eval(
       createChallengeScript,
-      2,
+      3,
       challengeKey,
       cooldownKey,
+      getDeliveryCodeKey(input.deliveryId),
       String(resendCooldownSeconds),
       input.codeHash,
       input.name,
       input.intent,
-      String(challengeLifetimeSeconds)
+      String(challengeLifetimeSeconds),
+      input.code
     );
     return Number(created) === 1;
   },
@@ -100,18 +105,19 @@ export const emailAuthCache = {
     return await redis.hget(challengeKey, "codeHash") === codeHash;
   },
 
-  async deleteChallenge(email: string, codeHash: string) {
+  async deleteChallenge(email: string, codeHash: string, deliveryId: string) {
     const [challengeKey, cooldownKey] = getKeys(email);
     await redis.eval(
       `
         if redis.call("HGET", KEYS[1], "codeHash") == ARGV[1] then
-          redis.call("DEL", KEYS[1], KEYS[2])
+          redis.call("DEL", KEYS[1], KEYS[2], KEYS[3])
         end
         return 1
       `,
-      2,
+      3,
       challengeKey,
       cooldownKey,
+      getDeliveryCodeKey(deliveryId),
       codeHash
     );
   }
@@ -120,4 +126,8 @@ export const emailAuthCache = {
 function getKeys(email: string): [string, string] {
   const digest = createHash("sha256").update(email).digest("hex");
   return [`applemail:email-otp:${digest}`, `applemail:email-otp-cooldown:${digest}`];
+}
+
+function getDeliveryCodeKey(deliveryId: string) {
+  return `applemail:verification-email:${deliveryId}`;
 }
