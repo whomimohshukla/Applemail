@@ -27,25 +27,22 @@ export function SettingsPage({
   onDelete: () => void;
 }) {
   return (
-    <main className="min-h-screen bg-white text-neutral-800">
+    <main className="min-h-screen bg-[#faf9f7] text-neutral-800">
       <SiteHeader signedIn />
-      <section className="mx-auto grid w-full max-w-6xl grid-cols-[220px_minmax(0,650px)] justify-center gap-16 px-6 py-16 max-md:grid-cols-1 max-md:gap-8 max-md:py-10">
-        <aside>
-          <p className="mb-4 text-[10px] font-semibold tracking-[.2em] text-neutral-500">WORKSPACE</p>
+      <section className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-[220px_minmax(0,650px)] justify-center gap-16 px-6 py-16 max-md:grid-cols-1 max-md:gap-8 max-md:py-10">
+        <aside className="max-md:rounded-xl max-md:border max-md:border-neutral-200 max-md:bg-white max-md:p-5">
+          <p className="mb-3 font-mono text-[10px] font-medium tracking-[.16em] text-neutral-500">WORKSPACE / ACCOUNT</p>
           <h1 className="mb-2 font-display text-4xl font-semibold tracking-[-.06em]">Settings</h1>
-          <p className="mb-8 text-sm leading-6 text-neutral-500 max-md:mb-4">Manage your profile and account access.</p>
-          <div className="flex items-center gap-3 rounded-xl bg-neutral-100 px-4 py-3 text-sm font-medium">
-            <span aria-hidden="true">◉</span> Profile
-          </div>
+          <p className="mb-8 text-sm leading-6 text-neutral-500 max-md:mb-0">Manage your profile and account access.</p>
         </aside>
         <div className="grid content-start gap-4">
-          <section className="rounded-2xl border border-neutral-200 bg-white p-7 max-sm:p-5">
+          <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">
             <div className="mb-6 flex items-start justify-between">
               <div>
                 <h2 className="font-display text-lg font-semibold tracking-tight">Personal details</h2>
                 <p className="mt-1 text-sm leading-6 text-neutral-500">Your name is shown across your AppleMail workspace.</p>
               </div>
-              <div className="grid size-10 place-items-center rounded-full bg-neutral-100 text-sm font-semibold">
+              <div className="grid size-10 place-items-center rounded-xl border border-neutral-200 bg-[#f5f4f1] font-display text-sm font-semibold text-neutral-600">
                 {(user.name[0] ?? "A").toUpperCase()}
               </div>
             </div>
@@ -63,18 +60,18 @@ export function SettingsPage({
             </form>
           </section>
 
-          <section className="rounded-2xl border border-neutral-200 bg-white p-7 max-sm:p-5">
+          <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">
             <h2 className="font-display text-lg font-semibold tracking-tight">Sign-in method</h2>
             <p className="mb-5 mt-1 text-sm leading-6 text-neutral-500">Your account is connected with {user.providers.map(providerName).join(" and ")}.</p>
-            <div className="flex min-h-11 items-center gap-3 rounded-lg bg-neutral-50 px-3 text-sm">
-              <span className="text-neutral-700">✓</span>
+            <div className="flex min-h-11 items-center gap-3 rounded-lg border border-neutral-200 bg-[#faf9f7] px-3 text-sm">
+              <span className="grid size-6 place-items-center rounded-full bg-white text-xs text-neutral-700 shadow-sm">✓</span>
               <span>{user.providers.map(providerName).join(" · ")}</span>
               <span className="ml-auto text-xs text-neutral-500">Connected</span>
             </div>
             <button className="mt-5 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm font-medium transition hover:bg-neutral-50 disabled:opacity-40" onClick={onSignOut} disabled={busy}>Sign out</button>
           </section>
 
-          <section className="rounded-2xl border border-neutral-200 bg-white p-7 max-sm:p-5">
+          <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">
             <h2 className="font-display text-lg font-semibold tracking-tight">Delete account</h2>
             <p className="mb-5 mt-1 text-sm leading-6 text-neutral-500">Permanently remove your account and its connected sign-in records.</p>
             <button className="rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-medium transition hover:bg-neutral-100 disabled:opacity-40" onClick={onDelete} disabled={busy}>Delete account</button>

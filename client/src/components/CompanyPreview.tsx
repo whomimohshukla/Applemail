@@ -46,10 +46,10 @@ export function CompanyPreview() {
             </div>
             <button className="rounded-lg border border-neutral-200 px-3 py-2 text-[11px] text-neutral-600">Best fit ↓</button>
           </div>
-          <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-1">
-            <CompanyCard initials="N" company="Northstar Energy" category="Climate technology" note="Building software for a cleaner grid." score="94" tags={["Grid intelligence", "Series A"]} />
-            <CompanyCard initials="F" company="Fieldnote AI" category="Applied AI" note="Making field operations more intelligent." score="89" tags={["Applied AI", "Remote"]} featured />
-            <CompanyCard initials="C" company="Common Ground" category="Climate data" note="Turning climate data into clear decisions." score="86" tags={["Data platform", "Small team"]} />
+          <div className="grid grid-cols-3 items-stretch gap-3 max-lg:grid-cols-1">
+            <CompanyCard initials="N" company="Northstar Energy" category="Climate technology" note="Building software for a cleaner grid." fitLabel="Potential fit" reason="Climate focus and grid software align with this example search." tags={["Grid intelligence", "Series A"]} />
+            <CompanyCard initials="F" company="Fieldnote AI" category="Applied AI" note="Making field operations more intelligent." fitLabel="Worth exploring" reason="A small, remote-friendly team working on applied AI." tags={["Applied AI", "Remote"]} featured />
+            <CompanyCard initials="C" company="Common Ground" category="Climate data" note="Turning climate data into clear decisions." fitLabel="Related signal" reason="Climate data could connect with the experience in your brief." tags={["Data platform", "Small team"]} />
           </div>
           <div className="mt-4 flex items-start gap-3 rounded-xl bg-neutral-50 px-4 py-3 text-xs leading-5 text-neutral-500">
             <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white text-neutral-700 shadow-sm"><ShieldIcon /></span>

@@ -42,7 +42,7 @@ export function HomePage({ error }: { error: string }) {
             <span className="size-1.5 rounded-full bg-neutral-700" />
             RESEARCH-LED COMPANY DISCOVERY
           </div>
-          <h1 className="animate-rise-delayed mx-auto mt-8 max-w-4xl font-display text-[clamp(3.2rem,7vw,5.6rem)] font-medium leading-[1.04] tracking-[-.065em]">
+          <h1 className="animate-rise-delayed mx-auto mt-8 max-w-4xl font-display text-[clamp(3.2rem,7vw,5.6rem)] font-medium leading-[1.04] tracking-[-.065em] max-sm:text-[clamp(2.65rem,12vw,3.4rem)]">
             Find companies worth knowing.<br className="max-sm:hidden" />
             <span className="font-accent text-[1.12em] italic tracking-[-.045em] text-neutral-500"> Understand why they fit.</span>
           </h1>
@@ -67,13 +67,13 @@ export function HomePage({ error }: { error: string }) {
             </div>
             <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11px] text-neutral-500">Product preview</span>
           </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-2 shadow-[0_24px_70px_-45px_rgba(47,43,38,.22)] sm:p-3">
+          <div className="rounded-2xl border border-neutral-200/90 bg-white/80 p-2 shadow-[0_24px_70px_-45px_rgba(47,43,38,.18)] sm:p-3">
             <CompanyPreview />
           </div>
         </div>
       </section>
 
-      <section id="features" className="border-y border-neutral-200/80 bg-white px-6 py-20 max-sm:px-4 max-sm:py-14">
+      <section id="features" className="border-y border-neutral-200/80 bg-white/75 px-6 py-20 max-sm:px-4 max-sm:py-14">
         <div className="mx-auto max-w-6xl">
           <div className="mb-9 max-w-xl">
             <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">A SIMPLE, RESEARCH-FIRST WORKFLOW</p>
@@ -103,7 +103,7 @@ export function HomePage({ error }: { error: string }) {
       </section>
 
       <section className="px-6 py-20 max-sm:px-4 max-sm:py-14">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-[#f3f2f0] px-9 py-9 md:flex-row max-sm:items-start max-sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-gradient-to-br from-white to-[#f0efec] px-9 py-9 shadow-[0_18px_45px_-40px_rgba(0,0,0,.3)] md:flex-row max-sm:items-start max-sm:px-6">
           <div>
             <p className="text-xs font-medium text-neutral-500">YOUR NEXT CHAPTER, ON YOUR TERMS</p>
             <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.045em]">Find companies worth a closer look.</h2>

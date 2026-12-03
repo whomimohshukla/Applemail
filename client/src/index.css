@@ -45,6 +45,11 @@
     text-rendering: optimizeLegibility;
     font-optical-sizing: auto;
   }
+
+  ::selection {
+    color: #292524;
+    background: #e7e5e4;
+  }
 }
 
 .landing-hero {
