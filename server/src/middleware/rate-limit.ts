@@ -48,7 +48,9 @@ export const apiRateLimiter = createRateLimiter(
   15 * 60 * 1000,
   120,
   "Too many requests. Please try again later.",
-  (req) => req.path === "/health"
+  (req) =>
+    req.path === "/health" ||
+    /^\/auth\/(?:email\/(?:code|verify)|(?:google|linkedin)(?:\/callback)?)$/.test(req.path)
 );
 
 export const oauthRateLimiter = createRateLimiter(
