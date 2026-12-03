@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Queue, Worker, type Job } from "bullmq";
 import { redis } from "../config/redis.js";
+import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
 import {
   deliverEmailVerificationCode,
   deliverLoginNotification
@@ -65,6 +66,10 @@ async function deliver(job: Job<EmailJob>) {
     if (!code) {
       throw new Error("The queued verification code has expired.");
     }
+    if (!await emailAuthCache.isChallengeCurrent(job.data.email, hashEmailCode(job.data.email, code))) {
+      await redis.del(codeKey);
+      return;
+    }
     await deliverEmailVerificationCode(job.data.email, job.data.name, code);
     await redis.del(codeKey);
     return;
@@ -95,10 +100,12 @@ export async function startEmailWorker() {
 }
 
 export async function closeEmailQueue() {
+  const closeMainRedis = redis.status === "ready"
+    ? redis.quit()
+    : Promise.resolve(redis.disconnect());
   await Promise.all([
     worker?.close(),
     emailQueue.close(),
-    queueConnection.quit(),
-    redis.quit()
+    closeMainRedis
   ]);
 }

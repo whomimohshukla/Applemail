@@ -21,19 +21,22 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
 ### Run locally
 
 1. Install Node.js 20+ and run `npm install` from the repository root.
-2. Create a PostgreSQL database named `applemail`.
-3. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
+2. Start the dedicated local Redis container with `npm run redis:up`.
+   BullMQ uses this Redis instance for email jobs, and OTP challenges expire
+   automatically from Redis. Stop it with `npm run redis:down`.
+3. Create a PostgreSQL database named `applemail`.
+4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
    random `SESSION_SECRET` of at least 32 characters. Add the Google and
    LinkedIn OAuth credentials if you want those sign-in options.
-4. Register these provider callback URLs:
+5. Register these provider callback URLs:
    - Google: `http://localhost:4000/api/v1/auth/google/callback`
    - LinkedIn: `http://localhost:4000/api/v1/auth/linkedin/callback`
-5. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
+6. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
    `SMTP_PASSWORD`, and `SMTP_FROM` with your mail provider's settings
    (`SMTP_PASS` is also accepted). SMTP is required for email verification and
    login notification emails. For providers that use an account password, use
    an app-specific password where available; never commit `server/.env`.
-6. Run `npm run db:migrate --workspace server -- --name initial` and then
+7. Run `npm run db:migrate --workspace server -- --name initial` and then
    `npm run dev`.
 
 The client is available at `http://localhost:5173`; the API health check is

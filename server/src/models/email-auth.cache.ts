@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { redis } from "../config/redis.js";
+import { env } from "../config/env.js";
 
 const challengeLifetimeSeconds = 10 * 60;
 const resendCooldownSeconds = 60;
@@ -43,6 +44,10 @@ const consumeChallengeScript = `
 `;
 
 export type EmailAuthIntent = "login" | "signup";
+
+export function hashEmailCode(email: string, code: string) {
+  return createHmac("sha256", env.SESSION_SECRET).update(`${email}:${code}`).digest("hex");
+}
 
 export const emailAuthCache = {
   async createChallenge(input: {
@@ -88,6 +93,11 @@ export const emailAuthCache = {
       throw new Error("Redis returned an invalid email verification intent.");
     }
     return { status, name, intent } as const;
+  },
+
+  async isChallengeCurrent(email: string, codeHash: string) {
+    const [challengeKey] = getKeys(email);
+    return await redis.hget(challengeKey, "codeHash") === codeHash;
   },
 
   async deleteChallenge(email: string, codeHash: string) {

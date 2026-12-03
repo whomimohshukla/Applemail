@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import {
@@ -9,7 +9,7 @@ import {
   randomState
 } from "openid-client";
 import { env } from "../config/env.js";
-import { emailAuthCache } from "../models/email-auth.cache.js";
+import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
 import { getCallbackUrl, getOAuthConfiguration, type OAuthProvider } from "../config/oauth.js";
 import { userModel } from "../models/user.model.js";
 import {
@@ -28,10 +28,6 @@ const emailCodeVerifySchema = z.object({
   email: z.string().trim().email().max(254),
   code: z.string().regex(/^\d{6}$/)
 }).strict();
-
-function hashEmailCode(email: string, code: string) {
-  return createHmac("sha256", env.SESSION_SECRET).update(`${email}:${code}`).digest("hex");
-}
 
 function toPublicUser(user: { id: string; email: string; name: string }, providers: string[]) {
   return { id: user.id, email: user.email, name: user.name, providers };

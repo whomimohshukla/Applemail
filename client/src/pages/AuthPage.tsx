@@ -5,6 +5,15 @@ import type { User } from "../types/user.js";
 
 type AuthMode = "login" | "signup";
 
+function LoadingSpinner() {
+  return (
+    <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle className="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" />
+      <path className="opacity-90" fill="currentColor" d="M12 3a9 9 0 0 1 9 9h-3a6 6 0 0 0-6-6V3Z" />
+    </svg>
+  );
+}
+
 export function AuthPage({
   mode,
   error,
@@ -19,7 +28,8 @@ export function AuthPage({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"send" | "verify" | null>(null);
+  const busy = busyAction !== null;
   const [formError, setFormError] = useState("");
   const [status, setStatus] = useState("");
   const [resendIn, setResendIn] = useState(0);
@@ -32,7 +42,7 @@ export function AuthPage({
 
   async function sendCode(event?: React.FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    setBusy(true);
+    setBusyAction("send");
     setFormError("");
     setStatus("");
     try {
@@ -43,17 +53,17 @@ export function AuthPage({
       setStep("code");
       setCode("");
       setResendIn(60);
-      setStatus(`Enter the six-digit code we sent to ${email}.`);
+      setStatus(`Your verification email is queued. It can take a few moments to arrive at ${email}.`);
     } catch (sendError) {
       setFormError(sendError instanceof Error ? sendError.message : "Could not send a verification code.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
   async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
+    setBusyAction("verify");
     setFormError("");
     try {
       const result = await request<{ user: User }>("/auth/email/verify", {
@@ -64,7 +74,7 @@ export function AuthPage({
     } catch (verifyError) {
       setFormError(verifyError instanceof Error ? verifyError.message : "Could not verify the code.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -80,7 +90,7 @@ export function AuthPage({
         <section className="rounded-2xl border border-neutral-200/90 bg-white p-8 shadow-[0_24px_70px_-45px_rgba(47,43,38,.22)] max-sm:p-6">
           <div className="mb-7 text-center">
             <p className="font-mono text-[10px] font-medium tracking-[.14em] text-neutral-500">
-              {step === "code" ? "EMAIL VERIFICATION" : isSignup ? "CREATE YOUR ACCOUNT" : "WELCOME BACK"}
+              {step === "code" ? "STEP 2 OF 2 · EMAIL VERIFICATION" : isSignup ? "STEP 1 OF 2 · CREATE YOUR ACCOUNT" : "STEP 1 OF 2 · WELCOME BACK"}
             </p>
             <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-.055em]">
               {step === "code" ? "Check your inbox" : isSignup ? "Start with a clear next step." : "Sign in to AppleMail."}
@@ -127,6 +137,7 @@ export function AuthPage({
                       autoFocus
                       className="h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-normal text-neutral-800 outline-none transition placeholder:text-neutral-400 focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
                       value={name}
+                      disabled={busy}
                       onChange={(event) => setName(event.target.value)}
                       maxLength={80}
                       required
@@ -143,6 +154,7 @@ export function AuthPage({
                     autoFocus={!isSignup}
                     className="h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-normal text-neutral-800 outline-none transition placeholder:text-neutral-400 focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
                     value={email}
+                    disabled={busy}
                     onChange={(event) => setEmail(event.target.value)}
                     maxLength={254}
                     required
@@ -152,9 +164,12 @@ export function AuthPage({
                 <button
                   type="submit"
                   disabled={busy}
+                  aria-busy={busy}
                   className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700 disabled:cursor-wait disabled:opacity-60"
                 >
-                  {busy ? "Sending code..." : isSignup ? "Create account" : "Continue with email"} <ArrowRight />
+                  {busy && <LoadingSpinner />}
+                  {busy ? "Sending code..." : isSignup ? "Create account" : "Continue with email"}
+                  {!busy && <ArrowRight />}
                 </button>
               </form>
             </>
@@ -170,6 +185,7 @@ export function AuthPage({
                   autoFocus
                   className="h-14 rounded-lg border border-neutral-200 bg-white px-3 text-center font-mono text-2xl tracking-[.4em] text-neutral-800 outline-none transition focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
                   value={code}
+                  disabled={busy}
                   onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
                   required
                   minLength={6}
@@ -179,26 +195,33 @@ export function AuthPage({
                 />
               </label>
               <p id="code-expiry" className="-mt-2 text-xs text-neutral-500">The code expires in 10 minutes.</p>
+              <p className="rounded-lg bg-[#faf9f7] px-3 py-2.5 text-xs leading-5 text-neutral-600" role="status">
+                Your code is being delivered. Check your inbox and spam folder.
+              </p>
               <button
                 type="submit"
                 disabled={busy || code.length !== 6}
+                aria-busy={busy}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? "Verifying..." : "Verify and continue"} <ArrowRight />
+                {busyAction === "verify" && <LoadingSpinner />}
+                {busyAction === "verify" ? "Verifying code..." : "Verify and continue"}
+                {busyAction !== "verify" && <ArrowRight />}
               </button>
               <div className="flex items-center justify-between gap-3 text-xs text-neutral-500">
                 <button type="button" className="rounded py-1 underline-offset-4 hover:text-neutral-800 hover:underline" onClick={() => { setStep("details"); setCode(""); setFormError(""); setStatus(""); }}>
                   Use a different email
                 </button>
                 <button type="button" className="rounded py-1 underline-offset-4 hover:text-neutral-800 hover:underline disabled:cursor-not-allowed disabled:text-neutral-400" disabled={busy || resendIn > 0} onClick={() => void sendCode()}>
-                  {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
+                  {busyAction === "send" && <LoadingSpinner />}
+                  {busyAction === "send" ? "Sending new code..." : resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
                 </button>
               </div>
             </form>
           )}
 
           {(formError || error) && <p className="mt-4 rounded-lg border border-neutral-200 bg-[#faf9f7] px-4 py-3 text-sm" role="alert">{formError || error}</p>}
-          {status && <p className="sr-only" role="status">{status}</p>}
+          {status && step === "code" && <p className="sr-only" role="status">{status}</p>}
 
           {step === "details" && (
             <p className="mt-5 flex items-center justify-center gap-2 text-xs text-neutral-500">
