@@ -16,6 +16,9 @@ const transporter = smtpConfigured
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
+      pool: true,
+      maxConnections: 5,
+      maxMessages: 100,
       ...(hasSmtpUser && smtpPassword
         ? { auth: { user: env.SMTP_USER, pass: smtpPassword } }
         : {})

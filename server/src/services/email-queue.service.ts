@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Queue, Worker, type Job } from "bullmq";
 import { redis } from "../config/redis.js";
 import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
@@ -32,22 +31,14 @@ emailQueue.on("error", (error) => {
   console.error("AppleMail email queue error.", error);
 });
 
-export async function queueVerificationEmail(email: string, name: string, code: string) {
-  const deliveryId = randomUUID();
-  const codeKey = `applemail:verification-email:${deliveryId}`;
-  await redis.set(codeKey, code, "EX", 10 * 60);
-  try {
-    const job = await emailQueue.add("verification", {
-      type: "verification",
-      email,
-      name,
-      deliveryId
-    });
-    return job.id;
-  } catch (error) {
-    await redis.del(codeKey);
-    throw error;
-  }
+export async function queueVerificationEmail(email: string, name: string, deliveryId: string) {
+  const job = await emailQueue.add("verification", {
+    type: "verification",
+    email,
+    name,
+    deliveryId
+  });
+  return job.id;
 }
 
 export async function queueLoginNotification(email: string, name: string, method: string) {
