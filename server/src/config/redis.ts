@@ -1,12 +1,12 @@
-import IORedis from "ioredis";
+import { Redis } from "ioredis";
 import { env } from "./env.js";
 
-export const redis = new IORedis(env.REDIS_URL, {
+export const redis = new Redis(env.REDIS_URL, {
   maxRetriesPerRequest: null,
   enableReadyCheck: true,
   lazyConnect: true
 });
 
-redis.on("error", (error) => {
+redis.on("error", (error: Error) => {
   console.error("AppleMail Redis connection error.", error);
 });

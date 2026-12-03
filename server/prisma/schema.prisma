@@ -28,18 +28,6 @@ model OAuthIdentity {
   @@index([userId])
 }
 
-model EmailVerificationChallenge {
-  email     String   @id
-  name      String
-  intent    String   @default("signup")
-  codeHash  String
-  attempts  Int      @default(0)
-  createdAt DateTime @default(now())
-  expiresAt DateTime
-
-  @@index([expiresAt])
-}
-
 model UserSession {
   sid    String   @id(map: "session_pkey") @db.VarChar
   sess   Json     @db.Json
