@@ -15,9 +15,10 @@ resume profiles, and account data are stored in PostgreSQL with Prisma.
 Resume text is split into overlapping chunks and relevant excerpts are ranked
 against the current search request before they are sent to the AI research
 agent. The agent uses the Vercel AI SDK ToolLoopAgent with Tavily web search.
-The first model choices are OpenAI GPT-6.1 Terra, Anthropic Claude Haiku 5.5,
-and Google Gemini 3.1 Flash Lite through AI Gateway. Model calls and live web
-search require server-side API keys; keys are never sent to the browser.
+The first direct model choices are OpenAI GPT-4.1 mini and Google Gemini 2.5
+Flash. Configure `OPENAI_API_KEY` and/or `GOOGLE_GENERATIVE_AI_API_KEY` to show
+the corresponding models in the workspace. Model calls and live web search
+require server-side API keys; keys are never sent to the browser.
 Company results are limited to evidence returned by web search, but should be
 checked by the user before acting on them.
 
@@ -42,9 +43,10 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
 3. Create a PostgreSQL database named `applemail`.
 4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
    random `SESSION_SECRET` of at least 32 characters. Add
-   `AI_GATEWAY_API_KEY` and `TAVILY_API_KEY` to enable resume analysis and
-   company research. Add the Google and LinkedIn OAuth credentials if you want
-   those sign-in options.
+   `OPENAI_API_KEY` and/or `GOOGLE_GENERATIVE_AI_API_KEY` to enable resume
+   analysis, and `TAVILY_API_KEY` to enable company web search. Add the Google
+   and LinkedIn OAuth credentials if you want those sign-in options. Google
+   sign-in (`GOOGLE_CLIENT_ID`) is separate from the Gemini model key.
 5. Register these provider callback URLs:
    - Google: `http://localhost:4000/api/v1/auth/google/callback`
    - LinkedIn: `http://localhost:4000/api/v1/auth/linkedin/callback`
