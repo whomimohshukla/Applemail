@@ -4,17 +4,27 @@
 
 ## Current implementation
 
-The initial application foundation includes a React + TypeScript client styled
-with Tailwind CSS and an Express + TypeScript API. Accounts use Google or
-LinkedIn OpenID Connect or passwordless email verification. Email sign-in
-uses a one-time code sent through SMTP; each successful sign-in also triggers
-a security notification to the account email. The API stores users and
-identities in PostgreSQL with Prisma, stores expiring email codes in Redis,
-and sends verification and security emails through a BullMQ worker. Sessions
-remain in PostgreSQL.
-Signed-in users can update their display name, sign out, or delete their account.
-API input is validated with Zod, and Redis-backed per-IP rate limits protect
-the API, OAuth, email-code requests, and email-code verification.
+AppleMail includes a React + TypeScript client styled with Tailwind CSS and an
+Express + TypeScript API. Accounts use Google or LinkedIn OpenID Connect or
+passwordless email verification. Signed-in users can upload a PDF or DOCX
+resume, review its extracted profile, edit a company-research prompt, choose an
+AI model, and search public sources for matching companies. Results include
+source links, fit explanations, and team/location evidence. Research history,
+resume profiles, and account data are stored in PostgreSQL with Prisma.
+
+Resume text is split into overlapping chunks and relevant excerpts are ranked
+against the current search request before they are sent to the AI research
+agent. The agent uses the Vercel AI SDK ToolLoopAgent with Tavily web search.
+The first model choices are OpenAI GPT-6.1 Terra, Anthropic Claude Haiku 5.5,
+and Google Gemini 3.1 Flash Lite through AI Gateway. Model calls and live web
+search require server-side API keys; keys are never sent to the browser.
+Company results are limited to evidence returned by web search, but should be
+checked by the user before acting on them.
+
+Email sign-in uses a one-time code sent through SMTP; successful sign-ins queue
+a security notification. Expiring codes and rate limits use Redis, and email
+delivery uses a BullMQ worker. Sessions remain in PostgreSQL. API input is
+validated with Zod.
 
 The client uses a small feature-oriented structure: `pages/` holds full
 screens, `components/` holds reusable UI, `lib/` contains API helpers, and
@@ -31,8 +41,10 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
    container is needed. Stop Redis with `npm run redis:down`.
 3. Create a PostgreSQL database named `applemail`.
 4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
-   random `SESSION_SECRET` of at least 32 characters. Add the Google and
-   LinkedIn OAuth credentials if you want those sign-in options.
+   random `SESSION_SECRET` of at least 32 characters. Add
+   `AI_GATEWAY_API_KEY` and `TAVILY_API_KEY` to enable resume analysis and
+   company research. Add the Google and LinkedIn OAuth credentials if you want
+   those sign-in options.
 5. Register these provider callback URLs:
    - Google: `http://localhost:4000/api/v1/auth/google/callback`
    - LinkedIn: `http://localhost:4000/api/v1/auth/linkedin/callback`
@@ -53,6 +65,8 @@ API over HTTPS and configure the API's `CLIENT_URL`, `API_URL`, and
 The public landing page keeps product information separate from authentication.
 Use `/signup` to create an account with a name and verified email, or `/login`
 to sign in with a verified email. Both screens also offer Google and LinkedIn.
+After signing in, use `/workspace` to upload a resume and run company research;
+`/settings` manages account details.
 
 AppleMail helps people discover companies worth contacting, understand
 why those companies may be relevant to their experience, identify the
