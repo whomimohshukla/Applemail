@@ -46,7 +46,11 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
    `OPENAI_API_KEY` and/or `GOOGLE_GENERATIVE_AI_API_KEY` to enable resume
    analysis, and `TAVILY_API_KEY` to enable company web search. Add the Google
    and LinkedIn OAuth credentials if you want those sign-in options. Google
-   sign-in (`GOOGLE_CLIENT_ID`) is separate from the Gemini model key.
+   sign-in (`GOOGLE_CLIENT_ID`) is separate from the Gemini model key. Create
+   model keys from [OpenAI Platform](https://platform.openai.com/api-keys) and
+   [Google AI Studio](https://aistudio.google.com/apikey); put them only in
+   `server/.env` and restart the API. The workspace only lists providers whose
+   key is configured.
 5. Register these provider callback URLs:
    - Google: `http://localhost:4000/api/v1/auth/google/callback`
    - LinkedIn: `http://localhost:4000/api/v1/auth/linkedin/callback`
