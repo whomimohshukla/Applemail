@@ -12,15 +12,26 @@ AI model, and search public sources for matching companies. Results include
 source links, fit explanations, and team/location evidence. Research history,
 resume profiles, and account data are stored in PostgreSQL with Prisma.
 
-Resume text is split into overlapping chunks and relevant excerpts are ranked
-against the current search request before they are sent to the AI research
-agent. The agent uses the Vercel AI SDK ToolLoopAgent with Tavily web search.
-The first direct model choices are OpenAI GPT-4.1 mini and Google Gemini 2.5
-Flash. Configure `OPENAI_API_KEY` and/or `GOOGLE_GENERATIVE_AI_API_KEY` to show
-the corresponding models in the workspace. Model calls and live web search
-require server-side API keys; keys are never sent to the browser.
+Resume analysis extracts a compact profile, including skills, roles, projects,
+and concrete achievements. Company research uses this profile directly rather
+than requiring a vector database or embedding calls. The LangChain research
+agent uses Tavily web search and includes only evidence returned by those
+searches. The first model choices are OpenAI GPT-4.1 mini and Google Gemini 2.5
+Flash. Configure `OPENAI_API_KEY` and/or `GEMINI_API_KEY` to show the
+corresponding chat models; `GOOGLE_GENERATIVE_AI_API_KEY` remains a
+compatibility fallback. Model calls and live web search require server-side API
+keys; keys are never sent to the browser.
 Company results are limited to evidence returned by web search, but should be
 checked by the user before acting on them.
+
+Research results are deduplicated against a per-user company database using
+normalized website domains and company-name aliases. Repeated matches are marked
+as seen, and each lead can be tracked as new, watching, contacted, or dismissed.
+Company discovery and the searchable, filterable company database live on
+separate pages. Research results are saved automatically; repeated companies
+update the existing row rather than creating duplicate entries. A clear
+discovery/search criteria form starts a run, and its completion action opens
+the company database.
 
 Email sign-in uses a one-time code sent through SMTP; successful sign-ins queue
 a security notification. Expiring codes and rate limits use Redis, and email
@@ -35,16 +46,17 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
 ### Run locally
 
 1. Install Node.js 20+ and run `npm install` from the repository root.
-2. Start the dedicated local Redis container with `npm run redis:up`.
-   BullMQ uses this Redis instance for email jobs, while OTP challenges and
-   rate-limit counters use expiring Redis keys; OTP resend throttling is also
-   enforced there. The worker runs with the API, so no separate BullMQ
-   container is needed. Stop Redis with `npm run redis:down`.
+2. Start local Redis with `npm run redis:up` or
+   `docker compose up -d applemail-redis`. BullMQ uses this Redis instance for
+   email jobs, while OTP challenges and rate-limit counters use expiring Redis
+   keys; OTP resend throttling is also enforced there. The worker runs with the
+   API, so no separate BullMQ container is needed. Stop Redis with
+   `npm run redis:down`.
 3. Create a PostgreSQL database named `applemail`.
 4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
    random `SESSION_SECRET` of at least 32 characters. Add
-   `OPENAI_API_KEY` and/or `GOOGLE_GENERATIVE_AI_API_KEY` to enable resume
-   analysis, and `TAVILY_API_KEY` to enable company web search. Add the Google
+   `OPENAI_API_KEY` and/or `GEMINI_API_KEY` for resume analysis. Add
+   `TAVILY_API_KEY` to enable company web search. Add the Google
    and LinkedIn OAuth credentials if you want those sign-in options. Google
    sign-in (`GOOGLE_CLIENT_ID`) is separate from the Gemini model key. Create
    model keys from [OpenAI Platform](https://platform.openai.com/api-keys) and
@@ -59,7 +71,8 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
    (`SMTP_PASS` is also accepted). SMTP is required for email verification and
    login notification emails. For providers that use an account password, use
    an app-specific password where available; never commit `server/.env`.
-7. Run `npm run db:migrate --workspace server -- --name initial` and then
+7. Apply the checked-in database migrations with
+   `npx prisma migrate deploy --schema server/prisma/schema.prisma`, then run
    `npm run dev`.
 
 The client is available at `http://localhost:5173`; the API health check is
