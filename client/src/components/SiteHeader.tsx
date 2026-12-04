@@ -46,7 +46,12 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
             )}
           </>
         )}
-        {signedIn && <span className="rounded-lg bg-neutral-100 px-3 py-2 text-xs font-medium text-neutral-600">Your workspace</span>}
+        {signedIn && (
+          <nav className="flex items-center gap-2" aria-label="Workspace navigation">
+            <a className="rounded-lg px-3 py-2 text-xs font-medium text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900" href="/workspace">Research</a>
+            <a className="rounded-lg px-3 py-2 text-xs font-medium text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900" href="/settings">Settings</a>
+          </nav>
+        )}
       </div>
     </header>
   );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { HomePage } from "./pages/HomePage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
+import { ResearchPage } from "./pages/ResearchPage.js";
 import { request } from "./lib/api.js";
 import type { User } from "./types/user.js";
 
@@ -13,6 +14,11 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
+
+  function navigate(path: string) {
+    window.history.pushState({}, "", path);
+    setPathname(path);
+  }
 
   useEffect(() => {
     const updatePathname = () => setPathname(window.location.pathname);
@@ -66,6 +72,7 @@ export default function App() {
       setName("");
       setMessage("");
       setError("");
+      navigate("/");
     } catch (signOutError) {
       setError(signOutError instanceof Error ? signOutError.message : "Could not sign out.");
     } finally {
@@ -81,6 +88,7 @@ export default function App() {
       await request("/users/me", { method: "DELETE" });
       setUser(null);
       setName("");
+      navigate("/");
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Could not delete your account.");
     } finally {
@@ -106,6 +114,7 @@ export default function App() {
             setUser(authenticatedUser);
             setName(authenticatedUser.name);
             setError("");
+            navigate("/workspace");
           }}
         />
       );
@@ -116,17 +125,23 @@ export default function App() {
     );
   }
 
+  if (pathname === "/settings") {
+    return (
+      <SettingsPage
+        user={user}
+        name={name}
+        busy={busy}
+        message={message}
+        error={error}
+        onNameChange={setName}
+        onSave={saveProfile}
+        onSignOut={signOut}
+        onDelete={() => void deleteAccount()}
+      />
+    );
+  }
+
   return (
-    <SettingsPage
-      user={user}
-      name={name}
-      busy={busy}
-      message={message}
-      error={error}
-      onNameChange={setName}
-      onSave={saveProfile}
-      onSignOut={signOut}
-      onDelete={() => void deleteAccount()}
-    />
+    <ResearchPage user={user} />
   );
 }
