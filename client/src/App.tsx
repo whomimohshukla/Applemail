@@ -3,6 +3,7 @@ import { HomePage } from "./pages/HomePage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
 import { ResearchPage } from "./pages/ResearchPage.js";
+import { CompaniesPage } from "./pages/CompaniesPage.js";
 import { request } from "./lib/api.js";
 import type { User } from "./types/user.js";
 
@@ -141,7 +142,7 @@ export default function App() {
     );
   }
 
-  return (
-    <ResearchPage user={user} />
-  );
+  if (pathname === "/companies") return <CompaniesPage />;
+
+  return <ResearchPage user={user} onOpenCompanies={() => navigate("/companies")} />;
 }
