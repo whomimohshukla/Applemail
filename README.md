@@ -23,6 +23,10 @@ compatibility fallback. Model calls and live web search require server-side API
 keys; keys are never sent to the browser.
 Company results are limited to evidence returned by web search, but should be
 checked by the user before acting on them.
+Team size is a preference by default: companies with unknown size are not
+excluded unless a maximum team-size filter is explicitly set. When a size,
+industry, location, or remote-work filter is set, matching results must meet
+that filter based on the returned company details.
 
 Research results are deduplicated against a per-user company database using
 normalized website domains and company-name aliases. Repeated matches are marked
@@ -31,7 +35,11 @@ Company discovery and the searchable, filterable company database live on
 separate pages. Research results are saved automatically; repeated companies
 update the existing row rather than creating duplicate entries. A clear
 discovery/search criteria form starts a run, and its completion action opens
-the company database.
+the company database. Research attempts are saved in PostgreSQL before the AI
+search starts, so failed and interrupted runs remain visible in the recent
+chats list. The history list fetches lightweight summaries; full result
+evidence is loaded only when a chat is opened. Redis is reserved for ephemeral
+OTP/rate-limit data and background email jobs rather than durable chat history.
 
 Email sign-in uses a one-time code sent through SMTP; successful sign-ins queue
 a security notification. Expiring codes and rate limits use Redis, and email
@@ -72,8 +80,8 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
    login notification emails. For providers that use an account password, use
    an app-specific password where available; never commit `server/.env`.
 7. Apply the checked-in database migrations with
-   `npx prisma migrate deploy --schema server/prisma/schema.prisma`, then run
-   `npm run dev`.
+   `cd server && npx prisma migrate deploy`, then return to the repository root
+   and run `npm run dev`.
 
 The client is available at `http://localhost:5173`; the API health check is
 `http://localhost:4000/api/v1/health`. OAuth providers must be configured

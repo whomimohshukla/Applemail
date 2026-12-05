@@ -1,0 +1,5 @@
+CREATE TYPE "ResearchRunStatus" AS ENUM ('PENDING', 'COMPLETED', 'FAILED');
+
+ALTER TABLE "ResearchRun"
+ADD COLUMN "status" "ResearchRunStatus" NOT NULL DEFAULT 'COMPLETED',
+ADD COLUMN "error" TEXT;

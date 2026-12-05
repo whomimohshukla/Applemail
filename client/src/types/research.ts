@@ -70,7 +70,20 @@ export type ResearchCompany = {
 export type ResearchRun = {
   id: string;
   prompt: string;
+  filters: {
+    maxTeamSize: number | null;
+    industries: string[];
+    locations: string[];
+    remoteFriendly: boolean;
+    resultLimit: number;
+  };
   modelId: string;
+  status: "PENDING" | "COMPLETED" | "FAILED";
+  error: string | null;
   createdAt: string;
   companies: ResearchCompany[];
+};
+
+export type ResearchRunSummary = Omit<ResearchRun, "companies"> & {
+  companyCount: number;
 };

@@ -9,6 +9,10 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().url().default("redis://127.0.0.1:6382/0"),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
+  OPENAI_API_KEY: z.string().trim().optional(),
+  GEMINI_API_KEY: z.string().trim().optional(),
+  GOOGLE_GENERATIVE_AI_API_KEY: z.string().trim().optional(),
+  TAVILY_API_KEY: z.string().trim().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_CLIENT_ID: z.string().optional(),
@@ -36,3 +40,7 @@ if (!parsedEnv.success) {
 }
 
 export const env = parsedEnv.data;
+
+export function getGeminiApiKey() {
+  return env.GEMINI_API_KEY || env.GOOGLE_GENERATIVE_AI_API_KEY;
+}

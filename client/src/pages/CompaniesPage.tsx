@@ -36,34 +36,39 @@ function companyHost(website: string) {
   }
 }
 
-function CompanyDetails({ lead }: { lead: CompanyLead }) {
+function formatSeenDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleDateString();
+}
+
+function CompanyDetails({ lead, compact = false }: { lead: CompanyLead; compact?: boolean }) {
+  const evidence = lead.evidence ?? [];
   return (
-    <details className="mt-2 text-xs">
-      <summary className="w-fit cursor-pointer font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-4 hover:text-neutral-900">
-        Company details
-      </summary>
-      <div className="mt-3 max-w-2xl space-y-3 rounded-lg bg-[#faf9f7] p-3 text-neutral-600">
-        {lead.description && <p className="leading-5">{lead.description}</p>}
-        {lead.fitReason && (
-          <p className="leading-5">
-            <span className="font-semibold text-neutral-700">Why it may fit: </span>
-            {lead.fitReason}
-          </p>
-        )}
-        {lead.evidence && lead.evidence.length > 0 && (
-          <ul className="grid grid-cols-1 gap-2 border-t border-neutral-200 pt-2">
-            {lead.evidence.map((source: EvidenceSource) => (
-              <li key={source.url}>
-                <a className="font-medium text-neutral-700 underline decoration-neutral-300 underline-offset-4" href={source.url} target="_blank" rel="noreferrer">
-                  {source.title}
-                </a>
-                <p className="mt-1 leading-5 text-neutral-500">{source.content}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </details>
+    <div className={`space-y-2 text-xs ${compact ? "mt-3 border-t border-neutral-100 pt-3" : ""}`}>
+      {lead.description && <p className="leading-5 text-neutral-600">{lead.description}</p>}
+      {lead.fitReason && (
+        <p className="leading-5 text-neutral-600">
+          <span className="font-semibold text-neutral-700">Why it may fit: </span>
+          {lead.fitReason}
+        </p>
+      )}
+      <p className="text-[11px] text-neutral-400">
+        Found in {lead.timesFound} {lead.timesFound === 1 ? "search" : "searches"} · First seen {formatSeenDate(lead.firstSeenAt)} · Last seen {formatSeenDate(lead.lastSeenAt)}
+      </p>
+      {evidence.length > 0 && (
+        <ul className="grid grid-cols-1 gap-1">
+          {evidence.map((source: EvidenceSource) => (
+            <li key={source.url}>
+              <a className="font-medium text-neutral-700 underline decoration-neutral-300 underline-offset-4 hover:text-neutral-950" href={source.url} target="_blank" rel="noreferrer">
+                {source.title}
+              </a>
+              <p className="mt-0.5 leading-4 text-neutral-500">{source.content}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {evidence.length === 0 && <p className="text-neutral-400">No source links were saved for this company.</p>}
+    </div>
   );
 }
 
@@ -99,7 +104,9 @@ export function CompaniesPage() {
         lead.name,
         lead.industry ?? "",
         lead.location ?? "",
-        lead.website ?? ""
+        lead.website ?? "",
+        lead.description ?? "",
+        lead.fitReason ?? ""
       ].some((value) => value.toLowerCase().includes(normalizedQuery));
       return matchesStatus && matchesQuery;
     });
@@ -218,14 +225,16 @@ export function CompaniesPage() {
           <>
             <div className="mt-4 hidden overflow-hidden rounded-xl border border-neutral-200 bg-white lg:block">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[800px] table-fixed text-left">
+                <table className="w-full min-w-[1240px] table-fixed text-left">
                   <thead className="bg-[#f7f6f3] text-[10px] font-medium uppercase tracking-[.1em] text-neutral-500">
                     <tr>
-                      <th className="w-[36%] px-4 py-3">Company</th>
-                      <th className="w-[17%] px-3 py-3">Industry</th>
-                      <th className="w-[20%] px-3 py-3">Location &amp; size</th>
-                      <th className="w-[11%] px-3 py-3">Fit</th>
-                      <th className="w-[16%] px-3 py-3">Status</th>
+                      <th className="w-[23%] px-4 py-3">Company &amp; overview</th>
+                      <th className="w-[12%] px-3 py-3">Industry</th>
+                      <th className="w-[13%] px-3 py-3">Location &amp; team</th>
+                      <th className="w-[10%] px-3 py-3">Work style</th>
+                      <th className="w-[8%] px-3 py-3">Fit score</th>
+                      <th className="w-[22%] px-3 py-3">Evidence &amp; discovery</th>
+                      <th className="w-[12%] px-3 py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
@@ -236,16 +245,22 @@ export function CompaniesPage() {
                           {lead.website
                             ? <a className="mt-1 block truncate text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-4" href={lead.website} target="_blank" rel="noreferrer">{companyHost(lead.website)}</a>
                             : <p className="mt-1 text-xs text-neutral-400">Website not listed</p>}
-                          {lead.timesFound > 1 && <p className="mt-1 text-[10px] text-amber-700">Found in {lead.timesFound} searches</p>}
-                          <CompanyDetails lead={lead} />
+                          {lead.description && <p className="mt-2 text-xs leading-5 text-neutral-600">{lead.description}</p>}
+                          {lead.fitReason && <p className="mt-2 text-xs leading-5 text-neutral-600"><span className="font-semibold text-neutral-700">Why it may fit: </span>{lead.fitReason}</p>}
                         </td>
                         <td className="px-3 py-4 text-xs leading-5 text-neutral-600">{lead.industry || "Unverified"}</td>
                         <td className="px-3 py-4 text-xs leading-5 text-neutral-600">
                           <p>{lead.location || "Unverified"}</p>
                           <p className="text-neutral-400">{lead.teamSize ? `~${lead.teamSize} people` : "Team size unknown"}</p>
                         </td>
+                        <td className="px-3 py-4 text-xs leading-5 text-neutral-600">
+                          {lead.remoteFriendly === null ? "Unverified" : lead.remoteFriendly ? "Remote friendly" : "Not listed as remote"}
+                        </td>
                         <td className="px-3 py-4">
                           {lead.score === null ? <span className="text-xs text-neutral-400">—</span> : <span className="inline-flex rounded-md border border-neutral-200 px-2 py-1 text-xs font-medium text-neutral-700">{lead.score}/100</span>}
+                        </td>
+                        <td className="px-3 py-4">
+                          <CompanyDetails lead={lead} />
                         </td>
                         <td className="px-3 py-4">
                           <div className="grid justify-items-start gap-2">
@@ -266,7 +281,6 @@ export function CompaniesPage() {
                     <div className="min-w-0">
                       <h2 className="break-words text-sm font-semibold text-neutral-800">{lead.name}</h2>
                       {lead.website && <a className="mt-1 block truncate text-xs text-neutral-500 underline decoration-neutral-300 underline-offset-4" href={lead.website} target="_blank" rel="noreferrer">{companyHost(lead.website)}</a>}
-                      {lead.timesFound > 1 && <p className="mt-1 text-[10px] text-amber-700">Found in {lead.timesFound} searches</p>}
                     </div>
                     {lead.score !== null && <span className="shrink-0 rounded-md border border-neutral-200 px-2 py-1 text-xs font-medium">{lead.score}/100</span>}
                   </div>
@@ -274,7 +288,9 @@ export function CompaniesPage() {
                     <span className="rounded-md bg-[#f3f2ef] px-2 py-1">{lead.industry || "Industry unverified"}</span>
                     <span className="rounded-md bg-[#f3f2ef] px-2 py-1">{lead.location || "Location unverified"}</span>
                     <span className="rounded-md bg-[#f3f2ef] px-2 py-1">{lead.teamSize ? `~${lead.teamSize} people` : "Team size unknown"}</span>
+                    <span className="rounded-md bg-[#f3f2ef] px-2 py-1">{lead.remoteFriendly === null ? "Work style unverified" : lead.remoteFriendly ? "Remote friendly" : "Not listed as remote"}</span>
                   </div>
+                  <CompanyDetails lead={lead} compact />
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
                     <span className={`rounded-full border px-2 py-1 text-[10px] font-medium ${statusStyle(lead.status)}`}>{statusNames[lead.status]}</span>
                     {statusControl(lead)}

@@ -73,3 +73,17 @@ export const emailVerifyRateLimiter = createRateLimiter(
   10,
   "Too many verification attempts. Please try again later."
 );
+
+export const resumeUploadRateLimiter = createRateLimiter(
+  "resume-upload",
+  60 * 60 * 1000,
+  5,
+  "Too many resume uploads. Please wait before trying again."
+);
+
+export const researchRateLimiter = createRateLimiter(
+  "research",
+  15 * 60 * 1000,
+  3,
+  "Too many research runs. Please try again later."
+);
