@@ -1,4 +1,7 @@
+import { useState, useEffect } from "react";
 import { SiteHeader } from "../components/SiteHeader.js";
+import { GmailConnectButton } from "../components/GmailConnectButton.js";
+import { getEmailAccount, getApiKey, setApiKey } from "../lib/integrations-api.js";
 import type { User } from "../types/user.js";
 
 function providerName(provider: string) {
@@ -16,7 +19,8 @@ export function SettingsPage({
   onNameChange,
   onSave,
   onSignOut,
-  onDelete
+  onDelete,
+  navigate
 }: {
   user: User;
   name: string;
@@ -27,7 +31,56 @@ export function SettingsPage({
   onSave: (event: React.FormEvent<HTMLFormElement>) => void;
   onSignOut: () => void;
   onDelete: () => void;
+  navigate: (path: string) => void;
 }) {
+  const [gmailConnected, setGmailConnected] = useState(false);
+  const [gmailEmail, setGmailEmail] = useState("");
+  const [loadingGmail, setLoadingGmail] = useState(true);
+  
+  const [contactOutKey, setContactOutKey] = useState("");
+  const [savingContactOut, setSavingContactOut] = useState(false);
+  const [contactOutMessage, setContactOutMessage] = useState("");
+  
+  useEffect(() => {
+    loadIntegrations();
+  }, []);
+
+  async function loadIntegrations() {
+    try {
+      const [emailResult, apiKeyResult] = await Promise.all([
+        getEmailAccount(),
+        getApiKey()
+      ]);
+      
+      setGmailConnected(emailResult.connected);
+      setGmailEmail(emailResult.account?.email || "");
+      setContactOutKey(apiKeyResult.apiKey || "");
+    } catch (error) {
+      console.error("Failed to load integrations:", error);
+    } finally {
+      setLoadingGmail(false);
+    }
+  }
+
+  async function handleSaveContactOutKey() {
+    if (!contactOutKey.trim()) {
+      setContactOutMessage("Please enter an API key");
+      return;
+    }
+
+    setSavingContactOut(true);
+    setContactOutMessage("");
+    
+    try {
+      await setApiKey({ apiKey: contactOutKey });
+      setContactOutMessage("ContactOut API key saved successfully!");
+      setTimeout(() => setContactOutMessage(""), 3000);
+    } catch (error: any) {
+      setContactOutMessage(error.message || "Failed to save API key");
+    } finally {
+      setSavingContactOut(false);
+    }
+  }
   return (
     <main className="min-h-screen bg-[#faf9f7] text-neutral-800">
       <SiteHeader signedIn />
@@ -71,6 +124,86 @@ export function SettingsPage({
               <span className="ml-auto text-xs text-neutral-500">Connected</span>
             </div>
             <button className="mt-5 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm font-medium transition hover:bg-neutral-50 disabled:opacity-40" onClick={onSignOut} disabled={busy}>Sign out</button>
+          </section>
+
+          <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">
+            <h2 className="font-display text-lg font-semibold tracking-tight">Gmail Integration</h2>
+            <p className="mb-5 mt-1 text-sm leading-6 text-neutral-500">Connect your Gmail account to send campaign emails.</p>
+            
+            {loadingGmail ? (
+              <div className="flex items-center gap-3 py-3">
+                <span className="size-5 animate-spin rounded-full border-2 border-neutral-200 border-t-neutral-700" />
+                <span className="text-sm text-neutral-600">Loading...</span>
+              </div>
+            ) : gmailConnected ? (
+              <div className="space-y-4">
+                <div className="flex min-h-11 items-center gap-3 rounded-lg border border-neutral-200 bg-[#faf9f7] px-3 text-sm">
+                  <span className="grid size-6 place-items-center rounded-full bg-neutral-900 text-xs text-white shadow-sm">✓</span>
+                  <span>{gmailEmail}</span>
+                  <span className="ml-auto text-xs text-neutral-500">Connected</span>
+                </div>
+                <p className="text-xs text-neutral-500">
+                  Your Gmail account is connected and ready to send emails.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-neutral-600">No Gmail account connected. Connect one to start sending campaigns.</p>
+                <GmailConnectButton />
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">
+            <h2 className="font-display text-lg font-semibold tracking-tight">ContactOut API Key</h2>
+            <p className="mb-5 mt-1 text-sm leading-6 text-neutral-500">
+              Add your ContactOut API key to discover contact information from LinkedIn profiles.
+            </p>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="mb-2 block text-xs font-medium" htmlFor="contactout-key">API Key</label>
+                <input
+                  className="h-11 w-full rounded-lg border border-neutral-200 px-3 text-sm outline-none transition focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
+                  id="contactout-key"
+                  type="password"
+                  value={contactOutKey}
+                  onChange={(e) => setContactOutKey(e.target.value)}
+                  placeholder="Enter your ContactOut API key"
+                />
+              </div>
+              
+              <div className="flex items-center justify-between">
+                <a 
+                  href="https://contactout.com/api" 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-xs text-neutral-700 hover:underline"
+                >
+                  Get API Key from ContactOut →
+                </a>
+                <button
+                  onClick={handleSaveContactOutKey}
+                  disabled={savingContactOut || !contactOutKey.trim()}
+                  className="rounded-lg bg-neutral-700 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {savingContactOut ? "Saving..." : "Save Key"}
+                </button>
+              </div>
+              
+              {contactOutMessage && (
+                <p className={`text-xs ${contactOutMessage.includes("success") ? "text-emerald-700" : "text-rose-700"}`}>
+                  {contactOutMessage}
+                </p>
+              )}
+              
+              <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-3">
+                <p className="text-xs text-neutral-700">
+                  <strong>Note:</strong> ContactOut charges per API request. Each contact lookup uses credits from your ContactOut account. 
+                  Check your usage at <a href="https://contactout.com" target="_blank" rel="noopener noreferrer" className="underline">contactout.com</a>
+                </p>
+              </div>
+            </div>
           </section>
 
           <section className="rounded-xl border border-neutral-200 bg-white p-7 shadow-[0_2px_8px_-6px_rgba(0,0,0,.12)] max-sm:p-5">

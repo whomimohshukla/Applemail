@@ -11,6 +11,14 @@ export type ResumeProfile = {
   yearsExperience: number | null;
 };
 
+export type ResearchFilters = {
+  maxTeamSize: number | null;
+  industries: string[];
+  locations: string[];
+  remoteFriendly: boolean;
+  resultLimit: number;
+};
+
 export type ResumeRecord = {
   fileName: string;
   profile: ResumeProfile;
@@ -70,13 +78,7 @@ export type ResearchCompany = {
 export type ResearchRun = {
   id: string;
   prompt: string;
-  filters: {
-    maxTeamSize: number | null;
-    industries: string[];
-    locations: string[];
-    remoteFriendly: boolean;
-    resultLimit: number;
-  };
+  filters: ResearchFilters;
   modelId: string;
   status: "PENDING" | "COMPLETED" | "FAILED";
   error: string | null;
@@ -86,4 +88,63 @@ export type ResearchRun = {
 
 export type ResearchRunSummary = Omit<ResearchRun, "companies"> & {
   companyCount: number;
+};
+
+export type OutreachContact = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string | null;
+  emailVerified: boolean;
+  emailSource: string;
+  position: string | null;
+  linkedinUrl: string | null;
+  phoneNumber: string | null;
+  confidence: number | null;
+  sourceProvider: string;
+  createdAt: string;
+};
+
+export type FollowUpRecord = {
+  id: string;
+  messageId: string;
+  subject: string | null;
+  body: string | null;
+  scheduledFor: string;
+  status: "PENDING" | "SCHEDULED" | "SENT" | "CANCELLED" | "SKIPPED";
+  sentAt: string | null;
+  cancelReason: string | null;
+};
+
+export type OutreachMessageRecord = {
+  id: string;
+  contactId: string;
+  subject: string;
+  body: string;
+  status: string;
+  sentAt: string | null;
+  createdAt: string;
+  contact: { id: string; fullName: string; email: string | null };
+  followUps: FollowUpRecord[];
+};
+
+export type CompanyDetail = {
+  lead: CompanyLead;
+  prompt: string;
+  modelId: string | null;
+  contacts: OutreachContact[];
+  messages: OutreachMessageRecord[];
+  emailAccount: { email: string; needsRefresh: boolean } | null;
+  contactOutConfigured: boolean;
+  warnings?: string[];
+  discovered?: number;
+  emailsFound?: number;
+};
+
+export type EmailDraft = {
+  subject: string;
+  body: string;
+  followUpSubject: string;
+  followUpBody: string;
 };

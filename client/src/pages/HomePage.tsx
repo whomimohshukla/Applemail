@@ -21,7 +21,7 @@ export function HomePage() {
             <span className="font-accent text-[1.12em] italic tracking-[-.045em] text-neutral-500"> Understand why they fit.</span>
           </h1>
           <p className="animate-rise-delayed mx-auto mt-6 max-w-[650px] text-[16px] leading-[1.85] text-neutral-500 max-sm:mt-5 max-sm:text-[15px] max-sm:leading-7">
-            Tell AppleMail what you’re looking for. We help you research relevant companies, understand the evidence behind each match, and find the right people to approach—even when no job is posted.
+            Add your resume, describe the companies you have in mind, and review sourced matches with a clear explanation of why they may fit.
           </p>
           <div className="animate-rise-delayed mt-8 flex flex-wrap items-center justify-center gap-3">
             <a href="/signup" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700">
@@ -56,26 +56,26 @@ export function HomePage() {
         <div className="mx-auto max-w-6xl">
           <div className="mb-9 max-w-xl">
             <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">A SIMPLE, RESEARCH-FIRST WORKFLOW</p>
-            <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-.055em] max-sm:text-2xl">From your experience to a considered introduction.</h2>
+            <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-.055em] max-sm:text-2xl">From your experience to an evidence-backed shortlist.</h2>
           </div>
           <div className="grid grid-cols-3 gap-4 max-md:grid-cols-1">
             <FeatureCard
               number="01"
-              title="Bring your experience"
-              description="Use your existing resume and describe the kind of company, team, or opportunity you have in mind."
-              detail="Your goals guide discovery. They are context—not a public profile."
+              title="Add your experience"
+              description="Upload your resume, review the extracted profile, and describe the companies you want to find."
+              detail="Your resume stays private and is used to personalize your research."
             />
             <FeatureCard
               number="02"
-              title="Understand the evidence"
-              description="Review company details, relevant signals, and why each result may be a match."
-              detail="Sources and uncertainty stay visible. No vacancy does not mean no opportunity."
+              title="Review sourced matches"
+              description="Explore company details, fit explanations, and links to the public sources behind each result."
+              detail="Check the sources yourself; estimates are clearly presented as estimates."
             />
             <FeatureCard
               number="03"
-              title="Choose your next step"
-              description="Explore relevant people and prepare outreach that reflects your experience."
-              detail="You review contacts and messages. Nothing is sent without your approval."
+              title="Organize your research"
+              description="Revisit recent searches and keep promising companies together in your searchable list."
+              detail="Contact discovery and outreach tools are planned, but are not available yet."
             />
           </div>
         </div>
@@ -96,7 +96,7 @@ export function HomePage() {
       <footer id="top" className="border-t border-neutral-200 bg-white px-6 py-6 max-sm:px-4">
         <div className="mx-auto flex max-w-6xl items-center justify-between text-xs text-neutral-500 max-sm:flex-col max-sm:items-start max-sm:gap-2">
           <a className="font-display text-sm font-semibold tracking-tight text-neutral-800" href="/">applemail</a>
-          <span>Thoughtful research. Intentional outreach. © 2026 AppleMail</span>
+          <span>Thoughtful, evidence-backed research. © 2026 AppleMail</span>
         </div>
       </footer>
     </main>
