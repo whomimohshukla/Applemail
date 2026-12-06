@@ -3,19 +3,32 @@ import {
   getModels,
   getResearchRun,
   getResearchRuns,
+  getResearchPreferences,
   getResume,
   runResearch,
-  uploadResume
+  uploadResume,
+  updateResearchPreferences,
+  updateResumeProfile
 } from "../controllers/research.controller.js";
 import { getCompanyLeads, updateCompanyLeadStatus } from "../controllers/company-leads.controller.js";
+import {
+  discoverContacts,
+  draftContactEmail,
+  findContactEmail,
+  getCompanyDetail,
+  sendContactEmail
+} from "../controllers/outreach.controller.js";
 import { requireAuth } from "../middleware/require-auth.js";
-import { researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
+import { outreachRateLimiter, researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
 
 export const researchRouter = Router();
 
 researchRouter.use(requireAuth);
 researchRouter.get("/models", getModels);
 researchRouter.get("/resume", getResume);
+researchRouter.patch("/resume/profile", updateResumeProfile);
+researchRouter.get("/preferences", getResearchPreferences);
+researchRouter.put("/preferences", updateResearchPreferences);
 researchRouter.post(
   "/resume",
   resumeUploadRateLimiter,
@@ -33,3 +46,8 @@ researchRouter.get("/runs", getResearchRuns);
 researchRouter.get("/runs/:runId", getResearchRun);
 researchRouter.get("/leads", getCompanyLeads);
 researchRouter.patch("/leads/:leadId", updateCompanyLeadStatus);
+researchRouter.get("/leads/:leadId", getCompanyDetail);
+researchRouter.post("/leads/:leadId/discover", outreachRateLimiter, discoverContacts);
+researchRouter.post("/leads/:leadId/contacts/:contactId/email", outreachRateLimiter, findContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/draft", outreachRateLimiter, draftContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, sendContactEmail);

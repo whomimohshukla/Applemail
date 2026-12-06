@@ -1,0 +1,310 @@
+import type { RequestHandler } from "express";
+import { z } from "zod";
+import { 
+  getGmailAuthUrl, 
+  getGmailTokens, 
+  refreshGmailToken,
+  GmailError 
+} from "../services/gmail.service.js";
+import { prisma } from "../config/database.js";
+import { env } from "../config/env.js";
+
+function safeReturnTo(value: unknown) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+  return trimmed.slice(0, 500);
+}
+
+/**
+ * Initiate Gmail OAuth flow
+ */
+export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    // Store user ID in session for callback
+    req.session.gmailAuthUserId = userId;
+    const returnTo = safeReturnTo(req.query.returnTo);
+    if (returnTo) {
+      req.session.gmailReturnTo = returnTo;
+    } else {
+      delete req.session.gmailReturnTo;
+    }
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    const authUrl = getGmailAuthUrl();
+
+    res.json({
+      success: true,
+      authUrl,
+    });
+  } catch (error) {
+    if (error instanceof GmailError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+};
+
+/**
+ * Handle Gmail OAuth callback
+ */
+export const handleGmailCallback: RequestHandler = async (req, res, next) => {
+  try {
+    const { code, error } = req.query;
+
+    if (error) {
+      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_auth_failed`);
+      return;
+    }
+
+    if (!code || typeof code !== "string") {
+      res.redirect(`${env.CLIENT_URL}/settings?error=invalid_code`);
+      return;
+    }
+
+    const userId = req.session.gmailAuthUserId;
+    if (!userId) {
+      res.redirect(`${env.CLIENT_URL}/settings?error=session_expired`);
+      return;
+    }
+
+    // Exchange code for tokens
+    const tokens = await getGmailTokens(code);
+
+    // Save or update email account
+    const existing = await prisma.emailAccount.findUnique({
+      where: { userId },
+    });
+
+    if (existing) {
+      await prisma.emailAccount.update({
+        where: { userId },
+        data: {
+          provider: "gmail",
+          email: tokens.email,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          tokenExpiry: new Date(tokens.expiryDate),
+          scope: [
+            "https://www.googleapis.com/auth/gmail.send",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.readonly",
+          ],
+          isActive: true,
+        },
+      });
+    } else {
+      await prisma.emailAccount.create({
+        data: {
+          userId,
+          provider: "gmail",
+          email: tokens.email,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          tokenExpiry: new Date(tokens.expiryDate),
+          scope: [
+            "https://www.googleapis.com/auth/gmail.send",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.readonly",
+          ],
+          isActive: true,
+        },
+      });
+    }
+
+    // Clear session data
+    const returnTo = req.session.gmailReturnTo;
+    delete req.session.gmailAuthUserId;
+    delete req.session.gmailReturnTo;
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    res.redirect(returnTo ? `${env.CLIENT_URL}${returnTo}` : `${env.CLIENT_URL}/settings?success=gmail_connected`);
+  } catch (error) {
+    console.error("Gmail callback error:", error);
+    res.redirect(`${env.CLIENT_URL}/settings?error=gmail_connection_failed`);
+  }
+};
+
+/**
+ * Get connected email account
+ */
+export const getEmailAccount: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    const emailAccount = await prisma.emailAccount.findUnique({
+      where: { userId },
+      select: {
+        id: true,
+        provider: true,
+        email: true,
+        isActive: true,
+        tokenExpiry: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!emailAccount) {
+      res.json({ connected: false });
+      return;
+    }
+
+    // Check if token is expired
+    const isExpired = emailAccount.tokenExpiry 
+      ? new Date() > emailAccount.tokenExpiry 
+      : false;
+
+    res.json({
+      connected: true,
+      account: {
+        ...emailAccount,
+        needsRefresh: isExpired,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Disconnect email account
+ */
+export const disconnectEmailAccount: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    await prisma.emailAccount.update({
+      where: { userId },
+      data: { isActive: false },
+    });
+
+    res.json({
+      success: true,
+      message: "Email account disconnected",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get the user's saved ContactOut API key
+ */
+export const getContactOutKey: RequestHandler = async (req, res, next) => {
+  try {
+    const key = await prisma.apiCredit.findFirst({
+      where: { userId: req.session.userId!, provider: "contactout", isActive: true },
+      orderBy: { createdAt: "desc" }
+    });
+    res.json({ apiKey: key?.apiKey ?? null });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Save or replace the user's ContactOut API key
+ */
+export const saveContactOutKey: RequestHandler = async (req, res, next) => {
+  try {
+    const input = z.object({ apiKey: z.string().trim().min(8).max(500) }).safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ error: "Enter a valid ContactOut API key." });
+      return;
+    }
+    const userId = req.session.userId!;
+    const existing = await prisma.apiCredit.findFirst({
+      where: { userId, provider: "contactout" },
+      orderBy: { createdAt: "desc" }
+    });
+    if (existing) {
+      await prisma.apiCredit.update({
+        where: { id: existing.id },
+        data: { apiKey: input.data.apiKey, isActive: true }
+      });
+    } else {
+      await prisma.apiCredit.create({
+        data: {
+          userId,
+          provider: "contactout",
+          apiKey: input.data.apiKey,
+          credits: 0,
+          creditsUsed: 0,
+          isActive: true
+        }
+      });
+    }
+    res.json({ success: true, message: "ContactOut API key saved." });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Refresh email account tokens
+ */
+export const refreshEmailTokens: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    const emailAccount = await prisma.emailAccount.findUnique({
+      where: { userId },
+    });
+
+    if (!emailAccount || !emailAccount.refreshToken) {
+      res.status(404).json({ error: "Email account not found or cannot refresh" });
+      return;
+    }
+
+    const tokens = await refreshGmailToken(emailAccount.refreshToken);
+
+    await prisma.emailAccount.update({
+      where: { userId },
+      data: {
+        accessToken: tokens.accessToken,
+        tokenExpiry: new Date(tokens.expiryDate),
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Tokens refreshed successfully",
+    });
+  } catch (error) {
+    if (error instanceof GmailError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+};
