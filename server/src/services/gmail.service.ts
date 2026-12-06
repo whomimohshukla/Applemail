@@ -1,0 +1,409 @@
+import { google } from "googleapis";
+import { OAuth2Client } from "google-auth-library";
+import { env } from "../config/env.js";
+import fs from "fs/promises";
+import path from "path";
+
+/**
+ * Gmail API Integration Service
+ * 
+ * This service handles Gmail OAuth integration and email sending.
+ * Supports:
+ * - OAuth 2.0 authentication
+ * - Sending emails with attachments
+ * - Thread tracking
+ * - Email status tracking
+ */
+
+export interface GmailCredentials {
+  accessToken: string;
+  refreshToken: string;
+  expiryDate?: number;
+}
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  body: string;
+  cc?: string[];
+  bcc?: string[];
+  replyTo?: string;
+  attachments?: EmailAttachment[];
+  threadId?: string;
+}
+
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer | string;
+  mimeType: string;
+}
+
+export class GmailError extends Error {
+  constructor(
+    public readonly code:
+      | "INVALID_CREDENTIALS"
+      | "TOKEN_EXPIRED"
+      | "SEND_FAILED"
+      | "QUOTA_EXCEEDED"
+      | "NETWORK_ERROR"
+      | "ATTACHMENT_ERROR",
+    message: string
+  ) {
+    super(message);
+    this.name = "GmailError";
+  }
+}
+
+/**
+ * Create OAuth2 client for Gmail API
+ */
+function createOAuth2Client(credentials?: GmailCredentials): OAuth2Client {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    throw new GmailError(
+      "INVALID_CREDENTIALS",
+      "Gmail OAuth credentials not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in server/.env"
+    );
+  }
+
+  const oauth2Client = new google.auth.OAuth2(
+    env.GOOGLE_CLIENT_ID,
+    env.GOOGLE_CLIENT_SECRET,
+    `${env.API_URL}/api/v1/integrations/gmail/callback`
+  );
+
+  if (credentials) {
+    oauth2Client.setCredentials({
+      access_token: credentials.accessToken,
+      refresh_token: credentials.refreshToken,
+      expiry_date: credentials.expiryDate,
+    });
+  }
+
+  return oauth2Client;
+}
+
+/**
+ * Generate Gmail OAuth URL for user authorization
+ */
+export function getGmailAuthUrl(): string {
+  const oauth2Client = createOAuth2Client();
+
+  const scopes = [
+    "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/userinfo.email",
+  ];
+
+  return oauth2Client.generateAuthUrl({
+    access_type: "offline",
+    scope: scopes,
+    prompt: "consent",
+  });
+}
+
+/**
+ * Exchange authorization code for tokens
+ */
+export async function getGmailTokens(code: string): Promise<{
+  accessToken: string;
+  refreshToken: string;
+  expiryDate: number;
+  email: string;
+}> {
+  const oauth2Client = createOAuth2Client();
+
+  try {
+    const { tokens } = await oauth2Client.getToken(code);
+
+    if (!tokens.access_token || !tokens.refresh_token) {
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        "Failed to obtain Gmail access tokens"
+      );
+    }
+
+    // Get user email
+    oauth2Client.setCredentials(tokens);
+    const oauth2 = google.oauth2({ version: "v2", auth: oauth2Client });
+    const { data } = await oauth2.userinfo.get();
+
+    if (!data.email) {
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        "Failed to retrieve user email from Gmail"
+      );
+    }
+
+    return {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+      expiryDate: tokens.expiry_date || Date.now() + 3600 * 1000,
+      email: data.email,
+    };
+  } catch (error: any) {
+    if (error instanceof GmailError) throw error;
+    throw new GmailError(
+      "INVALID_CREDENTIALS",
+      `Gmail authorization failed: ${error.message}`
+    );
+  }
+}
+
+/**
+ * Refresh access token if expired
+ */
+export async function refreshGmailToken(refreshToken: string): Promise<{
+  accessToken: string;
+  expiryDate: number;
+}> {
+  const oauth2Client = createOAuth2Client({
+    accessToken: "",
+    refreshToken,
+  });
+
+  try {
+    const { credentials } = await oauth2Client.refreshAccessToken();
+
+    if (!credentials.access_token) {
+      throw new GmailError(
+        "TOKEN_EXPIRED",
+        "Failed to refresh Gmail access token"
+      );
+    }
+
+    return {
+      accessToken: credentials.access_token,
+      expiryDate: credentials.expiry_date || Date.now() + 3600 * 1000,
+    };
+  } catch (error: any) {
+    throw new GmailError(
+      "TOKEN_EXPIRED",
+      `Failed to refresh Gmail token: ${error.message}`
+    );
+  }
+}
+
+/**
+ * Create MIME message for Gmail API
+ */
+function headerValue(value: string) {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function createMimeMessage(message: EmailMessage): string {
+  const boundary = "applemail_boundary_" + Date.now();
+  const lines: string[] = [];
+
+  // Headers
+  lines.push(`To: ${headerValue(message.to)}`);
+  if (message.cc && message.cc.length > 0) {
+    lines.push(`Cc: ${message.cc.map(headerValue).join(", ")}`);
+  }
+  if (message.bcc && message.bcc.length > 0) {
+    lines.push(`Bcc: ${message.bcc.map(headerValue).join(", ")}`);
+  }
+  if (message.replyTo) {
+    lines.push(`Reply-To: ${headerValue(message.replyTo)}`);
+  }
+  lines.push(`Subject: ${headerValue(message.subject)}`);
+  
+  if (message.attachments && message.attachments.length > 0) {
+    lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+  } else {
+    lines.push("Content-Type: text/plain; charset=utf-8");
+  }
+  
+  lines.push("");
+
+  // Body
+  if (message.attachments && message.attachments.length > 0) {
+    lines.push(`--${boundary}`);
+    lines.push("Content-Type: text/plain; charset=utf-8");
+    lines.push("");
+  }
+  
+  lines.push(message.body);
+  lines.push("");
+
+  // Attachments
+  if (message.attachments && message.attachments.length > 0) {
+    for (const attachment of message.attachments) {
+      lines.push(`--${boundary}`);
+      lines.push(`Content-Type: ${attachment.mimeType}`);
+      lines.push("Content-Transfer-Encoding: base64");
+      lines.push(`Content-Disposition: attachment; filename="${headerValue(attachment.filename)}"`);
+      lines.push("");
+      
+      const content = Buffer.isBuffer(attachment.content)
+        ? attachment.content.toString("base64")
+        : Buffer.from(attachment.content).toString("base64");
+      
+      lines.push(content);
+      lines.push("");
+    }
+    lines.push(`--${boundary}--`);
+  }
+
+  return lines.join("\r\n");
+}
+
+/**
+ * Send email via Gmail API
+ */
+export async function sendGmailMessage(
+  credentials: GmailCredentials,
+  message: EmailMessage
+): Promise<{ messageId: string; threadId: string }> {
+  const oauth2Client = createOAuth2Client(credentials);
+  const gmail = google.gmail({ version: "v1", auth: oauth2Client });
+
+  try {
+    const mimeMessage = createMimeMessage(message);
+    const encodedMessage = Buffer.from(mimeMessage)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+
+    const request: any = {
+      userId: "me",
+      requestBody: {
+        raw: encodedMessage,
+      },
+    };
+
+    if (message.threadId) {
+      request.requestBody.threadId = message.threadId;
+    }
+
+    const response = await gmail.users.messages.send(request);
+
+    if (!response.data.id || !response.data.threadId) {
+      throw new GmailError(
+        "SEND_FAILED",
+        "Gmail API did not return message ID"
+      );
+    }
+
+    return {
+      messageId: response.data.id,
+      threadId: response.data.threadId,
+    };
+  } catch (error: any) {
+    if (error instanceof GmailError) throw error;
+
+    if (error.code === 401 || error.code === 403) {
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        "Gmail credentials are invalid or expired"
+      );
+    }
+
+    if (error.code === 429 || error.message?.includes("quota")) {
+      throw new GmailError(
+        "QUOTA_EXCEEDED",
+        "Gmail API quota exceeded. Try again later"
+      );
+    }
+
+    throw new GmailError(
+      "SEND_FAILED",
+      `Failed to send email via Gmail: ${error.message}`
+    );
+  }
+}
+
+/**
+ * Get message status from Gmail
+ */
+export async function getMessageStatus(
+  credentials: GmailCredentials,
+  messageId: string
+): Promise<{
+  id: string;
+  threadId: string;
+  labelIds: string[];
+  snippet: string;
+}> {
+  const oauth2Client = createOAuth2Client(credentials);
+  const gmail = google.gmail({ version: "v1", auth: oauth2Client });
+
+  try {
+    const response = await gmail.users.messages.get({
+      userId: "me",
+      id: messageId,
+      format: "metadata",
+      metadataHeaders: ["Subject", "To", "From"],
+    });
+
+    return {
+      id: response.data.id!,
+      threadId: response.data.threadId!,
+      labelIds: response.data.labelIds || [],
+      snippet: response.data.snippet || "",
+    };
+  } catch (error: any) {
+    if (error.code === 401 || error.code === 403) {
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        "Gmail credentials are invalid or expired"
+      );
+    }
+
+    throw new GmailError(
+      "NETWORK_ERROR",
+      `Failed to get message status: ${error.message}`
+    );
+  }
+}
+
+/**
+ * List messages in a thread
+ */
+export async function getThread(
+  credentials: GmailCredentials,
+  threadId: string
+): Promise<any[]> {
+  const oauth2Client = createOAuth2Client(credentials);
+  const gmail = google.gmail({ version: "v1", auth: oauth2Client });
+
+  try {
+    const response = await gmail.users.threads.get({
+      userId: "me",
+      id: threadId,
+      format: "metadata",
+    });
+
+    return response.data.messages || [];
+  } catch (error: any) {
+    if (error.code === 401 || error.code === 403) {
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        "Gmail credentials are invalid or expired"
+      );
+    }
+
+    throw new GmailError(
+      "NETWORK_ERROR",
+      `Failed to get thread: ${error.message}`
+    );
+  }
+}
+
+/**
+ * Check if a thread has replies (for follow-up logic)
+ */
+export async function hasThreadReplies(
+  credentials: GmailCredentials,
+  threadId: string,
+  originalMessageId: string
+): Promise<boolean> {
+  try {
+    const messages = await getThread(credentials, threadId);
+    return messages.length > 1 && messages.some(msg => msg.id !== originalMessageId);
+  } catch (error) {
+    console.error("Failed to check thread replies:", error);
+    return false;
+  }
+}

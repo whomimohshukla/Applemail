@@ -23,7 +23,7 @@ export const researchFiltersSchema = z.object({
   industries: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
   locations: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
   remoteFriendly: z.boolean().default(false),
-  resultLimit: z.number().int().min(1).max(10).default(5)
+  resultLimit: z.number().int().min(10).max(20).default(10)
 }).strict();
 
 export const researchRequestSchema = z.object({
@@ -62,7 +62,7 @@ export const researchedCompanySchema = z.object({
 });
 
 export const researchedCompaniesSchema = z.object({
-  companies: z.array(researchedCompanySchema).max(10)
+  companies: z.array(researchedCompanySchema).max(30)
 });
 
 export type ResumeProfile = z.infer<typeof resumeProfileSchema>;
