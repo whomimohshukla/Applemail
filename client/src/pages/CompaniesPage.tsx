@@ -100,6 +100,30 @@ function outreachTargetLine(contact: OutreachContact, companyName: string, compa
   return `${segments.join(" • ")} | ${source}`;
 }
 
+type ContactOutSource = {
+  email?: string | null;
+  position?: string | null;
+  company?: string | null;
+  linkedinUrl?: string | null;
+  phoneNumber?: string | null;
+  confidence?: number | null;
+  verified?: boolean | null;
+  source?: string | null;
+  creditsUsed?: number | null;
+  creditsRemaining?: number | null;
+};
+
+type ContactSourceData = {
+  evidenceUrl?: string | null;
+  reason?: string | null;
+  contactOut?: ContactOutSource | null;
+};
+
+function getContactSourceData(contact: OutreachContact | null): ContactSourceData | null {
+  if (!contact?.sourceData) return null;
+  return contact.sourceData as unknown as ContactSourceData;
+}
+
 function CompanyEvidence({ evidence }: { evidence: EvidenceSource[] | null }) {
   if (!evidence || evidence.length === 0) return null;
   return (
@@ -253,6 +277,8 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
   }, [leads, query, statusFilter]);
 
   const selectedContact = detail?.contacts.find((contact) => contact.id === selectedContactId) ?? null;
+  const contactSourceData = getContactSourceData(selectedContact);
+  const contactOutSource = contactSourceData?.contactOut ?? null;
 
   const topOutreachContact = useMemo(() => {
     if (!detail) return null;
@@ -732,6 +758,64 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                         {draft && !drafting && (
                           <button type="button" onClick={() => void writeDraft(selectedContact)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-neutral-600 hover:bg-slate-50">Rewrite</button>
                         )}
+                      </div>
+
+                      <div className="mt-4 rounded-xl border border-slate-200 bg-[#fdfdfc] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Person profile</p>
+                          <button
+                            type="button"
+                            onClick={() => void writeDraft(selectedContact)}
+                            disabled={drafting}
+                            className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-neutral-900 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {drafting ? <span className="size-3 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : null}
+                            {drafting ? "Writing..." : "AI write personalized message"}
+                          </button>
+                        </div>
+                        <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Location</p>
+                            <p className="mt-0.5 text-sm text-neutral-800">{detail.lead.location ?? "Location not provided"}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Role</p>
+                            <p className="mt-0.5 text-sm text-neutral-800">{selectedContact.position || "Senior team member"}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Company</p>
+                            <p className="mt-0.5 text-sm text-neutral-800">{contactOutSource?.company ?? detail.lead.name}</p>
+                          </div>
+                          {selectedContact.email ? (
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Work email</p>
+                              <p className="mt-0.5 text-sm text-neutral-800">{selectedContact.email}</p>
+                              <p className="mt-0.5 text-[11px] text-neutral-500">Source: {selectedContact.emailSource}{selectedContact.emailVerified ? " · verified" : ""}</p>
+                            </div>
+                          ) : null}
+                          {selectedContact.phoneNumber ? (
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Phone</p>
+                              <p className="mt-0.5 text-sm text-neutral-800">{selectedContact.phoneNumber}</p>
+                            </div>
+                          ) : null}
+                          {selectedContact.linkedinUrl ? (
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">LinkedIn</p>
+                              <a className="mt-0.5 block truncate text-sm text-neutral-800 underline decoration-neutral-300" href={selectedContact.linkedinUrl} target="_blank" rel="noreferrer">{selectedContact.linkedinUrl}</a>
+                            </div>
+                          ) : null}
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Source</p>
+                            <p className="mt-0.5 text-sm text-neutral-800">{sourceLabel(selectedContact.sourceProvider)}{selectedContact.confidence !== null ? ` · ${selectedContact.confidence}% confidence` : ""}</p>
+                          </div>
+                        </div>
+                        {(contactSourceData?.evidenceUrl || contactSourceData?.reason) ? (
+                          <p className="mt-3 text-[11px] leading-5 text-neutral-500">
+                            {contactSourceData?.evidenceUrl ? <a className="underline decoration-neutral-300" href={contactSourceData.evidenceUrl} target="_blank" rel="noreferrer">{contactSourceData.evidenceUrl}</a> : null}
+                            {contactSourceData?.reason ? <span>{contactSourceData.reason}</span> : null}
+                          </p>
+                        ) : null}
                       </div>
 
                       {!selectedContact.email ? (

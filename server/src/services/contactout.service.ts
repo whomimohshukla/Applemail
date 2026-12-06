@@ -14,7 +14,8 @@ import { z } from "zod";
  */
 
 const contactOutResponseSchema = z.object({
-  success: z.boolean(),
+  success: z.boolean().optional(),
+  status: z.number().optional(),
   data: z.object({
     email: z.string().email().optional(),
     firstName: z.string().optional(),
@@ -25,8 +26,51 @@ const contactOutResponseSchema = z.object({
     confidence: z.number().min(0).max(100).optional(),
     phoneNumbers: z.array(z.string()).optional(),
   }).optional(),
+  email: z.string().email().optional(),
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+  position: z.string().optional(),
+  company: z.string().optional(),
+  linkedinUrl: z.string().optional(),
+  confidence: z.number().min(0).max(100).optional(),
+  phone: z.string().optional(),
+  phones: z.array(z.string()).optional(),
+  phoneTypes: z.record(z.string(), z.string()).optional(),
+  phoneNumbers: z.array(z.string()).optional(),
+  credit: z.number().optional(),
   credits_used: z.number().optional(),
   credits_remaining: z.number().optional(),
+  message: z.string().optional(),
+  messageData: z.unknown().optional(),
+  userCredits: z
+    .object({
+      email: z.number().optional(),
+      phone: z.number().optional(),
+      export: z.number().optional,
+    })
+    .optional(),
+  profile: z
+    .object({
+      emails: z
+        .array(
+          z.object({
+            value: z.string().email().optional(),
+            confidenceLevel: z.string().optional(),
+            isGuess: z.boolean().optional(),
+            type: z.number().optional(),
+            jobId: z.string().nullable().optional(),
+            isRestricted: z.boolean().optional(),
+            restrictionReason: z.string().optional(),
+            displayPriority: z.number().optional(),
+            source: z.number().optional,
+          })
+        )
+        .optional(),
+      phones: z.array(z.string()).optional(),
+      twitters: z.array(z.unknown()).optional(),
+      githubs: z.array(z.unknown()).optional(),
+    })
+    .optional(),
   error: z.string().optional(),
 });
 

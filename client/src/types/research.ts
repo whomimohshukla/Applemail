@@ -103,6 +103,7 @@ export type OutreachContact = {
   phoneNumber: string | null;
   confidence: number | null;
   sourceProvider: string;
+  sourceData?: Record<string, unknown> | null;
   createdAt: string;
 };
 
