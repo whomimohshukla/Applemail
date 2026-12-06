@@ -13,6 +13,7 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().trim().optional(),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().trim().optional(),
   TAVILY_API_KEY: z.string().trim().optional(),
+  CONTACTOUT_API_KEY: z.string().trim().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_CLIENT_ID: z.string().optional(),
