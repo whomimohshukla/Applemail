@@ -1,4 +1,4 @@
-import { Queue, Worker, QueueScheduler } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { redis } from "../config/redis.js";
 import { processScheduledEmails, processFollowUps } from "../services/campaign.service.js";
 
@@ -11,64 +11,71 @@ import { processScheduledEmails, processFollowUps } from "../services/campaign.s
  * - Campaign status updates
  */
 
-const CAMPAIGN_QUEUE_NAME = "applemail:campaigns";
+const CAMPAIGN_QUEUE_NAME = "applemail-campaigns";
 
-// Create queue
-export const campaignQueue = new Queue(CAMPAIGN_QUEUE_NAME, {
-  connection: redis,
-  defaultJobOptions: {
-    removeOnComplete: 100,
-    removeOnFail: 500,
-    attempts: 3,
-    backoff: {
-      type: "exponential",
-      delay: 5000,
-    },
-  },
-});
+// Lazy-initialized queue and worker
+let campaignQueue: Queue | null = null;
+let campaignWorker: Worker | null = null;
 
-// Create scheduler for delayed jobs
-const campaignScheduler = new QueueScheduler(CAMPAIGN_QUEUE_NAME, {
-  connection: redis,
-});
-
-// Create worker
-const campaignWorker = new Worker(
-  CAMPAIGN_QUEUE_NAME,
-  async (job) => {
-    console.log(`Processing campaign job: ${job.name}`, job.data);
-
-    switch (job.name) {
-      case "process-scheduled-emails":
-        await processScheduledEmails();
-        break;
-
-      case "process-follow-ups":
-        await processFollowUps();
-        break;
-
-      default:
-        console.warn(`Unknown job type: ${job.name}`);
-    }
-  },
-  {
-    connection: redis,
-    concurrency: 3,
+function getQueue() {
+  if (!campaignQueue) {
+    campaignQueue = new Queue(CAMPAIGN_QUEUE_NAME, {
+      connection: redis,
+      defaultJobOptions: {
+        removeOnComplete: 100,
+        removeOnFail: 500,
+        attempts: 3,
+        backoff: {
+          type: "exponential",
+          delay: 5000,
+        },
+      },
+    });
   }
-);
+  return campaignQueue;
+}
 
-// Event handlers
-campaignWorker.on("completed", (job) => {
-  console.log(`Campaign job ${job.id} completed`);
-});
+function getWorker() {
+  if (!campaignWorker) {
+    campaignWorker = new Worker(
+      CAMPAIGN_QUEUE_NAME,
+      async (job) => {
+        console.log(`Processing campaign job: ${job.name}`, job.data);
 
-campaignWorker.on("failed", (job, err) => {
-  console.error(`Campaign job ${job?.id} failed:`, err);
-});
+        switch (job.name) {
+          case "process-scheduled-emails":
+            await processScheduledEmails();
+            break;
 
-campaignWorker.on("error", (err) => {
-  console.error("Campaign worker error:", err);
-});
+          case "process-follow-ups":
+            await processFollowUps();
+            break;
+
+          default:
+            console.warn(`Unknown job type: ${job.name}`);
+        }
+      },
+      {
+        connection: redis,
+        concurrency: 3,
+      }
+    );
+
+    // Event handlers
+    campaignWorker.on("completed", (job) => {
+      console.log(`Campaign job ${job.id} completed`);
+    });
+
+    campaignWorker.on("failed", (job, err) => {
+      console.error(`Campaign job ${job?.id} failed:`, err);
+    });
+
+    campaignWorker.on("error", (err) => {
+      console.error("Campaign worker error:", err);
+    });
+  }
+  return campaignWorker;
+}
 
 /**
  * Schedule recurring campaign processing
@@ -76,31 +83,25 @@ campaignWorker.on("error", (err) => {
 export async function startCampaignWorker() {
   console.log("Starting campaign worker...");
 
-  // Process scheduled emails every 2 minutes
-  await campaignQueue.add(
-    "process-scheduled-emails",
-    {},
-    {
-      repeat: {
-        every: 120000, // 2 minutes
-      },
-      jobId: "process-scheduled-emails-recurring",
-    }
-  );
+  try {
+    const queue = getQueue();
+    getWorker(); // Initialize worker
+    
+    // Process scheduled emails every 2 minutes using repeatable jobs
+    await queue.upsertJobScheduler("process-scheduled-emails-recurring", {
+      every: 120, // Every 2 minutes
+    }, { name: "process-scheduled-emails", data: {} });
 
-  // Process follow-ups every 10 minutes
-  await campaignQueue.add(
-    "process-follow-ups",
-    {},
-    {
-      repeat: {
-        every: 600000, // 10 minutes
-      },
-      jobId: "process-follow-ups-recurring",
-    }
-  );
+    // Process due follow-ups every 10 minutes
+    await queue.upsertJobScheduler("process-follow-ups-recurring", {
+      every: 600, // Every 10 minutes
+    }, { name: "process-follow-ups", data: {} });
 
-  console.log("Campaign worker started successfully");
+    console.log("Campaign worker started successfully");
+  } catch (error) {
+    console.error("Failed to start campaign worker:", error);
+    throw error;
+  }
 }
 
 /**
@@ -109,9 +110,12 @@ export async function startCampaignWorker() {
 export async function stopCampaignWorker() {
   console.log("Stopping campaign worker...");
   
-  await campaignWorker.close();
-  await campaignScheduler.close();
-  await campaignQueue.close();
+  if (campaignWorker) {
+    await campaignWorker.close();
+  }
+  if (campaignQueue) {
+    await campaignQueue.close();
+  }
   
   console.log("Campaign worker stopped");
 }
@@ -120,12 +124,15 @@ export async function stopCampaignWorker() {
  * Manually trigger email processing (for testing)
  */
 export async function triggerEmailProcessing() {
-  await campaignQueue.add("process-scheduled-emails", {});
+  await getQueue().add("process-scheduled-emails", {});
 }
 
 /**
  * Manually trigger follow-up processing (for testing)
  */
 export async function triggerFollowUpProcessing() {
-  await campaignQueue.add("process-follow-ups", {});
+  await getQueue().add("process-follow-ups", {});
 }
+
+// Export queue getter for external use
+export { getQueue as getCampaignQueue };

@@ -191,12 +191,13 @@ export function draftResearchPrompt(profile: ResumeProfile) {
     ? `Prioritize ${industries} companies, while including adjacent industries only when the fit is clearly supported.`
     : "Prioritize companies whose products and engineering work clearly match my experience.";
   return [
-    `Find early-stage or growing product companies where my experience as ${experience} could make a practical impact.`,
+    `Find at least 10 distinct, real early-stage or growing product companies where my experience as ${experience} could make a practical impact.`,
     skills ? `Prioritize work aligned with my skills in ${skills}.` : "",
     focus,
-    "Prefer smaller teams when reliable sources support that assessment. Do not exclude a relevant company just because its team size is unknown unless I set a maximum team-size filter.",
-    "Do not require a published job opening; look for credible signals that the company builds products or has needs this background could support.",
-    "For every match, explain the specific connection between the company's product or engineering work and my experience, and cite reliable sources.",
-    "Exclude generic or weak matches. Do not guess hiring status, team size, location, or technical stack."
+    "Search official company sites, Wellfound, and relevant job boards; include a company only when public evidence confirms it is real and describes what it builds.",
+    "For each company, explain the specific connection between its product or engineering work and my experience, and cite the exact supporting source links.",
+    "Report hiring as confirmed only when a source shows a specific current opening; report no open roles only when a source explicitly says so. Otherwise say hiring status is unknown or no public listing was found. No listing does not mean the company is not worth contacting.",
+    "Do not require a published opening. Prefer smaller teams when evidence supports it, but do not exclude relevant companies for unknown team size unless I set a maximum.",
+    "Do not guess company details, hiring status, team size, location, or technical stack."
   ].filter(Boolean).join(" ");
 }
