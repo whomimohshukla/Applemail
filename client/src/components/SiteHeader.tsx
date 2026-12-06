@@ -51,7 +51,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
           <>
             <nav className="flex items-center gap-1 max-sm:hidden" aria-label="Workspace navigation">
               <a className={`rounded-lg px-3 py-2 text-xs font-medium transition ${currentPath === "/workspace" ? "bg-neutral-100 text-neutral-900" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`} href="/workspace" aria-current={currentPath === "/workspace" ? "page" : undefined}>Research</a>
-              <a className={`rounded-lg px-3 py-2 text-xs font-medium transition ${currentPath === "/companies" ? "bg-neutral-100 text-neutral-900" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`} href="/companies" aria-current={currentPath === "/companies" ? "page" : undefined}>Companies</a>
+              <a className={`rounded-lg px-3 py-2 text-xs font-medium transition ${currentPath === "/companies" ? "bg-neutral-100 text-neutral-900" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`} href="/companies" aria-current={currentPath === "/companies" ? "page" : undefined}>Companies &amp; outreach</a>
               <a className={`rounded-lg px-3 py-2 text-xs font-medium transition ${currentPath === "/settings" ? "bg-neutral-100 text-neutral-900" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`} href="/settings" aria-current={currentPath === "/settings" ? "page" : undefined}>Settings</a>
             </nav>
             <button
@@ -69,7 +69,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
             {menuOpen && (
               <nav className="mobile-nav absolute right-0 top-[calc(100%+8px)] grid w-[min(20rem,calc(100vw-2rem))] gap-1 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl sm:hidden" aria-label="Workspace navigation">
                 <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" href="/workspace" aria-current={currentPath === "/workspace" ? "page" : undefined}>Research</a>
-                <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" href="/companies" aria-current={currentPath === "/companies" ? "page" : undefined}>Companies</a>
+                <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" href="/companies" aria-current={currentPath === "/companies" ? "page" : undefined}>Companies &amp; outreach</a>
                 <a onClick={() => setMenuOpen(false)} className="mobile-nav-link" href="/settings" aria-current={currentPath === "/settings" ? "page" : undefined}>Settings</a>
               </nav>
             )}
