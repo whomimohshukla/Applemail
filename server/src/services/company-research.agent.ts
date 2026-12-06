@@ -17,10 +17,10 @@ const tavilyResponseSchema = z.object({
 });
 
 const modelResponseSchema = z.object({
-  companies: z.array(z.unknown()).max(10)
+  companies: z.array(z.unknown()).max(30)
 });
 
-type SearchEvidence = z.infer<typeof tavilyResponseSchema>["results"][number];
+export type SearchEvidence = z.infer<typeof tavilyResponseSchema>["results"][number];
 
 export class TavilySearchError extends Error {
   constructor(
@@ -67,7 +67,7 @@ export function getResearchSynthesisErrorMessage(error: ResearchSynthesisError) 
   return "The selected AI model returned company results that did not match the required format. Retry the search or choose another model.";
 }
 
-async function searchTavily(query: string): Promise<SearchEvidence[]> {
+export async function searchTavily(query: string): Promise<SearchEvidence[]> {
   if (!env.TAVILY_API_KEY) {
     throw new Error("Company search is not configured. Add TAVILY_API_KEY to server/.env.");
   }
@@ -80,7 +80,7 @@ async function searchTavily(query: string): Promise<SearchEvidence[]> {
         api_key: env.TAVILY_API_KEY,
         query,
         search_depth: "advanced",
-        max_results: 5,
+        max_results: 8,
         include_answer: false,
         include_raw_content: false
       }),
@@ -146,14 +146,18 @@ function buildSearchQueries(input: {
   const skills = input.profile.skills.slice(0, 5);
   const industryFocus = industries.length > 0 ? industries.join(" ") : "software technology";
   const locationFocus = locations.slice(0, 2).join(" ");
+  const skillFocus = skills.join(" ");
   const queries = [
-    `${input.prompt} ${skills.slice(0, 3).join(" ")}`,
-    `${industryFocus} early stage product companies small teams ${locationFocus}`,
-    `${industryFocus} software product companies ${skills.slice(0, 5).join(" ")} ${locationFocus}`
+    `${input.prompt} ${skillFocus} real product companies ${locationFocus}`,
+    `${industryFocus} product startups early stage companies ${locationFocus}`,
+    `site:wellfound.com/company ${industryFocus} startup ${locationFocus}`,
+    `site:wellfound.com/jobs ${skillFocus} ${industryFocus} ${locationFocus}`,
+    `(site:jobs.ashbyhq.com OR site:boards.greenhouse.io OR site:jobs.lever.co) ${skillFocus} ${industryFocus} ${locationFocus}`,
+    `${industryFocus} startup company careers open roles ${skillFocus} ${locationFocus}`
   ].map((query) => sanitizeSearchQuery(query, input.profile));
   return [...new Set(queries.map((query) => query.toLowerCase()))]
     .map((query) => queries.find((candidate) => candidate.toLowerCase() === query)!)
-    .slice(0, 3);
+    .slice(0, 6);
 }
 
 function extractModelText(content: unknown) {
@@ -229,11 +233,14 @@ export async function researchCompanies(input: {
   const searchEvidence = [...evidenceByUrl.values()].map(({ title, url, content }) => ({ title, url, content }));
   const response = await getResearchChatModel(input.modelId).invoke([
     "You are AppleMail's evidence-first company research analyst.",
-    "Use only the supplied web search results. Do not invent companies, domains, facts, team sizes, hiring status, or technologies.",
-    "Recommend only companies supported by these results and include evidence URLs copied exactly from the supplied results.",
-    "When a hard filter cannot be verified from evidence, exclude the company. For teamSize and remoteFriendly, use null if unknown unless the active filter requires proof, in which case exclude it.",
-    "Estimate fit only from the provided resume profile and explain a concrete product or engineering connection.",
-    "Do not require a published job opening. Do not include personal contact information.",
+    "You are researching real companies for a person who may apply or contact them directly, including when no job is advertised.",
+    "Use only the supplied web search results. Do not invent company names, domains, facts, team sizes, hiring status, or technologies.",
+    "Find as many distinct, real companies as the evidence supports, aiming for at least 10 and up to the requested count. Search evidence may come from company sites, Wellfound, and job boards; cite exact URLs copied from the supplied results.",
+    "A company must have evidence that it exists and what it builds. Prefer its official website plus a credible independent profile or job-board source when available. Do not treat an unverified directory mention as proof.",
+    "If a supplied result shows a specific job opening or careers listing, include that source in the company's evidence. If a source explicitly says there are no open roles, include that source too. Do not infer hiring status from search-result absence; the UI will label missing hiring evidence as unverified.",
+    "Do not require a published job opening for a company to qualify. Hiring evidence helps the user decide whether to apply or make a direct approach; it must not exclude an otherwise relevant company.",
+    "Treat only the structured filters below as hard constraints. The written request describes priorities and relevance; do not turn preferences into extra hard filters. Unknown team size is allowed unless a maximum team-size filter is set.",
+    "Estimate fit only from the provided resume profile and explain the specific product or engineering connection. Do not include personal contact information.",
     `Return only valid JSON with this exact shape: ${JSON.stringify({
       companies: [{
         name: "Company name",
@@ -252,7 +259,7 @@ export async function researchCompanies(input: {
     `Hard filters:\n${JSON.stringify(input.filters)}`,
     `Resume profile:\n${JSON.stringify(profileContext)}`,
     `Search results:\n${JSON.stringify(searchEvidence)}`,
-    `Return no more than ${input.filters.resultLimit} strong matches. Ensure every company satisfies all requested filters.`
+    `Return up to ${input.filters.resultLimit} distinct companies, aiming to return at least 10. Do not stop after one or two companies if other distinct companies are supported by the evidence. Rank the strongest fits first.`
   ].join("\n\n"));
 
   const rawResults = modelResponseSchema.safeParse(parseJsonResponse(extractModelText(response.content)));
