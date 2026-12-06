@@ -52,6 +52,83 @@
   }
 }
 
+@layer components {
+  .workspace-ui {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  .workspace-ui .text-xs {
+    font-size: .875rem;
+    line-height: 1.55;
+  }
+
+  .workspace-ui [class~="text-[11px]"] {
+    font-size: .8125rem;
+    line-height: 1.5;
+  }
+
+  .workspace-ui [class~="text-[10px]"] {
+    font-size: .75rem;
+    line-height: 1.45;
+  }
+
+  .workspace-ui [class~="text-[9px]"] {
+    font-size: .6875rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .workspace-ui button:not(:disabled),
+  .workspace-ui a[href] {
+    transition:
+      color 160ms ease,
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease;
+  }
+
+  .workspace-ui button:not(:disabled):hover,
+  .workspace-ui a[href]:hover {
+    transform: translateY(-1px);
+  }
+
+  .workspace-ui button:focus-visible,
+  .workspace-ui a[href]:focus-visible,
+  .workspace-ui input:focus-visible,
+  .workspace-ui select:focus-visible,
+  .workspace-ui textarea:focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+  }
+
+  .workspace-progress {
+    position: relative;
+    overflow: hidden;
+    background: #e7e5e4;
+  }
+
+  .workspace-progress::after {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 38%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #6366f1, #0ea5e9, #14b8a6);
+    content: "";
+    animation: workspace-progress 1.8s ease-in-out infinite;
+  }
+
+  @keyframes workspace-progress {
+    from {
+      transform: translateX(-110%);
+    }
+    to {
+      transform: translateX(290%);
+    }
+  }
+}
+
 .landing-hero {
   isolation: isolate;
   background:

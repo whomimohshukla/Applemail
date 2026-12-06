@@ -15,14 +15,23 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
+  const [search, setSearch] = useState(window.location.search);
+  const [locationState, setLocationState] = useState<any>({});
 
-  function navigate(path: string) {
-    window.history.pushState({}, "", path);
-    setPathname(path);
+  function navigate(path: string, state?: any) {
+    const url = new URL(path, window.location.origin);
+    window.history.pushState(state || {}, "", `${url.pathname}${url.search}`);
+    setPathname(url.pathname);
+    setSearch(url.search);
+    setLocationState(state || {});
   }
 
   useEffect(() => {
-    const updatePathname = () => setPathname(window.location.pathname);
+    const updatePathname = () => {
+      setPathname(window.location.pathname);
+      setSearch(window.location.search);
+      setLocationState(window.history.state || {});
+    };
     window.addEventListener("popstate", updatePathname);
     return () => window.removeEventListener("popstate", updatePathname);
   }, []);
@@ -138,11 +147,20 @@ export default function App() {
         onSave={saveProfile}
         onSignOut={signOut}
         onDelete={() => void deleteAccount()}
+        navigate={navigate}
       />
     );
   }
 
-  if (pathname === "/companies") return <CompaniesPage />;
+  if (pathname === "/companies" || pathname === "/contacts" || pathname.startsWith("/campaigns")) {
+    return <CompaniesPage key={`${pathname}${search}`} navigate={navigate} />;
+  }
 
-  return <ResearchPage user={user} onOpenCompanies={() => navigate("/companies")} />;
+  return (
+    <ResearchPage
+      user={user}
+      onOpenCompanies={() => navigate("/companies")}
+      onOpenCompany={(leadId) => navigate(leadId ? `/companies?lead=${encodeURIComponent(leadId)}` : "/companies")}
+    />
+  );
 }
