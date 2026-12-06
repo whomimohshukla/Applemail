@@ -2,27 +2,36 @@
 
 **AI-powered company discovery and professional outreach intelligence.**
 
-## Current implementation
+## Implemented now
 
 AppleMail includes a React + TypeScript client styled with Tailwind CSS and an
 Express + TypeScript API. Accounts use Google or LinkedIn OpenID Connect or
 passwordless email verification. Signed-in users can upload a PDF or DOCX
-resume, review its extracted profile, edit a company-research prompt, choose an
-AI model, and search public sources for matching companies. Results include
-source links, fit explanations, and team/location evidence. Research history,
-resume profiles, and account data are stored in PostgreSQL with Prisma.
+resume, review and correct its extracted profile, save default research
+preferences, review their prompt and structured filters before a search, choose
+an AI model, and search public sources for matching companies. Results include
+source links, fit explanations, and available team/location details. Research
+history, resume profiles, preferences, and account data are stored in PostgreSQL
+with Prisma.
 
 Resume analysis extracts a compact profile, including skills, roles, projects,
 and concrete achievements. Company research uses this profile directly rather
 than requiring a vector database or embedding calls. The LangChain research
-agent uses Tavily web search and includes only evidence returned by those
-searches. The first model choices are OpenAI GPT-4.1 mini and Google Gemini 2.5
+agent uses Tavily web search across company, startup-directory, and job-board
+queries, then asks the selected model for at least 10 evidence-backed
+companies. The first model choices are OpenAI GPT-4.1 mini and Google Gemini 2.5
 Flash. Configure `OPENAI_API_KEY` and/or `GEMINI_API_KEY` to show the
 corresponding chat models; `GOOGLE_GENERATIVE_AI_API_KEY` remains a
 compatibility fallback. Model calls and live web search require server-side API
 keys; keys are never sent to the browser.
 Company results are limited to evidence returned by web search, but should be
 checked by the user before acting on them.
+Hiring signals come from public search snippets: a listing signal must be
+checked at its source because it may be stale. If no listing is found, the
+result says so without claiming the company is not hiring; users can still
+decide to contact it directly. Search aims for at least 10 companies, but
+returns fewer rather than inventing companies when evidence or strict filters
+do not support the target.
 Team size is a preference by default: companies with unknown size are not
 excluded unless a maximum team-size filter is explicitly set. When a size,
 industry, location, or remote-work filter is set, matching results must meet
@@ -33,13 +42,29 @@ normalized website domains and company-name aliases. Repeated matches are marked
 as seen, and each lead can be tracked as new, watching, contacted, or dismissed.
 Company discovery and the searchable, filterable company database live on
 separate pages. Research results are saved automatically; repeated companies
-update the existing row rather than creating duplicate entries. A clear
-discovery/search criteria form starts a run, and its completion action opens
-the company database. Research attempts are saved in PostgreSQL before the AI
-search starts, so failed and interrupted runs remain visible in the recent
-chats list. The history list fetches lightweight summaries; full result
-evidence is loaded only when a chat is opened. Redis is reserved for ephemeral
-OTP/rate-limit data and background email jobs rather than durable chat history.
+update the existing row rather than creating duplicate entries. The discovery
+page guides users through resume, search review, and results; results are shown
+inline with source links. Research attempts are saved in PostgreSQL before the
+AI search starts, so failed and interrupted runs remain visible in the recent
+searches list. The history list fetches lightweight summaries; full result
+evidence is loaded only when a search is opened. Redis is reserved for
+ephemeral OTP/rate-limit data and background email jobs rather than durable
+search history.
+
+The Prisma migrations must be applied before starting a fresh or updated
+database. In particular, the research-preferences migration adds the saved
+defaults used by the workspace.
+
+## Planned, not yet available
+
+The local, git-ignored `plan.md` describes the intended product, not a list of
+features already shipped. This README is the shareable project status. The
+current implementation does **not** yet find professional contacts, generate
+or send outreach messages, connect email accounts, synchronize replies,
+schedule follow-ups, or monitor companies. It also does not yet interpret arbitrary
+natural-language prompts into an independently generated specification;
+users review and set the structured filters themselves. Do not rely on these
+capabilities until they are explicitly implemented and documented here.
 
 Email sign-in uses a one-time code sent through SMTP; successful sign-ins queue
 a security notification. Expiring codes and rate limits use Redis, and email
@@ -95,21 +120,21 @@ to sign in with a verified email. Both screens also offer Google and LinkedIn.
 After signing in, use `/workspace` to upload a resume and run company research;
 `/settings` manages account details.
 
-AppleMail helps people discover companies worth contacting, understand
-why those companies may be relevant to their experience, identify the
-right people to approach, and manage thoughtful, evidence-backed
-outreach.
+AppleMail currently helps people discover companies worth researching and
+understand why those companies may be relevant to their experience. Contact
+discovery and outreach management are planned extensions.
 
 It is not simply a bulk cold-email sender, a job board, or a resume
 builder. It is a research-first workspace for finding professional
 opportunities---even when a company has not published a vacancy.
 
-## What AppleMail does
+## Product direction
 
-A user provides an existing resume and describes the kinds of companies
-they want to reach in everyday language. AppleMail combines that request
-with the user's saved preferences, researches matching companies,
-gathers evidence about them, and presents an explainable shortlist.
+A user provides an existing resume, reviews their saved search defaults, and
+describes the kinds of companies they want to reach. AppleMail researches
+matching companies, gathers evidence about them, and presents an explainable
+shortlist. Additional capabilities below are product direction unless listed
+under "Implemented now."
 
 For each company, the user can understand:
 
