@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  name                String
+  identities          OAuthIdentity[]
+  resume              Resume?
+  researchRuns        ResearchRun[]
+  companyLeads        CompanyLead[]
+  researchPreferences ResearchPreferences?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model OAuthIdentity {
+  id                String   @id @default(cuid())
+  provider          String
+  providerAccountId String
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Resume {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName  String
+  profile   Json
+  chunks    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ResearchPreferences {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  maxTeamSize    Int?
+  industries     String[] @default([])
+  locations      String[] @default([])
+  remoteFriendly Boolean  @default(false)
+  resultLimit    Int      @default(10)
+  updatedAt      DateTime @updatedAt
+}
+
+model ResearchRun {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt    String            @db.Text
+  filters   Json
+  modelId   String
+  status    ResearchRunStatus @default(COMPLETED)
+  error     String?           @db.Text
+  createdAt DateTime          @default(now())
+  companies ResearchCompany[]
+
+  @@index([userId, createdAt])
+}
+
+enum ResearchRunStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model ResearchCompany {
+  id             String       @id @default(cuid())
+  runId          String
+  run            ResearchRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  leadId         String?
+  lead           CompanyLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  name           String
+  website        String
+  description    String       @db.Text
+  industry       String
+  location       String
+  teamSize       Int?
+  remoteFriendly Boolean?
+  fitReason      String       @db.Text
+  score          Int
+  evidence       Json
+  seenBefore     Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([runId, score])
+  @@index([leadId])
+}
+
+enum CompanyLeadStatus {
+  NEW
+  WATCHING
+  CONTACTED
+  DISMISSED
+}
+
+model CompanyLead {
+  id                String                @id @default(cuid())
+  userId            String
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  normalizedKey     String
+  name              String
+  website           String?
+  description       String?               @db.Text
+  industry          String?
+  location          String?
+  teamSize          Int?
+  remoteFriendly    Boolean?
+  fitReason         String?               @db.Text
+  score             Int?
+  evidence          Json?
+  status            CompanyLeadStatus     @default(NEW)
+  timesFound        Int                   @default(1)
+  firstSeenAt       DateTime              @default(now())
+  lastSeenAt        DateTime              @default(now())
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  identities        CompanyLeadIdentity[]
+  researchCompanies ResearchCompany[]
+
+  @@unique([userId, normalizedKey])
+  @@index([userId, status, updatedAt])
+}
+
+model CompanyLeadIdentity {
+  id              String      @id @default(cuid())
+  userId          String
+  companyLeadId   String
+  companyLead     CompanyLead @relation(fields: [companyLeadId], references: [id], onDelete: Cascade)
+  normalizedValue String
+
+  @@unique([companyLeadId, normalizedValue])
+  @@index([userId, normalizedValue])
+}
+
+model UserSession {
+  sid    String   @id(map: "session_pkey") @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "IDX_session_expire")
+  @@map("user_sessions")
+}

@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  name                String
+  identities          OAuthIdentity[]
+  resume              Resume?
+  researchRuns        ResearchRun[]
+  companyLeads        CompanyLead[]
+  researchPreferences ResearchPreferences?
+  contacts            Contact[]
+  campaigns           Campaign[]
+  emailAccount        EmailAccount?
+  apiCredits          ApiCredit[]
+  creditTransactions  CreditTransaction[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model OAuthIdentity {
+  id                String   @id @default(cuid())
+  provider          String
+  providerAccountId String
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Resume {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName  String
+  filePath  String?  
+  profile   Json
+  chunks    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ResearchPreferences {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  maxTeamSize    Int?
+  industries     String[] @default([])
+  locations      String[] @default([])
+  remoteFriendly Boolean  @default(false)
+  resultLimit    Int      @default(10)
+  updatedAt      DateTime @updatedAt
+}
+
+model ResearchRun {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt    String            @db.Text
+  filters   Json
+  modelId   String
+  status    ResearchRunStatus @default(COMPLETED)
+  error     String?           @db.Text
+  createdAt DateTime          @default(now())
+  companies ResearchCompany[]
+
+  @@index([userId, createdAt])
+}
+
+enum ResearchRunStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model ResearchCompany {
+  id             String       @id @default(cuid())
+  runId          String
+  run            ResearchRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  leadId         String?
+  lead           CompanyLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  name           String
+  website        String
+  description    String       @db.Text
+  industry       String
+  location       String
+  teamSize       Int?
+  remoteFriendly Boolean?
+  fitReason      String       @db.Text
+  score          Int
+  evidence       Json
+  seenBefore     Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([runId, score])
+  @@index([leadId])
+}
+
+enum CompanyLeadStatus {
+  NEW
+  WATCHING
+  CONTACTED
+  DISMISSED
+}
+
+model CompanyLead {
+  id                String                @id @default(cuid())
+  userId            String
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  normalizedKey     String
+  name              String
+  website           String?
+  description       String?               @db.Text
+  industry          String?
+  location          String?
+  teamSize          Int?
+  remoteFriendly    Boolean?
+  fitReason         String?               @db.Text
+  score             Int?
+  evidence          Json?
+  status            CompanyLeadStatus     @default(NEW)
+  timesFound        Int                   @default(1)
+  firstSeenAt       DateTime              @default(now())
+  lastSeenAt        DateTime              @default(now())
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  identities        CompanyLeadIdentity[]
+  researchCompanies ResearchCompany[]
+  contacts          Contact[]
+
+  @@unique([userId, normalizedKey])
+  @@index([userId, status, updatedAt])
+}
+
+model CompanyLeadIdentity {
+  id              String      @id @default(cuid())
+  userId          String
+  companyLeadId   String
+  companyLead     CompanyLead @relation(fields: [companyLeadId], references: [id], onDelete: Cascade)
+  normalizedValue String
+
+  @@unique([companyLeadId, normalizedValue])
+  @@index([userId, normalizedValue])
+}
+
+// New Contact Discovery Models
+model Contact {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyLeadId   String?
+  companyLead     CompanyLead?    @relation(fields: [companyLeadId], references: [id], onDelete: SetNull)
+  firstName       String
+  lastName        String
+  fullName        String
+  email           String
+  emailVerified   Boolean         @default(false)
+  emailSource     String          // 'contactout', 'manual', 'hunter', etc.
+  position        String?
+  linkedinUrl     String?
+  phoneNumber     String?
+  confidence      Int?            // 0-100
+  sourceProvider  String          // 'contactout', 'apollo', 'hunter', etc.
+  sourceData      Json?           // Raw API response
+  apiCreditsUsed  Int             @default(1)
+  campaigns       CampaignContact[]
+  messages        OutreachMessage[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([userId, email])
+  @@index([userId, companyLeadId])
+  @@index([email])
+}
+
+// Email Account Integration
+model EmailAccount {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String   // 'gmail', 'outlook', etc.
+  email           String
+  accessToken     String   @db.Text
+  refreshToken    String?  @db.Text
+  tokenExpiry     DateTime?
+  scope           String[]
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Campaign Management
+model Campaign {
+  id              String            @id @default(cuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  subject         String
+  templateBody    String            @db.Text
+  status          CampaignStatus    @default(DRAFT)
+  includeResume   Boolean           @default(true)
+  delayBetweenEmails Int            @default(300) // seconds
+  followUpEnabled Boolean           @default(true)
+  followUpDays    Int               @default(7)
+  followUpTemplate String?          @db.Text
+  targetCount     Int               @default(0)
+  sentCount       Int               @default(0)
+  replyCount      Int               @default(0)
+  bounceCount     Int               @default(0)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  contacts        CampaignContact[]
+  messages        OutreachMessage[]
+
+  @@index([userId, status])
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+model CampaignContact {
+  id              String                  @id @default(cuid())
+  campaignId      String
+  campaign        Campaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status          CampaignContactStatus   @default(PENDING)
+  scheduledFor    DateTime?
+  sentAt          DateTime?
+  openedAt        DateTime?
+  repliedAt       DateTime?
+  bouncedAt       DateTime?
+  error           String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  @@unique([campaignId, contactId])
+  @@index([campaignId, status])
+}
+
+enum CampaignContactStatus {
+  PENDING
+  SCHEDULED
+  SENT
+  OPENED
+  REPLIED
+  BOUNCED
+  FAILED
+  SKIPPED
+}
+
+// Outreach Messages
+model OutreachMessage {
+  id              String               @id @default(cuid())
+  campaignId      String?
+  campaign        Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  contactId       String
+  contact         Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  subject         String
+  body            String               @db.Text
+  status          OutreachMessageStatus @default(DRAFT)
+  messageId       String?              // Email provider message ID
+  threadId        String?              // Email thread ID
+  sentAt          DateTime?
+  deliveredAt     DateTime?
+  openedAt        DateTime?
+  repliedAt       DateTime?
+  error           String?
+  metadata        Json?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  followUps       FollowUp[]
+
+  @@index([contactId])
+  @@index([campaignId])
+  @@index([status, sentAt])
+}
+
+enum OutreachMessageStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  SENDING
+  SENT
+  DELIVERED
+  OPENED
+  REPLIED
+  BOUNCED
+  FAILED
+}
+
+// Follow-up Management
+model FollowUp {
+  id              String        @id @default(cuid())
+  messageId       String
+  message         OutreachMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  scheduledFor    DateTime
+  status          FollowUpStatus @default(PENDING)
+  subject         String?
+  body            String?       @db.Text
+  sentAt          DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([scheduledFor, status])
+  @@index([messageId])
+}
+
+enum FollowUpStatus {
+  PENDING
+  SCHEDULED
+  SENT
+  CANCELLED
+  SKIPPED
+}
+
+// API Credit Management
+model ApiCredit {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String   // 'contactout', 'hunter', 'apollo', etc.
+  apiKey          String   @db.Text
+  credits         Int      @default(0)
+  creditsUsed     Int      @default(0)
+  isActive        Boolean  @default(true)
+  isShared        Boolean  @default(false) // Can be shared with platform
+  sharePercentage Int      @default(0) // Percentage platform can use
+  expiresAt       DateTime?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, provider, isActive])
+}
+
+// Credit Transaction / Usage Tracking
+model CreditTransaction {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String
+  action          String   // 'contact_lookup', 'email_verification', etc.
+  creditsUsed     Int
+  creditsRemaining Int
+  contactEmail    String?
+  success         Boolean  @default(true)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([provider, createdAt])
+}
+
+model UserSession {
+  sid    String   @id(map: "session_pkey") @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "IDX_session_expire")
+  @@map("user_sessions")
+}

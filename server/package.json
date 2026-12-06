@@ -22,6 +22,8 @@
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
     "express-session": "^1.18.1",
+    "google-auth-library": "^9.15.1",
+    "googleapis": "^144.0.0",
     "helmet": "^8.0.0",
     "ioredis": "^6.1.1",
     "langchain": "^1.6.10",

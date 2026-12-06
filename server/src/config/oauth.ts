@@ -29,11 +29,19 @@ export function getOAuthConfiguration(provider: OAuthProvider): Promise<Configur
 
   let configuration = configurations.get(provider);
   if (!configuration) {
+    // Fail fast instead of hanging on a slow/blocked authorization server,
+    // but keep enough headroom for the token exchange after login.
     configuration = discovery(
       new URL(settings.issuer),
       settings.clientId,
-      settings.clientSecret
-    );
+      settings.clientSecret,
+      undefined,
+      { timeout: 30 }
+    ).catch((error: unknown) => {
+      // Do not cache a failed discovery promise forever; allow a retry next time.
+      configurations.delete(provider);
+      throw error;
+    });
     configurations.set(provider, configuration);
   }
   return configuration;
