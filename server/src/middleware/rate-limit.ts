@@ -87,3 +87,10 @@ export const researchRateLimiter = createRateLimiter(
   3,
   "Too many research runs. Please try again later."
 );
+
+export const outreachRateLimiter = createRateLimiter(
+  "outreach",
+  15 * 60 * 1000,
+  30,
+  "Too many outreach actions. Please wait a moment and try again."
+);

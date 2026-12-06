@@ -60,6 +60,83 @@ export const getResume: RequestHandler = async (req, res, next) => {
   }
 };
 
+export const updateResumeProfile: RequestHandler = async (req, res, next) => {
+  try {
+    const profile = resumeProfileSchema.safeParse(req.body);
+    if (!profile.success) {
+      res.status(400).json({ error: "Review the resume profile fields and try again." });
+      return;
+    }
+    const userId = req.session.userId!;
+    if (!await prisma.resume.findUnique({ where: { userId }, select: { id: true } })) {
+      res.status(404).json({ error: "Upload a resume before editing its profile." });
+      return;
+    }
+    const resume = await prisma.resume.update({
+      where: { userId },
+      data: { profile: profile.data }
+    });
+    const storedProfile = resumeProfileSchema.parse(resume.profile);
+    res.json({
+      resume: {
+        fileName: resume.fileName,
+        profile: storedProfile,
+        suggestedPrompt: draftResearchPrompt(storedProfile),
+        updatedAt: resume.updatedAt
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getResearchPreferences: RequestHandler = async (req, res, next) => {
+  try {
+    const preferences = await prisma.researchPreferences.findUnique({
+      where: { userId: req.session.userId! }
+    });
+    res.json({
+      preferences: preferences
+        ? {
+            maxTeamSize: preferences.maxTeamSize,
+            industries: preferences.industries,
+            locations: preferences.locations,
+            remoteFriendly: preferences.remoteFriendly,
+            resultLimit: Math.max(10, preferences.resultLimit)
+          }
+        : { maxTeamSize: null, industries: [], locations: [], remoteFriendly: false, resultLimit: 10 }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateResearchPreferences: RequestHandler = async (req, res, next) => {
+  try {
+    const preferences = researchRequestSchema.shape.filters.safeParse(req.body);
+    if (!preferences.success) {
+      res.status(400).json({ error: "Check the company research preference fields." });
+      return;
+    }
+    const saved = await prisma.researchPreferences.upsert({
+      where: { userId: req.session.userId! },
+      create: { userId: req.session.userId!, ...preferences.data },
+      update: preferences.data
+    });
+    res.json({
+      preferences: {
+        maxTeamSize: saved.maxTeamSize,
+        industries: saved.industries,
+        locations: saved.locations,
+        remoteFriendly: saved.remoteFriendly,
+        resultLimit: saved.resultLimit
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const uploadResume: RequestHandler = async (req, res, next) => {
   try {
     if (getConfiguredModels().length === 0) {
@@ -264,7 +341,7 @@ export const runResearch: RequestHandler = async (req, res, next) => {
           }
         }
       });
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
     res.status(201).json({ run });
   } catch (error) {
     next(error);
