@@ -55,9 +55,21 @@ export class GmailError extends Error {
 }
 
 /**
+ * Gmail reuses the Google sign-in callback because that redirect URI is the
+ * one already registered on the existing Google OAuth client. Set
+ * GMAIL_REDIRECT_URI to override it after registering a dedicated callback.
+ */
+export function getGmailRedirectUri(): string {
+  return env.GMAIL_REDIRECT_URI ?? `${env.API_URL}/api/v1/auth/google/callback`;
+}
+
+/**
  * Create OAuth2 client for Gmail API
  */
-function createOAuth2Client(credentials?: GmailCredentials): OAuth2Client {
+function createOAuth2Client(
+  credentials?: GmailCredentials,
+  redirectUri: string = getGmailRedirectUri()
+): OAuth2Client {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     throw new GmailError(
       "INVALID_CREDENTIALS",
@@ -68,7 +80,7 @@ function createOAuth2Client(credentials?: GmailCredentials): OAuth2Client {
   const oauth2Client = new google.auth.OAuth2(
     env.GOOGLE_CLIENT_ID,
     env.GOOGLE_CLIENT_SECRET,
-    `${env.API_URL}/api/v1/integrations/gmail/callback`
+    redirectUri
   );
 
   if (credentials) {
@@ -85,7 +97,7 @@ function createOAuth2Client(credentials?: GmailCredentials): OAuth2Client {
 /**
  * Generate Gmail OAuth URL for user authorization
  */
-export function getGmailAuthUrl(): string {
+export function getGmailAuthUrl(state?: string): string {
   const oauth2Client = createOAuth2Client();
 
   const scopes = [
@@ -99,19 +111,23 @@ export function getGmailAuthUrl(): string {
     access_type: "offline",
     scope: scopes,
     prompt: "consent",
+    state,
   });
 }
 
 /**
  * Exchange authorization code for tokens
  */
-export async function getGmailTokens(code: string): Promise<{
+export async function getGmailTokens(
+  code: string,
+  redirectUri: string = getGmailRedirectUri()
+): Promise<{
   accessToken: string;
   refreshToken: string;
   expiryDate: number;
   email: string;
 }> {
-  const oauth2Client = createOAuth2Client();
+  const oauth2Client = createOAuth2Client(undefined, redirectUri);
 
   try {
     const { tokens } = await oauth2Client.getToken(code);
