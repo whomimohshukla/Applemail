@@ -676,7 +676,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     {!detail.contactOutConfigured && (
                       <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[11px] leading-5 text-amber-900">
                         <p className="font-semibold">Add ContactOut to fetch work emails</p>
-                        <p className="mt-1">People and LinkedIn profiles are still found without it. Paste your ContactOut API key here to turn on email lookup without leaving this flow.</p>
+                        <p className="mt-1">People and LinkedIn profiles are still found without it. Paste your ContactOut API key here to turn on email lookup without leaving this flow. Sandbox/demo keys only return sample data.</p>
                         <form
                           className="mt-2 flex flex-wrap items-center gap-2"
                           onSubmit={(event) => {

@@ -47,6 +47,7 @@ export class ContactOutError extends Error {
   constructor(
     public readonly code:
       | "INVALID_API_KEY"
+      | "SANDBOX_KEY"
       | "INSUFFICIENT_CREDITS"
       | "NOT_FOUND"
       | "RATE_LIMITED"
@@ -62,6 +63,7 @@ export class ContactOutError extends Error {
 interface ContactOutHttpResult {
   httpStatus: number;
   json: unknown;
+  sandbox: boolean;
 }
 
 interface EmailCandidate {
@@ -271,10 +273,18 @@ function buildLegacyBody(params: ContactSearchParams): JsonObject {
   if (params.linkedinUrl) return { linkedin_url: params.linkedinUrl };
 
   const body: JsonObject = {};
+  const fullName = [params.firstName, params.lastName].filter(Boolean).join(" ").trim();
   if (params.firstName) body.first_name = params.firstName;
   if (params.lastName) body.last_name = params.lastName;
-  if (params.companyName) body.company = params.companyName;
-  if (params.companyDomain) body.domain = params.companyDomain;
+  if (fullName) body.full_name = fullName;
+  if (params.companyName) {
+    body.company = params.companyName;
+    body.company_name = params.companyName;
+  }
+  if (params.companyDomain) {
+    body.domain = params.companyDomain;
+    body.company_domain = params.companyDomain;
+  }
   return body;
 }
 
@@ -284,6 +294,8 @@ function buildEnrichBody(params: ContactSearchParams): JsonObject {
   if (params.linkedinUrl) {
     body.linkedin_url = params.linkedinUrl;
   } else {
+    const fullName = [params.firstName, params.lastName].filter(Boolean).join(" ").trim();
+    if (fullName) body.full_name = fullName;
     if (params.firstName) body.first_name = params.firstName;
     if (params.lastName) body.last_name = params.lastName;
     if (params.companyName) body.company = [params.companyName];
@@ -327,7 +339,16 @@ async function postContactOut(
     }
   }
 
-  return { httpStatus: response.status, json };
+  const sandboxMessage =
+    isJsonObject(json) && typeof json.message === "string"
+      ? /sample response|book a call with our sales team/i.test(json.message)
+      : false;
+
+  return {
+    httpStatus: response.status,
+    json,
+    sandbox: response.headers.get("x-co-sandbox") === "1" || sandboxMessage
+  };
 }
 
 function assertContactParams(params: ContactSearchParams) {
@@ -353,6 +374,15 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
 
   const status = responseStatus(json, httpStatus);
   const message = responseMessage(json);
+
+  // ContactOut returns a docs-style sample profile plus a "book a call" note
+  // for sandbox keys. Never persist that as a real person.
+  if (message && /sample response|book a call with our sales team/i.test(message)) {
+    throw new ContactOutError(
+      "SANDBOX_KEY",
+      "This ContactOut key is a sandbox/demo key, so ContactOut only returns sample data. Request full API access at contactout.com/meeting."
+    );
+  }
 
   if (httpStatus === 401 || httpStatus === 403 || status === 401 || status === 403) {
     if (/credit/i.test(message ?? "")) {
@@ -506,8 +536,8 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
 /**
  * Find contact information using ContactOut.
  *
- * Tries the legacy search endpoint first (the one existing saved keys have
- * been using), then falls back to the current People Enrich endpoint.
+ * Uses the current People Enrich endpoint. The old `/v1/search` route is kept
+ * as a fallback for older accounts and still uses the legacy response shape.
  */
 export async function findContact(
   apiKey: string,
@@ -520,8 +550,8 @@ export async function findContact(
   assertContactParams(params);
 
   const attempts: Array<{ path: string; body: JsonObject }> = [
-    { path: "/v1/search", body: buildLegacyBody(params) },
-    { path: "/v1/people/enrich", body: buildEnrichBody(params) }
+    { path: "/v1/people/enrich", body: buildEnrichBody(params) },
+    { path: "/v1/search", body: buildLegacyBody(params) }
   ];
 
   let lastError: ContactOutError | null = null;
@@ -541,20 +571,29 @@ export async function findContact(
       continue;
     }
 
+    if (result.sandbox) {
+      throw new ContactOutError(
+        "SANDBOX_KEY",
+        "This ContactOut key is a sandbox/demo key, so ContactOut only returns sample data. Request full API access at contactout.com/meeting."
+      );
+    }
+
     try {
-      // A successful legacy lookup costs 1 search credit (plus email/phone
-      // credits charged by ContactOut). We record a single lookup credit.
+      // A successful lookup costs search credits (plus email/phone credits
+      // charged by ContactOut). We record a single lookup credit.
       return parseContactResponse(result.json, result.httpStatus, 1);
     } catch (error) {
       if (!(error instanceof ContactOutError)) throw error;
       lastError = error;
 
-      // Fall back to the current endpoint when the legacy route itself failed
-      // (for example a 404 for the route, a 400 for old parameters, or an auth
-      // rejection). If the legacy API answered with a person-level "not found"
-      // inside a 2xx response, stop rather than spending more credits.
-      if (attempt.path !== "/v1/search") break;
-      if (error.code === "NOT_FOUND" && result.httpStatus < 400) break;
+      // Only fall back when the route itself failed (404/405 or a rejected
+      // request shape). Do not hide auth, credit or rate-limit errors behind a
+      // second request, and stop on a person-level "not found" so we do not
+      // spend more credits.
+      if (attempt.path !== "/v1/people/enrich") break;
+      const routeFailed = error.code === "INVALID_RESPONSE" ||
+        (error.code === "NOT_FOUND" && result.httpStatus >= 400);
+      if (!routeFailed) break;
     }
   }
 

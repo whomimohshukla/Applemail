@@ -175,17 +175,17 @@ export function SettingsPage({
               
               <div className="flex items-center justify-between">
                 <a 
-                  href="https://contactout.com/api" 
+                  href="https://contactout.com/meeting?utm_source=api-access" 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="text-xs text-neutral-700 hover:underline"
                 >
-                  Get API Key from ContactOut →
+                  Get a full-access API key →
                 </a>
                 <button
                   onClick={handleSaveContactOutKey}
                   disabled={savingContactOut || !contactOutKey.trim()}
-                  className="rounded-lg bg-neutral-700 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {savingContactOut ? "Saving..." : "Save Key"}
                 </button>
@@ -199,7 +199,8 @@ export function SettingsPage({
               
               <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-3">
                 <p className="text-xs text-neutral-700">
-                  <strong>Note:</strong> ContactOut charges per API request. Each contact lookup uses credits from your ContactOut account. 
+                  <strong>Note:</strong> ContactOut charges per API request. Each contact lookup uses credits from your ContactOut account.
+                  Sandbox/demo keys only return sample data — use a full-access API key for real emails.
                   Check your usage at <a href="https://contactout.com" target="_blank" rel="noopener noreferrer" className="underline">contactout.com</a>
                 </p>
               </div>

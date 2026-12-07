@@ -257,6 +257,8 @@ export async function saveDiscoveredContacts(input: {
         if (error instanceof ContactOutError) {
           if (error.code === "INVALID_API_KEY") {
             warnings.push("ContactOut rejected the saved API key. Update it in Settings to find emails.");
+          } else if (error.code === "SANDBOX_KEY") {
+            warnings.push("ContactOut is using a sandbox/demo key that only returns sample data. Request full API access at contactout.com/meeting.");
           } else if (error.code === "INSUFFICIENT_CREDITS") {
             warnings.push("ContactOut has no credits left. People were saved without emails.");
           } else if (error.code === "RATE_LIMITED") {
@@ -351,6 +353,8 @@ export async function findEmailForContact(userId: string, contactId: string) {
       switch (error.code) {
         case "INVALID_API_KEY":
           throw new Error("ContactOut rejected the saved API key. Re-save it in Settings and try again.");
+        case "SANDBOX_KEY":
+          throw new Error("Your ContactOut key is a sandbox/demo key, so it only returns sample data. Request full API access at contactout.com/meeting.");
         case "INSUFFICIENT_CREDITS":
           throw new Error("ContactOut has no credits left. Top up your ContactOut account and try again.");
         case "RATE_LIMITED":
