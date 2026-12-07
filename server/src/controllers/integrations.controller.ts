@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { 
   getGmailAuthUrl, 
@@ -16,6 +17,20 @@ function safeReturnTo(value: unknown) {
   return trimmed.slice(0, 500);
 }
 
+async function saveSession(req: Parameters<RequestHandler>[0]) {
+  await new Promise<void>((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+async function clearGmailSession(req: Parameters<RequestHandler>[0]) {
+  delete req.session.gmailAuthUserId;
+  delete req.session.gmailReturnTo;
+  delete req.session.gmailAuthState;
+  delete req.session.gmailAuthStartedAt;
+  await saveSession(req);
+}
+
 /**
  * Initiate Gmail OAuth flow
  */
@@ -29,20 +44,17 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
 
     // Store user ID in session for callback
     req.session.gmailAuthUserId = userId;
+    req.session.gmailAuthState = randomBytes(24).toString("base64url");
+    req.session.gmailAuthStartedAt = Date.now();
     const returnTo = safeReturnTo(req.query.returnTo);
     if (returnTo) {
       req.session.gmailReturnTo = returnTo;
     } else {
       delete req.session.gmailReturnTo;
     }
-    await new Promise<void>((resolve, reject) => {
-      req.session.save((err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+    await saveSession(req);
 
-    const authUrl = getGmailAuthUrl();
+    const authUrl = getGmailAuthUrl(req.session.gmailAuthState);
 
     res.json({
       success: true,
@@ -58,18 +70,29 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
 };
 
 /**
- * Handle Gmail OAuth callback
+ * Finish a Gmail OAuth connection. Shared by the dedicated integrations
+ * callback and the Google sign-in callback (the redirect URI registered on
+ * the existing Google OAuth client).
  */
-export const handleGmailCallback: RequestHandler = async (req, res, next) => {
+export const completeGmailConnection: RequestHandler = async (req, res) => {
   try {
-    const { code, error } = req.query;
+    const { code, error, state } = req.query;
+
+    const expectedState = req.session.gmailAuthState;
+    if (expectedState && state !== expectedState) {
+      await clearGmailSession(req);
+      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_state_mismatch`);
+      return;
+    }
 
     if (error) {
+      await clearGmailSession(req);
       res.redirect(`${env.CLIENT_URL}/settings?error=gmail_auth_failed`);
       return;
     }
 
     if (!code || typeof code !== "string") {
+      await clearGmailSession(req);
       res.redirect(`${env.CLIENT_URL}/settings?error=invalid_code`);
       return;
     }
@@ -126,14 +149,7 @@ export const handleGmailCallback: RequestHandler = async (req, res, next) => {
 
     // Clear session data
     const returnTo = req.session.gmailReturnTo;
-    delete req.session.gmailAuthUserId;
-    delete req.session.gmailReturnTo;
-    await new Promise<void>((resolve, reject) => {
-      req.session.save((err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+    await clearGmailSession(req);
 
     res.redirect(returnTo ? `${env.CLIENT_URL}${returnTo}` : `${env.CLIENT_URL}/settings?success=gmail_connected`);
   } catch (error) {
@@ -141,6 +157,11 @@ export const handleGmailCallback: RequestHandler = async (req, res, next) => {
     res.redirect(`${env.CLIENT_URL}/settings?error=gmail_connection_failed`);
   }
 };
+
+/**
+ * Handle Gmail OAuth callback (dedicated integrations route)
+ */
+export const handleGmailCallback: RequestHandler = completeGmailConnection;
 
 /**
  * Get connected email account

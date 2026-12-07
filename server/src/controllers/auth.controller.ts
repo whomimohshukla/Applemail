@@ -11,6 +11,7 @@ import {
 import { env } from "../config/env.js";
 import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
 import { getCallbackUrl, getOAuthConfiguration, type OAuthProvider } from "../config/oauth.js";
+import { completeGmailConnection } from "./integrations.controller.js";
 import { userModel } from "../models/user.model.js";
 import {
   getEmailDeliveryConfigurationError,
@@ -94,6 +95,21 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
       return;
     }
     const provider: OAuthProvider = parsedProvider.data;
+
+    // Gmail reuses this callback because it is the redirect URI already
+    // registered on the Google OAuth client. Hand the request to the Gmail
+    // connector instead of treating it as a sign-in.
+    if (provider === "google" && req.session.gmailAuthUserId) {
+      const startedAt = req.session.gmailAuthStartedAt;
+      if (typeof startedAt === "number" && Date.now() - startedAt < 15 * 60 * 1000) {
+        await completeGmailConnection(req, res);
+        return;
+      }
+      delete req.session.gmailAuthUserId;
+      delete req.session.gmailAuthState;
+      delete req.session.gmailAuthStartedAt;
+    }
+
     const oauth = req.session.oauth;
     if (!oauth || oauth.provider !== provider) {
       res.status(400).send("Sign-in session expired. Please try again.");

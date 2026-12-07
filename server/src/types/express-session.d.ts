@@ -5,6 +5,8 @@ declare module "express-session" {
     userId?: string;
     gmailAuthUserId?: string;
     gmailReturnTo?: string;
+    gmailAuthState?: string;
+    gmailAuthStartedAt?: number;
     oauth?: {
       provider: "google" | "linkedin";
       state: string;
