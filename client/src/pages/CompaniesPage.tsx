@@ -788,9 +788,12 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           </div>
                           {selectedContact.email ? (
                             <div>
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Work email</p>
-                              <p className="mt-0.5 text-sm text-neutral-800">{selectedContact.email}</p>
-                              <p className="mt-0.5 text-[11px] text-neutral-500">Source: {selectedContact.emailSource}{selectedContact.emailVerified ? " · verified" : ""}</p>
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Email</p>
+                              <p className="mt-0.5 break-all text-sm text-neutral-800">{selectedContact.email}</p>
+                              <p className="mt-0.5 text-[11px] text-neutral-500">
+                                Source: {selectedContact.emailSource === "manual" ? "Manual entry" : sourceLabel(selectedContact.emailSource)}
+                                {selectedContact.emailVerified ? " · verified" : ""}
+                              </p>
                             </div>
                           ) : null}
                           {selectedContact.phoneNumber ? (
