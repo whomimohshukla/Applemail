@@ -259,6 +259,10 @@ export async function saveDiscoveredContacts(input: {
             warnings.push("ContactOut rejected the saved API key. Update it in Settings to find emails.");
           } else if (error.code === "INSUFFICIENT_CREDITS") {
             warnings.push("ContactOut has no credits left. People were saved without emails.");
+          } else if (error.code === "RATE_LIMITED") {
+            warnings.push("ContactOut rate-limited the lookup. Use “Find email” on each person to retry.");
+          } else if (error.code === "NETWORK_ERROR") {
+            warnings.push("Could not reach ContactOut. People were saved without emails.");
           }
         }
       }
@@ -332,17 +336,38 @@ export async function findEmailForContact(userId: string, contactId: string) {
 
   const { firstName, lastName } = splitName(contact.fullName);
   const domain = companyDomain(contact.companyLead.website);
-  const result = await findContact(apiKey, contact.linkedinUrl
-    ? { linkedinUrl: contact.linkedinUrl }
-    : {
-        firstName,
-        lastName,
-        companyName: contact.companyLead.name,
-        ...(domain ? { companyDomain: domain } : {})
-      });
+  let result: Awaited<ReturnType<typeof findContact>>;
+  try {
+    result = await findContact(apiKey, contact.linkedinUrl
+      ? { linkedinUrl: contact.linkedinUrl }
+      : {
+          firstName,
+          lastName,
+          companyName: contact.companyLead.name,
+          ...(domain ? { companyDomain: domain } : {})
+        });
+  } catch (error) {
+    if (error instanceof ContactOutError) {
+      switch (error.code) {
+        case "INVALID_API_KEY":
+          throw new Error("ContactOut rejected the saved API key. Re-save it in Settings and try again.");
+        case "INSUFFICIENT_CREDITS":
+          throw new Error("ContactOut has no credits left. Top up your ContactOut account and try again.");
+        case "RATE_LIMITED":
+          throw new Error("ContactOut is rate limiting lookups. Wait a minute and try again.");
+        case "NETWORK_ERROR":
+          throw new Error("Could not reach ContactOut. Check your connection and try again.");
+        case "NOT_FOUND":
+          throw new Error("ContactOut could not match this person. Paste the email manually or check their LinkedIn URL.");
+        default:
+          throw new Error(error.message);
+      }
+    }
+    throw error;
+  }
 
   if (!result.email) {
-    throw new Error("ContactOut did not find an email for this person.");
+    throw new Error("ContactOut matched this person but returned no email. Try the manual entry below.");
   }
 
   const duplicate = await prisma.contact.findFirst({
@@ -351,6 +376,11 @@ export async function findEmailForContact(userId: string, contactId: string) {
   if (duplicate) {
     throw new Error("That email is already saved on another contact.");
   }
+
+  const existingSourceData =
+    typeof contact.sourceData === "object" && contact.sourceData !== null && !Array.isArray(contact.sourceData)
+      ? (contact.sourceData as Record<string, unknown>)
+      : {};
 
   return prisma.contact.update({
     where: { id: contact.id },
@@ -363,6 +393,7 @@ export async function findEmailForContact(userId: string, contactId: string) {
       phoneNumber: result.phoneNumber || contact.phoneNumber,
       confidence: Math.max(result.confidence, contact.confidence ?? 0),
       sourceProvider: "contactout",
+      sourceData: { ...existingSourceData, contactOut: result } as unknown as Prisma.InputJsonValue,
       apiCreditsUsed: { increment: result.creditsUsed }
     }
   });
