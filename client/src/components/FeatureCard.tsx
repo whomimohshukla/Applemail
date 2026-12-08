@@ -12,15 +12,19 @@ export function FeatureCard({
   detail: string;
 }) {
   return (
-    <article className="group relative overflow-hidden rounded-xl border border-neutral-200 bg-[#fdfdfc] p-6 transition duration-300 hover:-translate-y-1 hover:border-neutral-300 hover:bg-white hover:shadow-[0_18px_48px_-38px_rgba(0,0,0,.24)]">
+    <article className="card-glow group relative overflow-hidden p-6 animate-in">
       <div className="flex items-center justify-between">
-        <span className="inline-flex size-8 items-center justify-center rounded-lg border border-neutral-200 bg-white font-mono text-[10px] font-medium text-neutral-500">{number}</span>
-        <span className="h-px w-12 bg-neutral-200 transition-all duration-300 group-hover:w-16 group-hover:bg-neutral-400" />
+        <span className="inline-flex size-9 items-center justify-center rounded-xl bg-sky-100 font-mono text-[10px] font-semibold text-sky-700 transition group-hover:bg-indigo-700 group-hover:text-white">
+          {number}
+        </span>
+        <span className="h-px w-12 bg-sky-300 transition-all duration-300 group-hover:w-16" />
       </div>
-      <h3 className="mt-7 font-display text-lg font-semibold tracking-[-.035em]">{title}</h3>
+      <h3 className="mt-7 font-display text-lg font-semibold tracking-[-.035em] text-neutral-900">{title}</h3>
       <p className="mt-2 text-sm leading-6 text-neutral-600">{description}</p>
-      <p className="mt-5 border-t border-neutral-100 pt-4 text-xs leading-5 text-neutral-500">{detail}</p>
-      <div className="mt-5 flex size-8 items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 transition group-hover:border-neutral-700 group-hover:bg-neutral-700 group-hover:text-white"><ArrowUpRight /></div>
+      <p className="mt-5 border-t border-slate-100 pt-4 text-xs leading-5 text-neutral-500">{detail}</p>
+      <div className="mt-5 flex size-8 items-center justify-center rounded-lg bg-slate-50 text-neutral-500 transition group-hover:bg-indigo-700 group-hover:text-white">
+        <ArrowUpRight />
+      </div>
     </article>
   );
 }
