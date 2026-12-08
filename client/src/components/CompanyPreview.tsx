@@ -1,5 +1,7 @@
 import { CompanyCard } from "./CompanyCard.js";
 import { ShieldIcon } from "./Icons.js";
+import { LogoMark } from "./Logo.js";
+import { ChevronDown } from "lucide-react";
 
 function FilterPreview({ label, value }: { label: string; value: string }) {
   return (
@@ -15,7 +17,7 @@ export function CompanyPreview() {
     <div className="animate-float overflow-hidden rounded-[14px] border border-neutral-200 bg-white">
       <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4 max-sm:px-4">
         <div className="flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-lg bg-neutral-800 text-sm font-bold italic text-white">a</div>
+          <LogoMark size={36} />
           <div>
             <p className="text-sm font-semibold">Company shortlist</p>
             <p className="mt-0.5 text-[11px] text-neutral-400">Illustrative example · Product preview</p>
@@ -44,7 +46,7 @@ export function CompanyPreview() {
               <p className="text-xs text-neutral-400">Example results</p>
               <p className="mt-1 text-sm font-semibold">Why these companies may fit</p>
             </div>
-            <button className="rounded-lg border border-neutral-200 px-3 py-2 text-[11px] text-neutral-600">Best fit ↓</button>
+            <button className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-[11px] text-neutral-600 transition hover:border-neutral-300 hover:bg-neutral-50">Best fit <ChevronDown size={12} /></button>
           </div>
           <div className="grid grid-cols-3 items-stretch gap-3 max-lg:grid-cols-1">
             <CompanyCard initials="N" company="Northstar Energy" category="Climate technology" note="Building software for a cleaner grid." fitLabel="Potential fit" reason="Climate focus and grid software align with this example search." tags={["Grid intelligence", "Series A"]} />

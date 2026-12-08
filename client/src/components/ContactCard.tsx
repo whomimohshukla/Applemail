@@ -1,4 +1,7 @@
 import type { Contact } from '../lib/contacts-api';
+import { GitHubIcon, LinkedInIcon, MailIcon, PhoneIcon, XIcon } from './Icons.js';
+import { Glyph } from './Glyph.js';
+import { Check } from 'lucide-react';
 
 interface ContactCardProps {
   contact: Contact;
@@ -6,73 +9,157 @@ interface ContactCardProps {
   selected?: boolean;
 }
 
+type ContactOutSnapshot = {
+  photoUrl?: string | null;
+  githubUrl?: string | null;
+  twitterUrl?: string | null;
+  company?: string | null;
+  location?: string | null;
+};
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+function contactOutSnapshot(contact: Contact): ContactOutSnapshot | null {
+  const data = contact.sourceData;
+  if (!data || typeof data !== 'object') return null;
+  const snapshot = (data as { contactOut?: ContactOutSnapshot }).contactOut;
+  return snapshot ?? null;
+}
+
 export default function ContactCard({ contact, onSelect, selected }: ContactCardProps) {
+  const snapshot = contactOutSnapshot(contact);
+  const confidence = contact.confidence ?? 0;
+  const company = contact.companyLead?.name ?? snapshot?.company ?? null;
+  const location = snapshot?.location ?? null;
+  const tone =
+    confidence >= 80 ? 'bg-emerald-500' : confidence >= 60 ? 'bg-amber-400' : 'bg-neutral-300';
+
   return (
     <div
-      className={`rounded-xl border p-4 transition duration-300 ${
-        selected ? 'border-neutral-800 bg-neutral-50' : 'border-neutral-200 bg-white hover:border-neutral-300 hover:shadow-md'
-      }`}
+      role={onSelect ? 'button' : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      aria-pressed={onSelect ? Boolean(selected) : undefined}
       onClick={() => onSelect?.(contact)}
+      onKeyDown={(event) => {
+        if (!onSelect) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect(contact);
+        }
+      }}
+      className={`card-glow group relative flex cursor-pointer flex-col gap-4 p-5 text-left outline-none animate-in ${
+        selected
+          ? '!border-sky-300 bg-sky-50/60 ring-2 ring-sky-400/25'
+          : ''
+      }`}
     >
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-neutral-900">{contact.fullName}</h3>
+      <div className="flex items-start gap-3">
+        {snapshot?.photoUrl ? (
+          <img
+            src={snapshot.photoUrl}
+            alt={contact.fullName}
+            className="size-12 shrink-0 rounded-full border border-neutral-200 bg-neutral-100 object-cover"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <span className="grid size-12 shrink-0 place-items-center rounded-full border border-sky-100 bg-sky-100 text-sm font-semibold text-sky-700">
+            {initials(contact.fullName)}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="truncate text-[15px] font-semibold text-neutral-900">{contact.fullName}</h3>
             {contact.emailVerified && (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
                 Verified
               </span>
             )}
           </div>
-
-          {contact.position && (
-            <p className="text-sm text-neutral-600 mt-1">{contact.position}</p>
-          )}
-
-          <div className="mt-2 space-y-1">
-            <p className="text-sm text-neutral-700">
-              <span className="font-medium">Email:</span> {contact.email || 'Not found yet'}
-            </p>
-
-            {contact.phoneNumber && (
-              <p className="text-sm text-neutral-700">
-                <span className="font-medium">Phone:</span> {contact.phoneNumber}
-              </p>
-            )}
-
-            {contact.linkedinUrl && (
-              <a
-                href={contact.linkedinUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-neutral-700 underline decoration-neutral-300 underline-offset-4 transition hover:text-neutral-900 hover:decoration-neutral-600"
-                onClick={(e) => e.stopPropagation()}
-              >
-                LinkedIn Profile →
-              </a>
-            )}
-          </div>
+          <p className="mt-0.5 truncate text-sm text-neutral-600">{contact.position || 'Team member'}</p>
+          <p className="mt-1 truncate text-xs text-neutral-500">
+            {[company, location].filter(Boolean).join(' · ') || 'Company not linked'}
+          </p>
         </div>
+        <span
+          aria-hidden="true"
+          className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition ${
+            selected
+              ? 'border-transparent bg-indigo-700 text-white'
+              : 'border-slate-200 bg-white text-transparent group-hover:border-sky-300'
+          }`}
+        >
+          <Glyph icon={Check} size={12} strokeWidth={3} />
+        </span>
+      </div>
 
-        <div className="text-right">
-          <div className={`text-sm font-semibold ${
-            contact.confidence >= 80 ? 'text-neutral-900' : contact.confidence >= 60 ? 'text-neutral-700' : 'text-neutral-500'
-          }`}>
-            {contact.confidence}% confidence
+      <div className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-neutral-400"><MailIcon /></span>
+          <span className={`truncate ${contact.email ? 'text-neutral-800' : 'text-neutral-400'}`}>
+            {contact.email || 'Email not found yet'}
+          </span>
+        </div>
+        {contact.phoneNumber && (
+          <div className="flex items-center gap-2 text-sm text-neutral-800">
+            <span className="text-neutral-400"><PhoneIcon /></span>
+            <span className="truncate">{contact.phoneNumber}</span>
           </div>
-          {contact.companyLead && (
-            <p className="text-xs text-neutral-500 mt-1">
-              {contact.companyLead.name}
-            </p>
+        )}
+        <div className="flex items-center gap-1.5">
+          {contact.linkedinUrl && (
+            <a
+              href={contact.linkedinUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => event.stopPropagation()}
+              className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:border-teal-400/40 hover:shadow-sm"
+              aria-label={`Open ${contact.fullName} on LinkedIn`}
+            >
+              <LinkedInIcon />
+            </a>
           )}
+          {snapshot?.githubUrl && (
+            <a
+              href={snapshot.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => event.stopPropagation()}
+              className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:border-neutral-400 hover:shadow-sm"
+              aria-label={`Open ${contact.fullName} on GitHub`}
+            >
+              <GitHubIcon />
+            </a>
+          )}
+          {snapshot?.twitterUrl && (
+            <a
+              href={snapshot.twitterUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => event.stopPropagation()}
+              className="grid size-8 place-items-center rounded-lg border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:border-neutral-400 hover:shadow-sm"
+              aria-label={`Open ${contact.fullName} on X`}
+            >
+              <XIcon />
+            </a>
+          )}
+          <span className="ml-auto text-[11px] font-medium text-neutral-500">
+            {contact.confidence !== null ? `${contact.confidence}% confidence` : 'Confidence unknown'}
+          </span>
         </div>
       </div>
 
-      {selected && (
-        <div className="mt-3 pt-3 border-t border-neutral-200">
-          <p className="text-xs text-neutral-700">✓ Selected for campaign</p>
+      <div className="flex items-center gap-2">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-100">
+          <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(6, Math.min(100, confidence))}%` }} />
         </div>
-      )}
+        <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-400">
+          {contact.emailSource === 'manual' ? 'Manual' : contact.sourceProvider || 'ContactOut'}
+        </span>
+      </div>
     </div>
   );
 }

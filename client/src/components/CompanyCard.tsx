@@ -20,7 +20,7 @@ export function CompanyCard({
   featured = false
 }: CompanyCardProps) {
   return (
-    <article className={`group flex h-full flex-col rounded-xl border p-4 transition duration-300 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-[0_16px_38px_-30px_rgba(35,32,28,.25)] ${featured ? "border-neutral-300 bg-[#f7f6f3]" : "border-neutral-200 bg-white"}`}>
+    <article className={`group flex h-full flex-col rounded-xl border p-4 transition duration-300 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-[0_16px_38px_-30px_rgba(21,19,15,.25)] ${featured ? "border-neutral-300 bg-[#f6f4ee]" : "border-neutral-200 bg-white"}`}>
       <div className="flex items-center justify-between">
         <span className="grid size-10 place-items-center rounded-xl border border-neutral-200/80 bg-white font-display text-sm font-semibold text-neutral-700">{initials}</span>
         <span className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-[10px] font-medium text-neutral-600">
