@@ -32,7 +32,7 @@ export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
       window.location.href = authUrl;
     } catch (error) {
       console.error('Failed to connect Gmail:', error);
-      alert('Failed to connect Gmail. Please try again.');
+      alert(error instanceof Error ? error.message : 'Failed to connect Gmail. Please try again.');
       setConnecting(false);
     }
   }
@@ -83,7 +83,7 @@ export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
     <button
       onClick={handleConnect}
       disabled={connecting}
-      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+      className="btn-primary btn-sm"
     >
       {connecting ? (
         <>
