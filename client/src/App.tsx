@@ -4,7 +4,14 @@ import { SettingsPage } from "./pages/SettingsPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
 import { ResearchPage } from "./pages/ResearchPage.js";
 import { CompaniesPage } from "./pages/CompaniesPage.js";
+import ContactsPage from "./pages/ContactsPage.js";
+import CampaignsPage from "./pages/CampaignsPage.js";
+import CampaignCreatePage from "./pages/CampaignCreatePage.js";
+import CampaignDetailPage from "./pages/CampaignDetailPage.js";
+import { BillingPage } from "./pages/BillingPage.js";
 import { request } from "./lib/api.js";
+import { Chatbot } from "./components/Chatbot.js";
+import { LogoMark, Wordmark } from "./components/Logo.js";
 import type { User } from "./types/user.js";
 
 export default function App() {
@@ -16,7 +23,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
   const [search, setSearch] = useState(window.location.search);
-  const [locationState, setLocationState] = useState<any>({});
+  const [locationState, setLocationState] = useState<any>(window.history.state || {});
 
   function navigate(path: string, state?: any) {
     const url = new URL(path, window.location.origin);
@@ -24,6 +31,7 @@ export default function App() {
     setPathname(url.pathname);
     setSearch(url.search);
     setLocationState(state || {});
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 
   useEffect(() => {
@@ -31,10 +39,17 @@ export default function App() {
       setPathname(window.location.pathname);
       setSearch(window.location.search);
       setLocationState(window.history.state || {});
+      window.scrollTo({ top: 0, behavior: "auto" });
     };
     window.addEventListener("popstate", updatePathname);
     return () => window.removeEventListener("popstate", updatePathname);
   }, []);
+
+  // Expose a tiny navigation helper so shared components (header, cards) can
+  // navigate without a full page reload.
+  useEffect(() => {
+    (window as unknown as { appNavigate?: (path: string, state?: unknown) => void }).appNavigate = navigate;
+  });
 
   const loadUser = useCallback(async () => {
     try {
@@ -91,7 +106,7 @@ export default function App() {
   }
 
   async function deleteAccount() {
-    if (!window.confirm("Delete your AppleMail account and all account data? This cannot be undone.")) return;
+    if (!window.confirm("Delete your ApplyEmail account and all account data? This cannot be undone.")) return;
     setBusy(true);
     setError("");
     try {
@@ -108,59 +123,99 @@ export default function App() {
 
   if (loading) {
     return (
-      <main className="grid min-h-screen place-items-center" aria-label="Loading AppleMail">
-        <span className="size-7 animate-spin rounded-full border-2 border-neutral-200 border-t-neutral-700" />
+      <main className="grid min-h-screen place-items-center" aria-label="Loading ApplyEmail">
+        <div className="flex flex-col items-center gap-5">
+          <div className="flex items-center gap-2.5">
+            <LogoMark size={38} />
+            <Wordmark className="text-[23px] text-neutral-900" />
+          </div>
+          <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
+        </div>
       </main>
     );
   }
 
-  if (!user) {
-    if (pathname === "/login" || pathname === "/signup") {
+  function renderPage() {
+    if (!user) {
+      if (pathname === "/login" || pathname === "/signup") {
+        return (
+          <AuthPage
+            mode={pathname === "/signup" ? "signup" : "login"}
+            error={error}
+            onAuthenticated={(authenticatedUser) => {
+              setUser(authenticatedUser);
+              setName(authenticatedUser.name);
+              setError("");
+              navigate("/workspace");
+            }}
+            navigate={navigate}
+          />
+        );
+      }
+
+      return <HomePage navigate={navigate} />;
+    }
+
+    if (pathname === "/settings") {
       return (
-        <AuthPage
-          mode={pathname === "/signup" ? "signup" : "login"}
+        <SettingsPage
+          user={user}
+          name={name}
+          busy={busy}
+          message={message}
           error={error}
-          onAuthenticated={(authenticatedUser) => {
-            setUser(authenticatedUser);
-            setName(authenticatedUser.name);
-            setError("");
-            navigate("/workspace");
-          }}
+          onNameChange={setName}
+          onSave={saveProfile}
+          onSignOut={signOut}
+          onDelete={() => void deleteAccount()}
+          navigate={navigate}
         />
       );
     }
 
-    return (
-      <HomePage />
-    );
-  }
+    if (pathname === "/companies") {
+      return <CompaniesPage key={`${pathname}${search}`} navigate={navigate} />;
+    }
 
-  if (pathname === "/settings") {
+    if (pathname === "/billing") {
+      return <BillingPage navigate={navigate} />;
+    }
+
+    if (pathname === "/contacts") {
+      return <ContactsPage navigate={navigate} />;
+    }
+
+    if (pathname === "/campaigns/create") {
+      return (
+        <CampaignCreatePage
+          navigate={navigate}
+          locationState={locationState as { contactIds?: string[] } | undefined}
+        />
+      );
+    }
+
+    if (pathname.startsWith("/campaigns/")) {
+      const campaignId = decodeURIComponent(pathname.replace("/campaigns/", "").replace(/\/$/, ""));
+      return <CampaignDetailPage campaignId={campaignId} navigate={navigate} />;
+    }
+
+    if (pathname === "/campaigns") {
+      return <CampaignsPage navigate={navigate} />;
+    }
+
     return (
-      <SettingsPage
+      <ResearchPage
         user={user}
-        name={name}
-        busy={busy}
-        message={message}
-        error={error}
-        onNameChange={setName}
-        onSave={saveProfile}
-        onSignOut={signOut}
-        onDelete={() => void deleteAccount()}
-        navigate={navigate}
+        onOpenCompanies={() => navigate("/companies")}
+        onOpenCompany={(leadId) => navigate(leadId ? `/companies?lead=${encodeURIComponent(leadId)}` : "/companies")}
       />
     );
   }
 
-  if (pathname === "/companies" || pathname === "/contacts" || pathname.startsWith("/campaigns")) {
-    return <CompaniesPage key={`${pathname}${search}`} navigate={navigate} />;
-  }
-
   return (
-    <ResearchPage
-      user={user}
-      onOpenCompanies={() => navigate("/companies")}
-      onOpenCompany={(leadId) => navigate(leadId ? `/companies?lead=${encodeURIComponent(leadId)}` : "/companies")}
-    />
+    <>
+      {renderPage()}
+      <Chatbot signedIn={Boolean(user)} />
+    </>
   );
 }
