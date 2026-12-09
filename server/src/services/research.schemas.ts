@@ -73,9 +73,13 @@ export const companyEnrichmentSchema = z.object({
   ycUrl: webUrlSchema.nullable().default(null),
   wellfoundUrl: webUrlSchema.nullable().default(null),
   linkedinUrl: webUrlSchema.nullable().default(null),
+  twitterUrl: webUrlSchema.nullable().default(null),
+  crunchbaseUrl: webUrlSchema.nullable().default(null),
   careersUrl: webUrlSchema.nullable().default(null),
   jobBoardUrls: z.array(webUrlSchema).max(6).default([]),
   founders: z.array(companyFounderSchema).max(8).default([]),
+  foundedYear: z.number().int().min(1800).max(2100).nullable().default(null),
+  technologies: z.array(z.string().max(60)).max(12).default([]),
   hiringSignals: z.string().max(400).nullable().default(null),
   matchReasons: z.array(z.string().max(200)).max(6).default([])
 });
