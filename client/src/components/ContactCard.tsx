@@ -1,5 +1,5 @@
 import type { Contact } from '../lib/contacts-api';
-import { GitHubIcon, LinkedInIcon, MailIcon, PhoneIcon, XIcon } from './Icons.js';
+import { GitHubIcon, GmailIcon, LinkedInIcon, PhoneIcon, XIcon } from './Icons.js';
 import { Glyph } from './Glyph.js';
 import { Check } from 'lucide-react';
 
@@ -36,7 +36,7 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
   const company = contact.companyLead?.name ?? snapshot?.company ?? null;
   const location = snapshot?.location ?? null;
   const tone =
-    confidence >= 80 ? 'bg-emerald-500' : confidence >= 60 ? 'bg-amber-400' : 'bg-neutral-300';
+    confidence >= 80 ? 'bg-emerald-600' : confidence >= 60 ? 'bg-amber-500' : 'bg-neutral-400';
 
   return (
     <div
@@ -53,7 +53,7 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
       }}
       className={`card-glow group relative flex cursor-pointer flex-col gap-4 p-5 text-left outline-none animate-in ${
         selected
-          ? '!border-sky-300 bg-sky-50/60 ring-2 ring-sky-400/25'
+          ? '!border-[#b9c9a1] bg-[#f6f8ef] ring-2 ring-[#a4b885]/30'
           : ''
       }`}
     >
@@ -66,7 +66,7 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="grid size-12 shrink-0 place-items-center rounded-full border border-sky-100 bg-sky-100 text-sm font-semibold text-sky-700">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full border border-[#dbe4c4] bg-[#eef1e6] text-sm font-semibold text-[#4a5f34]">
             {initials(contact.fullName)}
           </span>
         )}
@@ -74,7 +74,7 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-[15px] font-semibold text-neutral-900">{contact.fullName}</h3>
             {contact.emailVerified && (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+              <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#3a482b] ring-1 ring-inset ring-[#cdd8bd]">
                 Verified
               </span>
             )}
@@ -98,8 +98,8 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
 
       <div className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
         <div className="flex items-center gap-2 text-sm">
-          <span className="text-neutral-400"><MailIcon /></span>
-          <span className={`truncate ${contact.email ? 'text-neutral-800' : 'text-neutral-400'}`}>
+          <span className="shrink-0"><GmailIcon className="size-4" /></span>
+          <span className={`truncate ${contact.email ? 'text-neutral-900' : 'text-neutral-500'}`}>
             {contact.email || 'Email not found yet'}
           </span>
         </div>

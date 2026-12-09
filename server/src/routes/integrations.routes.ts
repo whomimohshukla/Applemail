@@ -6,8 +6,6 @@ import {
   getEmailAccount,
   disconnectEmailAccount,
   refreshEmailTokens,
-  getContactOutKey,
-  saveContactOutKey,
 } from "../controllers/integrations.controller.js";
 
 export const integrationsRouter = Router();
@@ -20,7 +18,3 @@ integrationsRouter.get("/gmail/callback", handleGmailCallback); // No auth requi
 integrationsRouter.get("/email", requireAuth, getEmailAccount);
 integrationsRouter.post("/email/disconnect", requireAuth, disconnectEmailAccount);
 integrationsRouter.post("/email/refresh", requireAuth, refreshEmailTokens);
-
-// ContactOut API key
-integrationsRouter.get("/contactout/key", requireAuth, getContactOutKey);
-integrationsRouter.post("/contactout/key", requireAuth, saveContactOutKey);

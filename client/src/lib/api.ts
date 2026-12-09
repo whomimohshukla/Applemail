@@ -12,6 +12,13 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null;
+    // Return rejected promise for 401 so callers can handle auth errors gracefully
+    if (response.status === 401) {
+      const error = new Error(body?.error ?? "Authentication required") as Error & { response?: unknown; status?: number };
+      error.response = response;
+      error.status = 401;
+      return Promise.reject(error);
+    }
     throw new Error(body?.error ?? "Something went wrong. Please try again.");
   }
 

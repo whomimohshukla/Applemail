@@ -15,6 +15,7 @@ import {
 } from "../services/outreach.service.js";
 import { getTavilyErrorMessage, TavilySearchError } from "../services/company-research.agent.js";
 import { getModelErrorMessage } from "../services/resume.service.js";
+import { hasPremiumAccess } from "../services/subscription.service.js";
 
 const idSchema = z.string().trim().min(1).max(64);
 
@@ -24,6 +25,7 @@ const discoverSchema = z.object({
 }).strict();
 
 const draftSchema = z.object({
+  contactId: z.string().trim().min(1).max(64),
   modelId: z.string().trim().min(1).max(120).optional()
 }).strict();
 
@@ -34,6 +36,7 @@ const emailSchema = z.object({
 const sendSchema = z.object({
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10_000),
+  coverLetter: z.string().trim().max(12_000).optional(),
   followUpSubject: z.string().trim().max(200).optional(),
   followUpBody: z.string().trim().max(4_000).optional(),
   followUpDays: z.number().int().min(1).max(30).default(4)
@@ -119,7 +122,7 @@ export const discoverContacts: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    const apiKey = await getContactOutKey(userId);
+    const apiKey = (await hasPremiumAccess(userId)) ? await getContactOutKey(userId) : null;
     const saved = await saveDiscoveredContacts({
       userId,
       leadId: leadId.data,

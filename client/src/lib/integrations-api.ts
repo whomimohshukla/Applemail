@@ -83,7 +83,7 @@ export async function getApiKey(): Promise<{ apiKey: string | null }> {
   return response.json();
 }
 
-export async function setApiKey(data: { apiKey: string }): Promise<{ success: boolean; message: string }> {
+export async function setApiKey(data: { apiKey: string }): Promise<{ success: boolean; message: string; sandbox?: boolean }> {
   const response = await fetch(`${API_BASE}/integrations/contactout/key`, {
     method: 'POST',
     credentials: 'include',
@@ -96,6 +96,64 @@ export async function setApiKey(data: { apiKey: string }): Promise<{ success: bo
   if (!response.ok) {
     const error = await response.json();
     throw new Error(error.error || 'Failed to save API key');
+  }
+
+  return response.json();
+}
+
+export type ContactOutTestAction =
+  | "usage"
+  | "company"
+  | "linkedin"
+  | "people"
+  | "decision-makers"
+  | "contact"
+  | "verify";
+
+export interface ContactOutTestInput {
+  action: ContactOutTestAction;
+  domain?: string;
+  companyName?: string;
+  companyDomain?: string;
+  jobTitles?: string[];
+  location?: string;
+  linkedinUrl?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  pageSize?: number;
+}
+
+export interface ContactOutTestResult {
+  action: ContactOutTestAction;
+  request: {
+    method: string;
+    path: string;
+    query?: Record<string, string>;
+    body?: Record<string, unknown>;
+  };
+  httpStatus: number;
+  sandbox: boolean;
+  ok: boolean;
+  message: string | null;
+  normalized: unknown;
+  normalizedError: string | null;
+  raw: unknown;
+}
+
+export async function testContactOut(input: ContactOutTestInput): Promise<ContactOutTestResult> {
+  const response = await fetch(`${API_BASE}/integrations/contactout/test`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+    throw new Error(error?.error || 'ContactOut test failed');
   }
 
   return response.json();

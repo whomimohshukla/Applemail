@@ -1,7 +1,6 @@
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { prisma } from "../config/database.js";
-import { env } from "../config/env.js";
 import {
   analyzeResume,
   draftResearchPrompt,
@@ -20,12 +19,17 @@ import {
 import {
   getResearchSynthesisErrorMessage,
   getTavilyErrorMessage,
+  isWebSearchConfigured,
   researchCompanies,
   ResearchResultsError,
   ResearchSynthesisError,
   TavilySearchError
 } from "../services/company-research.agent.js";
 import { findOrCreateCompanyLead } from "../services/company-leads.service.js";
+import {
+  deleteResumeFile,
+  saveResumeFile
+} from "../services/resume-storage.service.js";
 
 const resumeFileNameSchema = z.string().trim().min(1).max(180).refine(
   (fileName) => /\.(pdf|docx)$/i.test(fileName),
@@ -181,10 +185,13 @@ export const uploadResume: RequestHandler = async (req, res, next) => {
     }
 
     const text = await extractResumeText(req.body, mimeType);
+    const userId = req.session.userId!;
+    const filePath = await saveResumeFile(userId, fileName.data, req.body);
     let profile: Awaited<ReturnType<typeof analyzeResume>>;
     try {
       profile = await analyzeResume(text, modelId.data);
     } catch (error) {
+      await deleteResumeFile(filePath).catch(() => undefined);
       console.error("Resume analysis provider request failed.", {
         modelId: modelId.data,
         category: getModelErrorCategory(error)
@@ -195,15 +202,17 @@ export const uploadResume: RequestHandler = async (req, res, next) => {
       return;
     }
     const resume = await prisma.resume.upsert({
-      where: { userId: req.session.userId! },
+      where: { userId },
       create: {
-        userId: req.session.userId!,
+        userId,
         fileName: fileName.data,
+        filePath,
         profile,
         chunks: [text]
       },
       update: {
         fileName: fileName.data,
+        filePath,
         profile,
         chunks: [text]
       },
@@ -238,9 +247,9 @@ export const runResearch: RequestHandler = async (req, res, next) => {
       res.status(400).json({ error: "The selected model's provider API key is not configured in server/.env." });
       return;
     }
-    if (getConfiguredModels().length === 0 || !env.TAVILY_API_KEY) {
+    if (getConfiguredModels().length === 0 || !isWebSearchConfigured()) {
       res.status(503).json({
-        error: "Company research is not configured. Add OPENAI_API_KEY or GEMINI_API_KEY, and TAVILY_API_KEY to server/.env."
+        error: "Company research is not configured. Add OPENAI_API_KEY or GEMINI_API_KEY, plus TINYFISH_API_KEY, STEEL_API_KEY, or TAVILY_API_KEY to server/.env."
       });
       return;
     }
@@ -262,13 +271,26 @@ export const runResearch: RequestHandler = async (req, res, next) => {
         status: "PENDING"
       }
     });
-    let companies: Awaited<ReturnType<typeof researchCompanies>>;
+    // Every search should feel fresh: exclude companies the user already has
+    // and tell the research model to surface only new ones.
+    const previouslySeen = await prisma.companyLead.findMany({
+      where: { userId: req.session.userId! },
+      select: { name: true, website: true },
+      orderBy: { lastSeenAt: "desc" },
+      take: 400
+    });
+    let researchResult: Awaited<ReturnType<typeof researchCompanies>>;
+    const progressEvents: Array<{ type: string; stage?: string; message?: string; attempt?: unknown }> = [];
     try {
-      companies = await researchCompanies({
+      researchResult = await researchCompanies({
         profile,
         prompt: input.data.prompt,
         filters: input.data.filters,
-        modelId: input.data.modelId
+        modelId: input.data.modelId,
+        excludeCompanies: previouslySeen,
+        onEvent: (event) => {
+          progressEvents.push(event);
+        }
       });
     } catch (error) {
       const errorMessage = error instanceof TavilySearchError
@@ -298,16 +320,30 @@ export const runResearch: RequestHandler = async (req, res, next) => {
       return;
     }
 
+    const companies = researchResult.companies;
     const run = await prisma.$transaction(async (transaction) => {
       const uniqueResults: Array<{
         company: (typeof companies)[number];
         saved: Awaited<ReturnType<typeof findOrCreateCompanyLead>>;
       }> = [];
       for (const company of companies) {
+        const enrichment = company.enrichment ?? {};
         const saved = await findOrCreateCompanyLead(
           transaction,
           req.session.userId!,
-          { ...company, evidence: company.evidence }
+          {
+            name: company.name,
+            website: company.website,
+            description: company.description,
+            industry: company.industry,
+            location: company.location,
+            teamSize: company.teamSize,
+            remoteFriendly: company.remoteFriendly,
+            fitReason: company.fitReason,
+            score: company.score,
+            evidence: company.evidence,
+            enrichment
+          }
         );
         const existingIndex = uniqueResults.findIndex((result) => result.saved.lead.id === saved.lead.id);
         if (existingIndex === -1) {
@@ -327,10 +363,19 @@ export const runResearch: RequestHandler = async (req, res, next) => {
           error: null,
           companies: {
             create: uniqueResults.map(({ company, saved }) => ({
-              ...company,
               leadId: saved.lead.id,
-              seenBefore: saved.seenBefore,
-              evidence: company.evidence
+              name: company.name,
+              website: company.website,
+              description: company.description,
+              industry: company.industry,
+              location: company.location,
+              teamSize: company.teamSize,
+              remoteFriendly: company.remoteFriendly,
+              fitReason: company.fitReason,
+              score: company.score,
+              evidence: company.evidence,
+              enrichment: company.enrichment ?? {},
+              seenBefore: saved.seenBefore
             }))
           }
         },
@@ -342,7 +387,12 @@ export const runResearch: RequestHandler = async (req, res, next) => {
         }
       });
     }, { maxWait: 10_000, timeout: 30_000 });
-    res.status(201).json({ run });
+    res.status(201).json({
+      run,
+      providersUsed: researchResult.providersUsed,
+      providerTrace: researchResult.providerTrace,
+      stages: progressEvents.filter((event) => event.type === "stage")
+    });
   } catch (error) {
     next(error);
   }
@@ -376,7 +426,12 @@ export const getResearchRuns: RequestHandler = async (req, res, next) => {
         _count: { select: { companies: true } }
       }
     });
-    res.json({ runs });
+    res.json({
+      runs: runs.map(({ _count, ...run }) => ({
+        ...run,
+        companyCount: _count.companies
+      }))
+    });
   } catch (error) {
     next(error);
   }

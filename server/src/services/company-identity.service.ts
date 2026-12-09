@@ -58,7 +58,10 @@ export function companyIdentityKey(name: string, website?: string | null) {
   return companyIdentityKeys(name, website)[0] ?? `name:${normalizeCompanyName(name)}`;
 }
 
-export function companyMatches(left: Pick<ResearchedCompany, "name" | "website">, right: Pick<ResearchedCompany, "name" | "website">) {
+export function companyMatches(
+  left: Pick<ResearchedCompany, "name" | "website">,
+  right: { name: string; website?: string | null }
+) {
   const leftDomain = companyDomain(left.website);
   const rightDomain = companyDomain(right.website);
   if (leftDomain && rightDomain && leftDomain === rightDomain) return true;

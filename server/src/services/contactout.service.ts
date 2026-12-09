@@ -36,6 +36,12 @@ export interface ContactResult {
   company: string | null;
   linkedinUrl: string | null;
   phoneNumber: string | null;
+  photoUrl: string | null;
+  githubUrl: string | null;
+  twitterUrl: string | null;
+  facebookUrl: string | null;
+  websiteUrl: string | null;
+  location: string | null;
   confidence: number;
   creditsUsed: number;
   creditsRemaining: number;
@@ -249,6 +255,115 @@ function extractCompany(value: unknown): string | null {
   return asString(value);
 }
 
+function firstUrl(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (isJsonObject(value)) {
+      const nested = firstUrl(value.url, value.href, value.link, value.value);
+      if (nested) return nested;
+      continue;
+    }
+    if (Array.isArray(value)) {
+      const nested = firstUrl(...value);
+      if (nested) return nested;
+      continue;
+    }
+    const text = asString(value);
+    if (text && /^https?:\/\//i.test(text)) return text;
+  }
+  return null;
+}
+
+function extractLocation(response: JsonObject): string | null {
+  const profile = isJsonObject(response.profile) ? response.profile : null;
+  const data = isJsonObject(response.data) ? response.data : null;
+
+  const direct = firstString(
+    profile?.location,
+    profile?.location_name,
+    profile?.city,
+    data?.location,
+    data?.location_name,
+    data?.city,
+    response.location
+  );
+  if (direct) return direct;
+
+  const parts = [
+    firstString(profile?.city, data?.city),
+    firstString(profile?.state, data?.state),
+    firstString(profile?.country, data?.country)
+  ].filter((part): part is string => Boolean(part));
+
+  return parts.length > 0 ? [...new Set(parts)].join(", ") : null;
+}
+
+function extractPhotoUrl(response: JsonObject): string | null {
+  const profile = isJsonObject(response.profile) ? response.profile : null;
+  const data = isJsonObject(response.data) ? response.data : null;
+
+  return firstUrl(
+    profile?.profile_picture,
+    profile?.profilePicture,
+    profile?.profile_pic,
+    profile?.photo,
+    profile?.photo_url,
+    profile?.photoUrl,
+    profile?.image,
+    profile?.image_url,
+    profile?.avatar,
+    profile?.picture,
+    data?.profile_picture,
+    data?.photo,
+    data?.image,
+    data?.avatar,
+    response.photo,
+    response.avatar
+  );
+}
+
+function extractSocialUrls(response: JsonObject) {
+  const profile = isJsonObject(response.profile) ? response.profile : null;
+  const data = isJsonObject(response.data) ? response.data : null;
+  const social = profile && isJsonObject(profile.social) ? profile.social : null;
+
+  const githubUrl = firstUrl(
+    profile?.github,
+    profile?.github_url,
+    profile?.githubUrl,
+    social?.github,
+    data?.github,
+    data?.github_url
+  );
+  const twitterUrl = firstUrl(
+    profile?.twitter,
+    profile?.twitter_url,
+    profile?.twitterUrl,
+    profile?.x,
+    social?.twitter,
+    data?.twitter,
+    data?.twitter_url
+  );
+  const facebookUrl = firstUrl(
+    profile?.facebook,
+    profile?.facebook_url,
+    profile?.facebookUrl,
+    social?.facebook,
+    data?.facebook,
+    data?.facebook_url
+  );
+  const websiteUrl = firstUrl(
+    profile?.website,
+    profile?.website_url,
+    profile?.blog,
+    profile?.portfolio,
+    social?.website,
+    data?.website,
+    data?.website_url
+  );
+
+  return { githubUrl, twitterUrl, facebookUrl, websiteUrl };
+}
+
 function responseStatus(response: JsonObject, httpStatus: number): number {
   return asNumber(response.status_code) ?? asNumber(response.status) ?? httpStatus;
 }
@@ -305,24 +420,37 @@ function buildEnrichBody(params: ContactSearchParams): JsonObject {
   return body;
 }
 
-async function postContactOut(
+type ContactOutAttempt =
+  | { method: "POST"; path: string; body: JsonObject }
+  | { method: "GET"; path: string; query?: Record<string, string> };
+
+function buildAttemptUrl(attempt: ContactOutAttempt): string {
+  const url = new URL(`${CONTACTOUT_BASE_URL}${attempt.path}`);
+  if (attempt.method === "GET" && attempt.query) {
+    for (const [key, value] of Object.entries(attempt.query)) {
+      if (value.trim() !== "") url.searchParams.set(key, value);
+    }
+  }
+  return url.toString();
+}
+
+async function requestContactOut(
   apiKey: string,
-  path: string,
-  body: JsonObject
+  attempt: ContactOutAttempt
 ): Promise<ContactOutHttpResult> {
   let response: Response;
   try {
-    response = await fetch(`${CONTACTOUT_BASE_URL}${path}`, {
-      method: "POST",
+    response = await fetch(buildAttemptUrl(attempt), {
+      method: attempt.method,
       headers: {
-        "Content-Type": "application/json",
+        ...(attempt.method === "POST" ? { "Content-Type": "application/json" } : {}),
         Accept: "application/json",
         token: apiKey,
         // The legacy endpoint documents the Bearer header; the current API
         // documents `token`. Sending both keeps old keys working.
-        ...(path.startsWith("/v1/search") ? { Authorization: `Bearer ${apiKey}` } : {})
+        ...(attempt.path.startsWith("/v1/search") ? { Authorization: `Bearer ${apiKey}` } : {})
       },
-      body: JSON.stringify(body),
+      ...(attempt.method === "POST" ? { body: JSON.stringify(attempt.body) } : {}),
       signal: AbortSignal.timeout(CONTACTOUT_TIMEOUT_MS)
     });
   } catch {
@@ -385,6 +513,14 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
   }
 
   if (httpStatus === 401 || httpStatus === 403 || status === 401 || status === 403) {
+    if (/no access to endpoint/i.test(message ?? "")) {
+      // The key is valid but this account cannot use this particular route.
+      // Surface it as a route failure so the caller can try another endpoint.
+      throw new ContactOutError(
+        "INVALID_RESPONSE",
+        message ?? "ContactOut did not grant access to this endpoint."
+      );
+    }
     if (/credit/i.test(message ?? "")) {
       throw new ContactOutError(
         "INSUFFICIENT_CREDITS",
@@ -490,10 +626,16 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
   const workEmailStatus =
     profile && isJsonObject(profile.work_email_status) ? profile.work_email_status : null;
   const statusForEmail = workEmailStatus && email ? asString(workEmailStatus[email.email]) : null;
+  const verifiedStatus = statusForEmail ? /^verified$/i.test(statusForEmail) : false;
   const verified =
-    (statusForEmail ? /^verified$/i.test(statusForEmail) : false) ||
+    verifiedStatus ||
     json.emailVerified === true ||
     confidence >= 70;
+  const effectiveConfidence = verifiedStatus
+    ? Math.max(confidence, 90)
+    : statusForEmail
+      ? Math.max(confidence, 60)
+      : confidence;
 
   const hasProfile = Boolean(
     (profile && Object.keys(profile).length > 0) || (data && Object.keys(data).length > 0)
@@ -516,6 +658,10 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     asNumber(isJsonObject(json.userCredits) ? json.userCredits.email : null) ??
     0;
 
+  const photoUrl = extractPhotoUrl(json);
+  const { githubUrl, twitterUrl, facebookUrl, websiteUrl } = extractSocialUrls(json);
+  const location = extractLocation(json);
+
   return {
     email: email?.email ?? null,
     firstName,
@@ -525,7 +671,13 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     company,
     linkedinUrl,
     phoneNumber,
-    confidence,
+    photoUrl,
+    githubUrl,
+    twitterUrl,
+    facebookUrl,
+    websiteUrl,
+    location,
+    confidence: effectiveConfidence,
     creditsUsed,
     creditsRemaining,
     verified,
@@ -536,8 +688,11 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
 /**
  * Find contact information using ContactOut.
  *
- * Uses the current People Enrich endpoint. The old `/v1/search` route is kept
- * as a fallback for older accounts and still uses the legacy response shape.
+ * When a LinkedIn URL is available we use the Contact Info API
+ * (`GET /v1/people/linkedin`) first, which returns work emails and performs
+ * real-time verification. We then fall back to the LinkedIn Profile API, the
+ * People Enrich API, and finally the legacy search route so older keys keep
+ * working.
  */
 export async function findContact(
   apiKey: string,
@@ -549,17 +704,38 @@ export async function findContact(
 
   assertContactParams(params);
 
-  const attempts: Array<{ path: string; body: JsonObject }> = [
-    { path: "/v1/people/enrich", body: buildEnrichBody(params) },
-    { path: "/v1/search", body: buildLegacyBody(params) }
+  const linkedinUrl = params.linkedinUrl?.trim();
+  const attempts: ContactOutAttempt[] = [
+    ...(linkedinUrl
+      ? [
+          {
+            method: "GET" as const,
+            path: "/v1/people/linkedin",
+            query: { profile: linkedinUrl, email_type: "work" }
+          },
+          {
+            method: "GET" as const,
+            path: "/v1/people/linkedin",
+            query: { profile: linkedinUrl }
+          },
+          {
+            method: "GET" as const,
+            path: "/v1/linkedin/enrich",
+            query: { profile: linkedinUrl }
+          }
+        ]
+      : []),
+    { method: "POST", path: "/v1/people/enrich", body: buildEnrichBody(params) },
+    { method: "POST", path: "/v1/search", body: buildLegacyBody(params) }
   ];
 
   let lastError: ContactOutError | null = null;
+  let bestPartial: ContactResult | null = null;
 
   for (const attempt of attempts) {
     let result: ContactOutHttpResult;
     try {
-      result = await postContactOut(apiKey, attempt.path, attempt.body);
+      result = await requestContactOut(apiKey, attempt);
     } catch (error) {
       if (error instanceof ContactOutError && error.code === "NETWORK_ERROR") {
         throw error;
@@ -581,23 +757,594 @@ export async function findContact(
     try {
       // A successful lookup costs search credits (plus email/phone credits
       // charged by ContactOut). We record a single lookup credit.
-      return parseContactResponse(result.json, result.httpStatus, 1);
+      const parsed = parseContactResponse(result.json, result.httpStatus, 1);
+      if (parsed.email) return parsed;
+      if (!bestPartial || contactResultScore(parsed) > contactResultScore(bestPartial)) {
+        bestPartial = parsed;
+      }
     } catch (error) {
       if (!(error instanceof ContactOutError)) throw error;
       lastError = error;
 
-      // Only fall back when the route itself failed (404/405 or a rejected
-      // request shape). Do not hide auth, credit or rate-limit errors behind a
-      // second request, and stop on a person-level "not found" so we do not
-      // spend more credits.
-      if (attempt.path !== "/v1/people/enrich") break;
-      const routeFailed = error.code === "INVALID_RESPONSE" ||
-        (error.code === "NOT_FOUND" && result.httpStatus >= 400);
-      if (!routeFailed) break;
+      // Do not hide auth, credit or rate-limit errors behind more requests.
+      if (
+        error.code === "INVALID_API_KEY" ||
+        error.code === "INSUFFICIENT_CREDITS" ||
+        error.code === "RATE_LIMITED" ||
+        error.code === "SANDBOX_KEY"
+      ) {
+        break;
+      }
     }
   }
 
-  throw lastError ?? new ContactOutError("INVALID_RESPONSE", "ContactOut lookup failed.");
+  if (bestPartial) return bestPartial;
+  throw lastError ?? new ContactOutError("NOT_FOUND", "ContactOut could not find this person.");
+}
+
+function contactResultScore(result: ContactResult): number {
+  let score = 0;
+  if (result.email) score += 10;
+  if (result.position) score += 3;
+  if (result.company) score += 2;
+  if (result.fullName) score += 2;
+  if (result.location) score += 1;
+  if (result.phoneNumber) score += 1;
+  if (result.linkedinUrl) score += 1;
+  return score;
+}
+
+/**
+ * Probe a ContactOut key to confirm it is valid and check whether it is a
+ * sandbox/demo key. Uses the lightweight usage-stats endpoint so it does not
+ * consume lookup credits.
+ */
+export async function probeContactOutKey(
+  apiKey: string
+): Promise<{ sandbox: boolean }> {
+  if (!apiKey || apiKey.trim() === "") {
+    throw new ContactOutError("INVALID_API_KEY", "ContactOut API key is required.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${CONTACTOUT_BASE_URL}/v1/stats`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        token: apiKey
+      },
+      signal: AbortSignal.timeout(8_000)
+    });
+  } catch {
+    throw new ContactOutError("NETWORK_ERROR", "Failed to connect to ContactOut.");
+  }
+
+  if (response.status === 401) {
+    throw new ContactOutError("INVALID_API_KEY", "ContactOut rejected this API key.");
+  }
+
+  if (!response.ok) {
+    // 403 can mean "out of credits" or "no access to this endpoint" even for a
+    // valid key, so do not block saving it. The first real lookup will surface
+    // the specific problem.
+    return { sandbox: false };
+  }
+
+  const rawText = await response.text();
+  let message = "";
+  try {
+    const parsed: unknown = rawText ? JSON.parse(rawText) : null;
+    if (isJsonObject(parsed)) {
+      message = firstString(parsed.message) ?? "";
+    }
+  } catch {
+    message = "";
+  }
+
+  const sandbox =
+    response.headers.get("x-co-sandbox") === "1" ||
+    /sample response|book a call with our sales team/i.test(message);
+
+  return { sandbox };
+}
+
+const SANDBOX_KEY_MESSAGE =
+  "This ContactOut key is a sandbox/demo key, so ContactOut only returns sample data. Request full API access at contactout.com/meeting.";
+
+function throwIfSandbox(result: ContactOutHttpResult) {
+  if (result.sandbox) {
+    throw new ContactOutError("SANDBOX_KEY", SANDBOX_KEY_MESSAGE);
+  }
+}
+
+function assertContactOutOk(json: unknown, httpStatus: number): JsonObject {
+  if (!isJsonObject(json)) {
+    throw new ContactOutError(
+      "INVALID_RESPONSE",
+      "ContactOut returned an unreadable response. Try again in a moment."
+    );
+  }
+
+  const status = responseStatus(json, httpStatus);
+  const message = responseMessage(json);
+
+  if (message && /sample response|book a call with our sales team/i.test(message)) {
+    throw new ContactOutError("SANDBOX_KEY", SANDBOX_KEY_MESSAGE);
+  }
+
+  if (httpStatus === 401 || httpStatus === 403 || status === 401 || status === 403) {
+    if (/no access to endpoint/i.test(message ?? "")) {
+      throw new ContactOutError(
+        "INVALID_RESPONSE",
+        message ?? "ContactOut did not grant access to this endpoint."
+      );
+    }
+    if (/credit/i.test(message ?? "")) {
+      throw new ContactOutError(
+        "INSUFFICIENT_CREDITS",
+        message ?? "ContactOut has no credits left for this request."
+      );
+    }
+    throw new ContactOutError(
+      "INVALID_API_KEY",
+      message ?? "ContactOut rejected the saved API key."
+    );
+  }
+
+  if (httpStatus === 402 || status === 402) {
+    throw new ContactOutError(
+      "INSUFFICIENT_CREDITS",
+      message ?? "ContactOut has no credits left for this request."
+    );
+  }
+
+  if (httpStatus === 429 || status === 429) {
+    throw new ContactOutError(
+      "RATE_LIMITED",
+      message ?? "ContactOut is rate limiting requests. Try again shortly."
+    );
+  }
+
+  if (httpStatus >= 400 || status >= 400) {
+    if (httpStatus === 404 || status === 404) {
+      throw new ContactOutError("NOT_FOUND", message ?? "ContactOut could not find that record.");
+    }
+    throw new ContactOutError(
+      "INVALID_RESPONSE",
+      message ?? `ContactOut returned an error (${status}).`
+    );
+  }
+
+  if (json.success === false) {
+    throw new ContactOutError("NOT_FOUND", message ?? "ContactOut could not find that record.");
+  }
+
+  return json;
+}
+
+function normalizeDomain(value: string): string {
+  const text = value.trim().toLowerCase();
+  if (!text) return "";
+  try {
+    const withProtocol = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+    return new URL(withProtocol).hostname.replace(/^www\./i, "");
+  } catch {
+    return text.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0] ?? "";
+  }
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => asString(item))
+    .filter((item): item is string => Boolean(item));
+}
+
+function firstStringArray(value: unknown): string | null {
+  return asStringArray(value)[0] ?? null;
+}
+
+function socialProfileUrl(value: unknown, host: string): string | null {
+  const first = Array.isArray(value) ? value.find((item) => asString(item)) : value;
+  const text = asString(first);
+  if (!text) return null;
+  if (/^https?:\/\//i.test(text)) return text;
+  return `https://${host}/${text.replace(/^@/, "")}`;
+}
+
+export interface ContactOutExperience {
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  current: boolean;
+  description: string | null;
+  linkedinUrl: string | null;
+  domain: string | null;
+}
+
+export interface ContactOutEducation {
+  school: string | null;
+  degree: string | null;
+  field: string | null;
+  startYear: string | null;
+  endYear: string | null;
+}
+
+function mapExperience(value: unknown): ContactOutExperience[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(isJsonObject)
+    .map((item) => ({
+      title: firstString(item.title),
+      company: firstString(item.company_name, item.companyName),
+      location: firstString(item.locality, item.location),
+      startDate: firstString(item.start_date),
+      endDate: firstString(item.end_date),
+      current: item.is_current === true,
+      description: firstString(item.summary, item.description),
+      linkedinUrl: firstString(item.linkedin_url),
+      domain: firstString(item.domain)
+    }))
+    .filter((item) => item.title || item.company);
+}
+
+function mapEducation(value: unknown): ContactOutEducation[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(isJsonObject)
+    .map((item) => ({
+      school: firstString(item.school_name, item.school),
+      degree: firstString(item.degree),
+      field: firstString(item.field_of_study),
+      startYear: firstString(item.start_date_year),
+      endYear: firstString(item.end_date_year)
+    }))
+    .filter((item) => item.school || item.degree);
+}
+
+export interface ContactOutCompanyProfile {
+  name: string | null;
+  domain: string | null;
+  emailDomain: string | null;
+  website: string | null;
+  description: string | null;
+  industry: string | null;
+  location: string | null;
+  country: string | null;
+  teamSize: number | null;
+  foundedYear: number | null;
+  logoUrl: string | null;
+  linkedinUrl: string | null;
+  specialties: string[];
+  technologies: string[];
+  fundingTotalUsd: number | null;
+  fundingStatus: string | null;
+}
+
+function parseCompanyProfile(entry: JsonObject, fallbackDomain: string): ContactOutCompanyProfile {
+  const funding = isJsonObject(entry.funding) ? entry.funding : null;
+  return {
+    name: firstString(entry.name, entry.company_name),
+    domain: firstString(entry.domain, entry.email_domain) ?? fallbackDomain,
+    emailDomain: firstString(entry.email_domain),
+    website: firstString(entry.website),
+    description: firstString(entry.description, entry.overview),
+    industry: firstString(entry.industry),
+    location: firstString(entry.headquarter, entry.location),
+    country: firstString(entry.country),
+    teamSize: asNumber(entry.size) ?? asNumber(entry.employees),
+    foundedYear: asNumber(entry.founded_at),
+    logoUrl: firstString(entry.logo_url),
+    linkedinUrl: firstString(entry.li_vanity, entry.linkedin_url),
+    specialties: asStringArray(entry.specialties),
+    technologies: asStringArray(entry.technologies),
+    fundingTotalUsd: funding ? asNumber(funding.total_funding_usd) : null,
+    fundingStatus: funding ? firstString(funding.funding_status) : null
+  };
+}
+
+const companyProfileCache = new Map<string, { expiresAt: number; value: ContactOutCompanyProfile }>();
+const COMPANY_CACHE_MS = 10 * 60 * 1_000;
+
+/**
+ * Company data by domain, via POST /v1/domain/enrich. Cached in memory for ten
+ * minutes so opening a lead repeatedly does not spend search credits.
+ */
+export async function enrichCompanyFromDomain(
+  apiKey: string,
+  domain: string
+): Promise<ContactOutCompanyProfile> {
+  const normalized = normalizeDomain(domain);
+  if (!normalized) {
+    throw new ContactOutError("INVALID_RESPONSE", "A company domain is required.");
+  }
+
+  const cached = companyProfileCache.get(normalized);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const result = await requestContactOut(apiKey, {
+    method: "POST",
+    path: "/v1/domain/enrich",
+    body: { domains: [normalized] }
+  });
+  throwIfSandbox(result);
+  const json = assertContactOutOk(result.json, result.httpStatus);
+  const companies = isJsonObject(json.companies) ? json.companies : null;
+  const entry = companies && isJsonObject(companies[normalized]) ? companies[normalized] : null;
+  if (!entry || Object.keys(entry).length === 0) {
+    throw new ContactOutError("NOT_FOUND", "ContactOut has no company data for this domain.");
+  }
+
+  const value = parseCompanyProfile(entry, normalized);
+  companyProfileCache.set(normalized, { value, expiresAt: Date.now() + COMPANY_CACHE_MS });
+  return value;
+}
+
+export interface ContactOutLinkedInProfile {
+  linkedinUrl: string | null;
+  fullName: string | null;
+  headline: string | null;
+  company: string | null;
+  companyDomain: string | null;
+  location: string | null;
+  country: string | null;
+  summary: string | null;
+  photoUrl: string | null;
+  githubUrl: string | null;
+  twitterUrl: string | null;
+  websiteUrl: string | null;
+  skills: string[];
+  experience: ContactOutExperience[];
+  education: ContactOutEducation[];
+}
+
+function parseLinkedInProfile(profile: JsonObject, fallbackUrl: string): ContactOutLinkedInProfile {
+  const company = isJsonObject(profile.company) ? profile.company : null;
+
+  return {
+    linkedinUrl: firstString(profile.url, profile.linkedin_url, profile.linkedinUrl) ?? fallbackUrl,
+    fullName: firstString(profile.full_name, profile.fullName, profile.name),
+    headline: firstString(profile.headline, profile.title),
+    company: company ? firstString(company.name) : firstString(profile.company_name),
+    companyDomain: company ? firstString(company.domain, company.email_domain) : null,
+    location: firstString(profile.location),
+    country: firstString(profile.country),
+    summary: firstString(profile.summary),
+    photoUrl: firstString(
+      profile.profile_picture_url,
+      profile.profile_picture,
+      profile.photo_url,
+      profile.photoUrl
+    ),
+    githubUrl: socialProfileUrl(profile.github, "github.com"),
+    twitterUrl: socialProfileUrl(profile.twitter, "twitter.com"),
+    websiteUrl: firstString(profile.website, profile.website_url),
+    skills: asStringArray(profile.skills),
+    experience: mapExperience(profile.experience),
+    education: mapEducation(profile.education)
+  };
+}
+
+/**
+ * Full LinkedIn profile data via GET /v1/linkedin/enrich.
+ */
+export async function enrichLinkedInProfile(
+  apiKey: string,
+  linkedinUrl: string
+): Promise<ContactOutLinkedInProfile> {
+  const result = await requestContactOut(apiKey, {
+    method: "GET",
+    path: "/v1/linkedin/enrich",
+    query: { profile: linkedinUrl }
+  });
+  throwIfSandbox(result);
+  const json = assertContactOutOk(result.json, result.httpStatus);
+  const profile = isJsonObject(json.profile) ? json.profile : null;
+  if (!profile || Object.keys(profile).length === 0) {
+    throw new ContactOutError("NOT_FOUND", "ContactOut could not find this LinkedIn profile.");
+  }
+  return parseLinkedInProfile(profile, linkedinUrl);
+}
+
+export interface ContactOutPerson {
+  linkedinUrl: string | null;
+  fullName: string | null;
+  position: string | null;
+  headline: string | null;
+  company: string | null;
+  companyDomain: string | null;
+  location: string | null;
+  photoUrl: string | null;
+  email: string | null;
+  workEmails: string[];
+  personalEmails: string[];
+  phoneNumbers: string[];
+  confidence: number;
+  verified: boolean;
+  skills: string[];
+  experience: ContactOutExperience[];
+}
+
+function parsePeopleProfiles(json: JsonObject): ContactOutPerson[] {
+  const profiles = isJsonObject(json.profiles) ? json.profiles : null;
+  if (!profiles) return [];
+
+  const people: ContactOutPerson[] = [];
+  for (const [key, value] of Object.entries(profiles)) {
+    if (!isJsonObject(value)) continue;
+
+    const contact = isJsonObject(value.contact_info) ? value.contact_info : null;
+    const company = isJsonObject(value.company) ? value.company : null;
+    const workEmails = asStringArray(contact?.work_emails);
+    const personalEmails = asStringArray(contact?.personal_emails);
+    const allEmails = asStringArray(contact?.emails);
+    const email = workEmails[0] ?? allEmails[0] ?? personalEmails[0] ?? null;
+    const statusMap =
+      contact && isJsonObject(contact.work_email_status) ? contact.work_email_status : null;
+    const status = statusMap && email ? asString(statusMap[email]) : null;
+    const verified = status ? /^verified$/i.test(status) : false;
+    const vanity = firstString(value.li_vanity);
+    const linkedinUrl = /^https?:\/\//i.test(key)
+      ? key
+      : vanity
+        ? `https://www.linkedin.com/in/${vanity}`
+        : null;
+
+    people.push({
+      linkedinUrl,
+      fullName: firstString(value.full_name, value.fullName),
+      position: firstString(value.title),
+      headline: firstString(value.headline),
+      company: company ? firstString(company.name) : firstString(value.company_name),
+      companyDomain: company ? firstString(company.domain, company.email_domain) : null,
+      location: firstString(value.location, value.country),
+      photoUrl: firstString(value.profile_picture_url, value.profile_picture),
+      email,
+      workEmails,
+      personalEmails,
+      phoneNumbers: asStringArray(contact?.phones),
+      confidence: verified ? 90 : email ? 60 : 0,
+      verified,
+      skills: asStringArray(value.skills),
+      experience: mapExperience(value.experience)
+    });
+  }
+  return people;
+}
+
+export interface ContactOutPeopleSearchParams {
+  companyName?: string | null;
+  companyDomain?: string | null;
+  jobTitles?: string[];
+  seniority?: string[];
+  location?: string[];
+  pageSize?: number;
+  revealInfo?: boolean;
+}
+
+/**
+ * People Search API: POST /v1/people/search.
+ */
+export async function searchPeople(
+  apiKey: string,
+  params: ContactOutPeopleSearchParams
+): Promise<ContactOutPerson[]> {
+  const body: JsonObject = {
+    page: 1,
+    page_size: Math.min(Math.max(params.pageSize ?? 10, 1), 25),
+    include_related_job_titles: true,
+    reveal_info: params.revealInfo === true,
+    detailed_experience: true,
+    detailed_education: true
+  };
+
+  if (params.companyName?.trim()) body.company = [params.companyName.trim()];
+  if (params.companyDomain?.trim()) body.domain = [normalizeDomain(params.companyDomain)];
+  if (params.jobTitles?.length) body.job_title = params.jobTitles;
+  if (params.seniority?.length) body.seniority = params.seniority;
+  if (params.location?.length) body.location = params.location;
+
+  const result = await requestContactOut(apiKey, {
+    method: "POST",
+    path: "/v1/people/search",
+    body
+  });
+  throwIfSandbox(result);
+  const json = assertContactOutOk(result.json, result.httpStatus);
+  return parsePeopleProfiles(json);
+}
+
+/**
+ * Decision Makers API: GET /v1/people/decision-makers.
+ */
+export async function findDecisionMakers(
+  apiKey: string,
+  params: {
+    domain?: string | null;
+    linkedinCompanyUrl?: string | null;
+    name?: string | null;
+    revealInfo?: boolean;
+    page?: number;
+  }
+): Promise<ContactOutPerson[]> {
+  const query: Record<string, string> = {
+    reveal_info: params.revealInfo === true ? "true" : "false"
+  };
+  if (params.domain?.trim()) query.domain = normalizeDomain(params.domain);
+  if (params.linkedinCompanyUrl?.trim()) query.linkedin_url = params.linkedinCompanyUrl.trim();
+  if (params.name?.trim()) query.name = params.name.trim();
+  if (params.page) query.page = String(params.page);
+
+  if (!query.domain && !query.linkedin_url && !query.name) {
+    throw new ContactOutError(
+      "INVALID_RESPONSE",
+      "A company domain, LinkedIn URL, or name is required to find decision makers."
+    );
+  }
+
+  const result = await requestContactOut(apiKey, {
+    method: "GET",
+    path: "/v1/people/decision-makers",
+    query
+  });
+  throwIfSandbox(result);
+  const json = assertContactOutOk(result.json, result.httpStatus);
+  return parsePeopleProfiles(json);
+}
+
+export interface ContactOutUsage {
+  sandbox: boolean;
+  emailQuota: number | null;
+  emailRemaining: number | null;
+  emailUsed: number | null;
+  phoneQuota: number | null;
+  phoneRemaining: number | null;
+  searchQuota: number | null;
+  searchRemaining: number | null;
+  verifierQuota: number | null;
+  verifierRemaining: number | null;
+}
+
+/**
+ * API Usage Stats: GET /v1/stats. Returns sandbox: true instead of throwing so
+ * the UI can show why lookups are not returning real data.
+ */
+export async function getUsageStats(apiKey: string): Promise<ContactOutUsage> {
+  const result = await requestContactOut(apiKey, { method: "GET", path: "/v1/stats" });
+
+  if (result.sandbox) {
+    return {
+      sandbox: true,
+      emailQuota: null,
+      emailRemaining: null,
+      emailUsed: null,
+      phoneQuota: null,
+      phoneRemaining: null,
+      searchQuota: null,
+      searchRemaining: null,
+      verifierQuota: null,
+      verifierRemaining: null
+    };
+  }
+
+  const json = assertContactOutOk(result.json, result.httpStatus);
+  const usage = isJsonObject(json.usage) ? json.usage : null;
+
+  return {
+    sandbox: false,
+    emailQuota: usage ? asNumber(usage.quota) : null,
+    emailRemaining: usage ? asNumber(usage.remaining) : null,
+    emailUsed: usage ? asNumber(usage.count) : null,
+    phoneQuota: usage ? asNumber(usage.phone_quota) : null,
+    phoneRemaining: usage ? asNumber(usage.phone_remaining) : null,
+    searchQuota: usage ? asNumber(usage.search_quota) : null,
+    searchRemaining: usage ? asNumber(usage.search_remaining) : null,
+    verifierQuota: usage ? asNumber(usage.verifier_quota) : null,
+    verifierRemaining: usage ? asNumber(usage.verifier_remaining) : null
+  };
 }
 
 /**
@@ -723,4 +1470,307 @@ export async function batchFindContacts(
   }
 
   return results;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Diagnostics / test lab                                                      */
+/* ------------------------------------------------------------------------- */
+
+export type ContactOutDiagnosticAction =
+  | "usage"
+  | "company"
+  | "linkedin"
+  | "people"
+  | "decision-makers"
+  | "contact"
+  | "verify";
+
+export interface ContactOutDiagnosticInput {
+  action: ContactOutDiagnosticAction;
+  domain?: string;
+  companyName?: string;
+  companyDomain?: string;
+  jobTitles?: string[];
+  location?: string;
+  linkedinUrl?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  pageSize?: number;
+}
+
+export interface ContactOutDiagnosticResult {
+  action: ContactOutDiagnosticAction;
+  request: {
+    method: string;
+    path: string;
+    query?: Record<string, string>;
+    body?: Record<string, unknown>;
+  };
+  httpStatus: number;
+  sandbox: boolean;
+  ok: boolean;
+  message: string | null;
+  normalized: unknown;
+  normalizedError: string | null;
+  raw: unknown;
+}
+
+function safeNormalize(fn: () => unknown): { value: unknown; error: string | null } {
+  try {
+    return { value: fn(), error: null };
+  } catch (error) {
+    return { value: null, error: error instanceof Error ? error.message : "Could not parse response." };
+  }
+}
+
+/**
+ * Best-effort contact parse that still returns the fields from sandbox/sample
+ * responses so the test lab can show what ContactOut sent.
+ */
+function contactPreviewFromResponse(json: unknown): ContactResult | null {
+  if (!isJsonObject(json)) return null;
+  const profile = isJsonObject(json.profile) ? json.profile : {};
+  const emails = extractEmails(json);
+  const best = emails.find((candidate) => candidate.work && !candidate.guessed) ?? emails[0] ?? null;
+  const firstName = firstString(profile.first_name, profile.firstName);
+  const lastName = firstString(profile.last_name, profile.lastName);
+  const fullName =
+    firstString(profile.full_name, profile.fullName, profile.name) ??
+    ([firstName, lastName].filter(Boolean).join(" ") || null);
+  const socials = extractSocialUrls(json);
+
+  return {
+    email: best?.email ?? null,
+    firstName,
+    lastName,
+    fullName,
+    position: firstString(profile.title, profile.headline, profile.position),
+    company:
+      extractCompany(profile.company) ??
+      firstString(profile.company_name, profile.companyName),
+    linkedinUrl: firstString(profile.url, profile.linkedin_url, profile.linkedinUrl),
+    phoneNumber: extractPhone(json),
+    photoUrl: extractPhotoUrl(json),
+    githubUrl: socials.githubUrl,
+    twitterUrl: socials.twitterUrl,
+    facebookUrl: socials.facebookUrl,
+    websiteUrl: socials.websiteUrl,
+    location: extractLocation(json),
+    confidence: best?.confidence ?? 0,
+    creditsUsed: 0,
+    creditsRemaining: 0,
+    verified: best ? best.confidence >= 80 && !best.guessed : false,
+    source: "contactout"
+  };
+}
+
+/**
+ * Run a single ContactOut endpoint and return the complete payload without
+ * hiding sandbox responses. This powers the in-app test lab so every field the
+ * provider returns can be inspected, including sample data from demo keys.
+ */
+export async function runContactOutDiagnostic(
+  apiKey: string,
+  input: ContactOutDiagnosticInput
+): Promise<ContactOutDiagnosticResult> {
+  if (!apiKey || apiKey.trim() === "") {
+    throw new ContactOutError("INVALID_API_KEY", "ContactOut API key is required.");
+  }
+
+  let attempt: ContactOutAttempt;
+  const linkedinUrl = input.linkedinUrl?.trim() || "";
+
+  switch (input.action) {
+    case "usage":
+      attempt = { method: "GET", path: "/v1/stats" };
+      break;
+    case "company": {
+      const domain = normalizeDomain(input.domain ?? "");
+      if (!domain) {
+        throw new ContactOutError("INVALID_RESPONSE", "A company domain is required.");
+      }
+      attempt = { method: "POST", path: "/v1/domain/enrich", body: { domains: [domain] } };
+      break;
+    }
+    case "linkedin":
+      if (!linkedinUrl) {
+        throw new ContactOutError("INVALID_RESPONSE", "A LinkedIn profile URL is required.");
+      }
+      attempt = { method: "GET", path: "/v1/linkedin/enrich", query: { profile: linkedinUrl } };
+      break;
+    case "people": {
+      if (!input.companyName?.trim() && !input.companyDomain?.trim()) {
+        throw new ContactOutError(
+          "INVALID_RESPONSE",
+          "A company name or domain is required for people search."
+        );
+      }
+      const body: Record<string, unknown> = {
+        page: 1,
+        page_size: Math.min(Math.max(input.pageSize ?? 10, 1), 25),
+        include_related_job_titles: true,
+        reveal_info: true,
+        detailed_experience: true,
+        detailed_education: true
+      };
+      if (input.companyName?.trim()) body.company = [input.companyName.trim()];
+      if (input.companyDomain?.trim()) body.domain = [normalizeDomain(input.companyDomain)];
+      if (input.jobTitles?.length) body.job_title = input.jobTitles;
+      if (input.location?.trim()) body.location = [input.location.trim()];
+      attempt = { method: "POST", path: "/v1/people/search", body };
+      break;
+    }
+    case "decision-makers": {
+      const query: Record<string, string> = { reveal_info: "true" };
+      if (input.domain?.trim()) query.domain = normalizeDomain(input.domain);
+      if (input.companyName?.trim()) query.name = input.companyName.trim();
+      if (!query.domain && !query.name && !linkedinUrl) {
+        throw new ContactOutError(
+          "INVALID_RESPONSE",
+          "A company domain, name, or LinkedIn company URL is required."
+        );
+      }
+      if (linkedinUrl) query.linkedin_url = linkedinUrl;
+      attempt = { method: "GET", path: "/v1/people/decision-makers", query };
+      break;
+    }
+    case "contact":
+      if (linkedinUrl) {
+        attempt = {
+          method: "GET",
+          path: "/v1/people/linkedin",
+          query: { profile: linkedinUrl, email_type: "work" }
+        };
+      } else {
+        const params: ContactSearchParams = {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          companyName: input.companyName,
+          companyDomain: input.companyDomain
+        };
+        if (!params.firstName?.trim() || !(params.companyName?.trim() || params.companyDomain?.trim())) {
+          throw new ContactOutError(
+            "INVALID_RESPONSE",
+            "Provide a LinkedIn URL, or a first name plus company name/domain."
+          );
+        }
+        attempt = { method: "POST", path: "/v1/people/enrich", body: buildEnrichBody(params) };
+      }
+      break;
+    case "verify":
+      if (!input.email?.trim()) {
+        throw new ContactOutError("INVALID_RESPONSE", "An email address is required.");
+      }
+      attempt = {
+        method: "POST",
+        path: "/v1/email/verifier",
+        body: { email: input.email.trim() }
+      };
+      break;
+    default:
+      throw new ContactOutError("INVALID_RESPONSE", "Unknown ContactOut test action.");
+  }
+
+  const result = await requestContactOut(apiKey, attempt);
+  const json = result.json;
+  const message = isJsonObject(json) ? responseMessage(json) : null;
+
+  let normalized: unknown = null;
+  let normalizedError: string | null = null;
+
+  switch (input.action) {
+    case "usage": {
+      const parsed = safeNormalize(() => {
+        if (!isJsonObject(json)) throw new Error("Response is not JSON.");
+        return isJsonObject(json.usage) ? json.usage : json;
+      });
+      normalized = parsed.value;
+      normalizedError = parsed.error;
+      break;
+    }
+    case "company": {
+      const parsed = safeNormalize(() => {
+        const domain = normalizeDomain(input.domain ?? "");
+        const companies = isJsonObject(json) && isJsonObject(json.companies) ? json.companies : null;
+        const entry =
+          (companies && isJsonObject(companies[domain]) ? companies[domain] : null) ??
+          (companies ? Object.values(companies).find(isJsonObject) ?? null : null);
+        if (!entry) throw new Error("No company entry in the response.");
+        return parseCompanyProfile(entry, domain);
+      });
+      normalized = parsed.value;
+      normalizedError = parsed.error;
+      break;
+    }
+    case "linkedin": {
+      const parsed = safeNormalize(() => {
+        const profile = isJsonObject(json) && isJsonObject(json.profile) ? json.profile : null;
+        if (!profile) throw new Error("No profile in the response.");
+        return parseLinkedInProfile(profile, linkedinUrl);
+      });
+      normalized = parsed.value;
+      normalizedError = parsed.error;
+      break;
+    }
+    case "people":
+    case "decision-makers": {
+      const parsed = safeNormalize(() => {
+        if (!isJsonObject(json)) throw new Error("Response is not JSON.");
+        return parsePeopleProfiles(json);
+      });
+      normalized = parsed.value;
+      normalizedError = parsed.error;
+      break;
+    }
+    case "contact": {
+      const parsed = safeNormalize(() => {
+        try {
+          return parseContactResponse(json, result.httpStatus, 0);
+        } catch (error) {
+          if (result.sandbox || result.httpStatus < 400) {
+            const preview = contactPreviewFromResponse(json);
+            if (preview) return preview;
+          }
+          throw error;
+        }
+      });
+      normalized = parsed.value;
+      normalizedError = parsed.error;
+      break;
+    }
+    case "verify": {
+      normalized = isJsonObject(json)
+        ? {
+            valid:
+              json.valid === true ||
+              json.status === "valid" ||
+              json.result === "deliverable" ||
+              json.status_code === 200,
+            confidence: asNumber(json.confidence) ?? 0,
+            creditsUsed: asNumber(json.credits_used) ?? null
+          }
+        : null;
+      break;
+    }
+  }
+
+  const request: ContactOutDiagnosticResult["request"] = {
+    method: attempt.method,
+    path: attempt.path
+  };
+  if (attempt.method === "GET" && attempt.query) request.query = attempt.query;
+  if (attempt.method === "POST") request.body = attempt.body;
+
+  return {
+    action: input.action,
+    request,
+    httpStatus: result.httpStatus,
+    sandbox: result.sandbox,
+    ok: result.httpStatus < 400,
+    message,
+    normalized,
+    normalizedError,
+    raw: json
+  };
 }

@@ -7,15 +7,19 @@ const API_BASE = '/api/v1';
 
 export interface Contact {
   id: string;
-  email: string;
+  email: string | null;
   firstName: string;
   lastName: string;
   fullName: string;
   position?: string;
   linkedinUrl?: string;
   phoneNumber?: string;
-  confidence: number;
+  confidence: number | null;
   emailVerified: boolean;
+  emailSource?: string;
+  sourceProvider?: string;
+  sourceData?: Record<string, unknown> | null;
+  emailLocked?: boolean;
   companyLeadId?: string;
   companyLead?: {
     id: string;

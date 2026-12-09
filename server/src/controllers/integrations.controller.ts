@@ -9,6 +9,7 @@ import {
 } from "../services/gmail.service.js";
 import { prisma } from "../config/database.js";
 import { env } from "../config/env.js";
+import { ContactOutError, probeContactOutKey, runContactOutDiagnostic } from "../services/contactout.service.js";
 
 function safeReturnTo(value: unknown) {
   if (typeof value !== "string") return null;
@@ -46,6 +47,7 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
     req.session.gmailAuthUserId = userId;
     req.session.gmailAuthState = randomBytes(24).toString("base64url");
     req.session.gmailAuthStartedAt = Date.now();
+    delete req.session.oauth;
     const returnTo = safeReturnTo(req.query.returnTo);
     if (returnTo) {
       req.session.gmailReturnTo = returnTo;
@@ -260,14 +262,37 @@ export const saveContactOutKey: RequestHandler = async (req, res, next) => {
       return;
     }
     const userId = req.session.userId!;
+
+    let sandbox = false;
+    try {
+      sandbox = (await probeContactOutKey(input.data.apiKey)).sandbox;
+    } catch (probeError) {
+      if (probeError instanceof ContactOutError && probeError.code === "INVALID_API_KEY") {
+        res.status(400).json({ error: probeError.message });
+        return;
+      }
+      // Network or endpoint errors should not block saving a key the user
+      // copied in; the next lookup will surface the real problem.
+    }
+
     const existing = await prisma.apiCredit.findFirst({
       where: { userId, provider: "contactout" },
       orderBy: { createdAt: "desc" }
     });
+    const existingMetadata =
+      existing && existing.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
+        ? (existing.metadata as Record<string, unknown>)
+        : {};
+    const metadata = {
+      ...existingMetadata,
+      sandbox,
+      checkedAt: new Date().toISOString()
+    };
+
     if (existing) {
       await prisma.apiCredit.update({
         where: { id: existing.id },
-        data: { apiKey: input.data.apiKey, isActive: true }
+        data: { apiKey: input.data.apiKey, isActive: true, metadata }
       });
     } else {
       await prisma.apiCredit.create({
@@ -277,12 +302,80 @@ export const saveContactOutKey: RequestHandler = async (req, res, next) => {
           apiKey: input.data.apiKey,
           credits: 0,
           creditsUsed: 0,
-          isActive: true
+          isActive: true,
+          metadata
         }
       });
     }
-    res.json({ success: true, message: "ContactOut API key saved." });
+    res.json({
+      success: true,
+      sandbox,
+      message: sandbox
+        ? "Key saved, but ContactOut reports it is a sandbox/demo key that only returns sample data. Request full access at contactout.com/meeting."
+        : "ContactOut API key saved."
+    });
   } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Run a single ContactOut endpoint with the saved key and return the complete
+ * payload. Used by the in-app test lab so company data, LinkedIn profiles,
+ * people search, and contact/email lookups can all be verified end to end.
+ */
+export const testContactOut: RequestHandler = async (req, res, next) => {
+  try {
+    const input = z
+      .object({
+        action: z.enum([
+          "usage",
+          "company",
+          "linkedin",
+          "people",
+          "decision-makers",
+          "contact",
+          "verify"
+        ]),
+        domain: z.string().trim().max(300).optional(),
+        companyName: z.string().trim().max(300).optional(),
+        companyDomain: z.string().trim().max(300).optional(),
+        jobTitles: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+        location: z.string().trim().max(200).optional(),
+        linkedinUrl: z.string().trim().max(500).optional(),
+        firstName: z.string().trim().max(120).optional(),
+        lastName: z.string().trim().max(120).optional(),
+        email: z.string().trim().max(320).optional(),
+        pageSize: z.coerce.number().int().min(1).max(25).optional()
+      })
+      .safeParse(req.body);
+
+    if (!input.success) {
+      res.status(400).json({ error: "Choose a ContactOut test and fill in the required fields." });
+      return;
+    }
+
+    const userId = req.session.userId!;
+    const key = await prisma.apiCredit.findFirst({
+      where: { userId, provider: "contactout", isActive: true },
+      orderBy: { createdAt: "desc" }
+    });
+
+    if (!key?.apiKey) {
+      res.status(400).json({ error: "Add a ContactOut API key before running a test." });
+      return;
+    }
+
+    const result = await runContactOutDiagnostic(key.apiKey, input.data);
+    res.json(result);
+  } catch (error) {
+    if (error instanceof ContactOutError) {
+      res.status(error.code === "NETWORK_ERROR" ? 502 : 400).json({
+        error: error.message,
+        code: error.code
+      });
+      return;
+    }
     next(error);
   }
 };

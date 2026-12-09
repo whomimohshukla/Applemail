@@ -87,14 +87,15 @@ export async function startCampaignWorker() {
     const queue = getQueue();
     getWorker(); // Initialize worker
     
-    // Process scheduled emails every 2 minutes using repeatable jobs
+    // Process scheduled emails every 2 minutes using repeatable jobs.
+    // BullMQ's `every` is in milliseconds.
     await queue.upsertJobScheduler("process-scheduled-emails-recurring", {
-      every: 120, // Every 2 minutes
+      every: 120_000,
     }, { name: "process-scheduled-emails", data: {} });
 
     // Process due follow-ups every 10 minutes
     await queue.upsertJobScheduler("process-follow-ups-recurring", {
-      every: 600, // Every 10 minutes
+      every: 600_000,
     }, { name: "process-follow-ups", data: {} });
 
     console.log("Campaign worker started successfully");

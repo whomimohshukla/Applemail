@@ -65,6 +65,12 @@ export const startOAuth: RequestHandler<{ provider: string }> = async (req, res,
     }
     const provider: OAuthProvider = parsedProvider.data;
 
+    // A normal sign-in must not inherit a pending Gmail connection.
+    delete req.session.gmailAuthUserId;
+    delete req.session.gmailAuthState;
+    delete req.session.gmailAuthStartedAt;
+    delete req.session.gmailReturnTo;
+
     const configuration = await getOAuthConfiguration(provider);
     const codeVerifier = randomBytes(32).toString("base64url");
     const codeChallenge = await calculatePKCECodeChallenge(codeVerifier);
@@ -102,7 +108,7 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
     if (provider === "google" && req.session.gmailAuthUserId) {
       const startedAt = req.session.gmailAuthStartedAt;
       if (typeof startedAt === "number" && Date.now() - startedAt < 15 * 60 * 1000) {
-        await completeGmailConnection(req, res);
+        await completeGmailConnection(req, res, next);
         return;
       }
       delete req.session.gmailAuthUserId;

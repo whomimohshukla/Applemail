@@ -8,16 +8,18 @@ import { modelIdSchema, resumeProfileSchema, type ResumeProfile } from "./resear
 
 const maximumResumeCharacters = 60_000;
 
+type ModelOptions = { temperature?: number };
+
 const providerOptions = [
   {
     id: "openai/gpt-4.1-mini",
     label: "GPT-4.1 mini",
     provider: "OpenAI",
     configured: () => Boolean(env.OPENAI_API_KEY),
-    model: () => new ChatOpenAI({
+    model: (options: ModelOptions = {}) => new ChatOpenAI({
       model: "gpt-4.1-mini",
       apiKey: env.OPENAI_API_KEY,
-      temperature: 0
+      temperature: options.temperature ?? 0
     })
   },
   {
@@ -25,10 +27,10 @@ const providerOptions = [
     label: "Gemini 2.5 Flash",
     provider: "Google",
     configured: () => Boolean(getGeminiApiKey()),
-    model: () => new ChatGoogleGenerativeAI({
+    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
       model: "gemini-2.5-flash",
       apiKey: getGeminiApiKey(),
-      temperature: 0
+      temperature: options.temperature ?? 0
     })
   }
 ] as const;
@@ -53,6 +55,23 @@ export function getConfiguredModel(modelId: string) {
     throw new Error(`The API key for ${provider?.provider ?? "the selected AI model"} is not configured in server/.env.`);
   }
   return provider.model();
+}
+
+/**
+ * Slightly warmer model used for outreach copy. Research stays deterministic
+ * (temperature 0), while writing gets enough variation that two drafts for the
+ * same person are never copy-pasted boilerplate.
+ */
+export function getWritingChatModel(modelId: string): BaseChatModel {
+  const parsedModelId = modelIdSchema.safeParse(modelId);
+  if (!parsedModelId.success) {
+    throw new Error("Select a supported OpenAI or Gemini model.");
+  }
+  const provider = providerOptions.find((option) => option.id === parsedModelId.data);
+  if (!provider?.configured()) {
+    throw new Error(`The API key for ${provider?.provider ?? "the selected AI model"} is not configured in server/.env.`);
+  }
+  return provider.model({ temperature: 0.7 });
 }
 
 export function getModelReadiness() {
@@ -104,6 +123,8 @@ export async function analyzeResume(text: string, modelId: string): Promise<Resu
       "Use empty strings and arrays when information is absent. Use null for unknown yearsExperience.",
       "Keep the summary concise and preserve skill and role names.",
       "Extract a few concrete projects and measurable achievements when they are stated; do not invent metrics.",
+      "Extract the candidate's portfolio, personal website, GitHub and LinkedIn URLs into links when they appear in the resume. Use an empty string when a link is absent.",
+      "Do not include email addresses or phone numbers anywhere in the profile.",
       `RESUME TEXT:\n${text.slice(0, maximumResumeCharacters)}`
     ].join("\n\n")
   );

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, GoogleIcon, LinkedInIcon, LockIcon } from "../components/Icons.js";
+import { LogoMark, Wordmark } from "../components/Logo.js";
 import { authUrl, request } from "../lib/api.js";
 import type { User } from "../types/user.js";
 
@@ -17,11 +18,13 @@ function LoadingSpinner() {
 export function AuthPage({
   mode,
   error,
-  onAuthenticated
+  onAuthenticated,
+  navigate
 }: {
   mode: AuthMode;
   error: string;
   onAuthenticated: (user: User) => void;
+  navigate: (path: string) => void;
 }) {
   const isSignup = mode === "signup";
   const [step, setStep] = useState<"details" | "code">("details");
@@ -79,21 +82,21 @@ export function AuthPage({
   }
 
   return (
-    <main className="relative grid min-h-screen place-items-center overflow-hidden bg-[#f7f6f3] px-4 py-10 text-neutral-800">
+    <main className="relative grid min-h-screen place-items-center overflow-hidden app-aurora px-4 py-10 text-neutral-800">
       <div className="landing-grid pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
       <div className="relative z-10 w-full max-w-[440px]">
-        <a className="mx-auto mb-8 inline-flex items-center gap-2.5 rounded-lg font-sans text-[17px] font-semibold tracking-[-.045em] text-neutral-800" href="/" aria-label="AppleMail home">
-          <span className="grid size-8 place-items-center rounded-[9px] bg-neutral-800 font-accent text-[22px] italic text-white">a</span>
-          applemail
+        <a className="mx-auto mb-8 inline-flex items-center gap-2.5 rounded-lg font-sans text-[17px] font-semibold tracking-[-.045em] text-neutral-800" href="/" onClick={(event) => { event.preventDefault(); navigate("/"); }} aria-label="ApplyEmail home">
+          <LogoMark size={32} />
+          <Wordmark />
         </a>
 
-        <section className="rounded-2xl border border-neutral-200/90 bg-white p-8 shadow-[0_24px_70px_-45px_rgba(47,43,38,.22)] max-sm:p-6">
+        <section className="rounded-2xl border border-neutral-200/90 bg-white p-8 shadow-[0_24px_70px_-45px_rgba(21,19,15,.22)] max-sm:p-6">
           <div className="mb-7 text-center">
-            <p className="font-mono text-[10px] font-medium tracking-[.14em] text-neutral-500">
+            <p className="eyebrow">
               {step === "code" ? "STEP 2 OF 2 · EMAIL VERIFICATION" : isSignup ? "STEP 1 OF 2 · CREATE YOUR ACCOUNT" : "STEP 1 OF 2 · WELCOME BACK"}
             </p>
             <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-.055em]">
-              {step === "code" ? "Check your inbox" : isSignup ? "Start with a clear next step." : "Sign in to AppleMail."}
+              {step === "code" ? "Check your inbox" : isSignup ? "Start with a clear next step." : "Sign in to ApplyEmail."}
             </h1>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-neutral-500">
               {step === "code"
@@ -109,13 +112,13 @@ export function AuthPage({
               <div className="grid gap-3">
                 <a
                   href={authUrl("google")}
-                  className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-lg border border-neutral-200 bg-white px-4 text-sm font-medium transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 focus-visible:ring-offset-2"
+                  className="btn-ghost w-full !justify-center !rounded-xl"
                 >
                   <GoogleIcon /> Continue with Google
                 </a>
                 <a
                   href={authUrl("linkedin")}
-                  className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-lg border border-neutral-200 bg-white px-4 text-sm font-medium transition hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 focus-visible:ring-offset-2"
+                  className="btn-ghost w-full !justify-center !rounded-xl"
                 >
                   <LinkedInIcon /> Continue with LinkedIn
                 </a>
@@ -135,7 +138,7 @@ export function AuthPage({
                       id="auth-name"
                       autoComplete="name"
                       autoFocus
-                      className="h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-normal text-neutral-800 outline-none transition placeholder:text-neutral-400 focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
+                      className="field-input"
                       value={name}
                       disabled={busy}
                       onChange={(event) => setName(event.target.value)}
@@ -152,7 +155,7 @@ export function AuthPage({
                     type="email"
                     autoComplete="email"
                     autoFocus={!isSignup}
-                    className="h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-normal text-neutral-800 outline-none transition placeholder:text-neutral-400 focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
+                    className="field-input"
                     value={email}
                     disabled={busy}
                     onChange={(event) => setEmail(event.target.value)}
@@ -165,7 +168,7 @@ export function AuthPage({
                   type="submit"
                   disabled={busy}
                   aria-busy={busy}
-                  className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700 disabled:cursor-wait disabled:opacity-60"
+                  className="btn-primary mt-1 w-full"
                 >
                   {busy && <LoadingSpinner />}
                   {busy ? "Sending code..." : isSignup ? "Create account" : "Continue with email"}
@@ -183,7 +186,7 @@ export function AuthPage({
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}"
                   autoFocus
-                  className="h-14 rounded-lg border border-neutral-200 bg-white px-3 text-center font-mono text-2xl tracking-[.4em] text-neutral-800 outline-none transition focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
+                  className="field-input !h-14 text-center font-mono !text-2xl tracking-[.4em]"
                   value={code}
                   disabled={busy}
                   onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -195,14 +198,14 @@ export function AuthPage({
                 />
               </label>
               <p id="code-expiry" className="-mt-2 text-xs text-neutral-500">The code expires in 10 minutes.</p>
-              <p className="rounded-lg bg-[#faf9f7] px-3 py-2.5 text-xs leading-5 text-neutral-600" role="status">
+              <p className="rounded-lg bg-[#f7f5f0] px-3 py-2.5 text-xs leading-5 text-neutral-600" role="status">
                 Your code is being delivered. Check your inbox and spam folder.
               </p>
               <button
                 type="submit"
                 disabled={busy || code.length !== 6}
                 aria-busy={busy}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-primary w-full"
               >
                 {busyAction === "verify" && <LoadingSpinner />}
                 {busyAction === "verify" ? "Verifying code..." : "Verify and continue"}
@@ -220,7 +223,7 @@ export function AuthPage({
             </form>
           )}
 
-          {(formError || error) && <p className="mt-4 rounded-lg border border-neutral-200 bg-[#faf9f7] px-4 py-3 text-sm" role="alert">{formError || error}</p>}
+          {(formError || error) && <p className="alert alert-error mt-4" role="alert">{formError || error}</p>}
           {status && step === "code" && <p className="sr-only" role="status">{status}</p>}
 
           {step === "details" && (
@@ -231,13 +234,13 @@ export function AuthPage({
         </section>
 
         <p className="mt-6 text-center text-sm text-neutral-500">
-          {isSignup ? "Already have an account?" : "New to AppleMail?"}{" "}
-          <a className="font-medium text-neutral-800 underline decoration-neutral-300 underline-offset-4 hover:decoration-neutral-700" href={isSignup ? "/login" : "/signup"}>
+          {isSignup ? "Already have an account?" : "New to ApplyEmail?"}{" "}
+          <a className="font-medium text-neutral-800 underline decoration-neutral-300 underline-offset-4 hover:decoration-neutral-700" href={isSignup ? "/login" : "/signup"} onClick={(event) => { event.preventDefault(); navigate(isSignup ? "/login" : "/signup"); }}>
             {isSignup ? "Sign in" : "Create an account"}
           </a>
         </p>
-        <a className="mt-5 block text-center text-xs text-neutral-500 transition hover:text-neutral-800" href="/">
-          Back to AppleMail
+        <a className="mt-5 block text-center text-xs text-neutral-500 transition hover:text-neutral-800" href="/" onClick={(event) => { event.preventDefault(); navigate("/"); }}>
+          Back to ApplyEmail
         </a>
       </div>
     </main>

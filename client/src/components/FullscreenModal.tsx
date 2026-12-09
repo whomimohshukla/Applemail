@@ -49,11 +49,11 @@ export function FullscreenModal({
     >
       <div className={`modal-panel modal-fullscreen ${size === "full" ? "!max-w-[96vw]" : ""}`}>
         <div className="relative overflow-hidden rounded-t-[24px] bg-[#111009] px-6 pb-6 pt-7 text-white sm:px-9">
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-teal-400/70" aria-hidden="true" />
-          <div className="pointer-events-none absolute -right-12 -top-20 size-56 rounded-full border border-teal-400/20" aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[#a4b885]" aria-hidden="true" />
+          <div className="pointer-events-none absolute -right-12 -top-20 size-56 rounded-full border border-[#a4b885]/20" aria-hidden="true" />
           <div className="relative flex items-start justify-between gap-4">
             <div className="min-w-0">
-              {eyebrow && <p className="text-[11px] font-semibold tracking-[.16em] text-sky-300">{eyebrow}</p>}
+              {eyebrow && <p className="text-[11px] font-semibold tracking-[.16em] text-[#c8d6b1]">{eyebrow}</p>}
               <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.04em] sm:text-3xl">{title}</h2>
               {subtitle && <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">{subtitle}</p>}
             </div>

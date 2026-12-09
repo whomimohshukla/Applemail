@@ -1,61 +1,74 @@
+import { useState } from "react";
 import { CompanyPreview } from "../components/CompanyPreview.js";
 import { FeatureCard } from "../components/FeatureCard.js";
 import { ArrowDown, ArrowRight } from "../components/Icons.js";
+import { ArrowRight as ArrowRightIcon, Play } from "lucide-react";
 import { SiteHeader } from "../components/SiteHeader.js";
+import { LogoMark, Wordmark } from "../components/Logo.js";
+import { FlowShowcase } from "../components/FlowShowcase.js";
 
-export function HomePage() {
+export function HomePage({ navigate }: { navigate: (path: string) => void }) {
+  const [tourOpen, setTourOpen] = useState(false);
+
   return (
-    <main className="overflow-hidden bg-[#faf9f7] text-neutral-800">
+    <main className="app-aurora overflow-hidden text-neutral-800">
       <SiteHeader />
 
       <section className="landing-hero relative px-6 pb-20 pt-24 text-center max-md:pt-20 max-sm:px-4 max-sm:pb-16 max-sm:pt-16">
         <div className="landing-grid pointer-events-none absolute inset-0" aria-hidden="true" />
-        <div className="landing-orb pointer-events-none absolute left-1/2 top-12 size-[520px] -translate-x-1/2 rounded-full" aria-hidden="true" />
         <div className="relative mx-auto max-w-4xl">
-          <div className="animate-rise inline-flex items-center gap-2 rounded-full border border-neutral-200 bg-white/80 px-3 py-1.5 font-mono text-[10px] font-medium tracking-[.08em] text-neutral-600 shadow-sm">
-            <span className="size-1.5 rounded-full bg-neutral-700" />
-            RESEARCH-LED COMPANY DISCOVERY
+          <div className="animate-rise inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/80 px-3 py-1.5 font-mono text-[10px] font-medium tracking-[.08em] text-sky-700 shadow-sm backdrop-blur">
+            <span className="size-1.5 rounded-full bg-indigo-700" />
+            <span className="flex items-center gap-1.5">
+              RESEARCH <ArrowRightIcon size={11} />
+              PEOPLE <ArrowRightIcon size={11} />
+              EMAIL <ArrowRightIcon size={11} />
+              FOLLOW-UP
+            </span>
           </div>
           <h1 className="animate-rise-delayed mx-auto mt-8 max-w-4xl font-display text-[clamp(3.2rem,7vw,5.6rem)] font-medium leading-[1.04] tracking-[-.065em] max-sm:text-[clamp(2.65rem,12vw,3.4rem)]">
             Find companies worth knowing.<br className="max-sm:hidden" />
-            <span className="font-accent text-[1.12em] italic tracking-[-.045em] text-neutral-500"> Understand why they fit.</span>
+            <span className="text-sky-700 font-accent text-[1.12em] italic tracking-[-.045em]"> Reach the people who matter.</span>
           </h1>
-          <p className="animate-rise-delayed mx-auto mt-6 max-w-[650px] text-[16px] leading-[1.85] text-neutral-500 max-sm:mt-5 max-sm:text-[15px] max-sm:leading-7">
-            Add your resume, describe the companies you have in mind, and review sourced matches with a clear explanation of why they may fit.
+          <p className="animate-rise-delayed mx-auto mt-6 max-w-[650px] text-[16px] leading-[1.85] text-neutral-600 max-sm:mt-5 max-sm:text-[15px] max-sm:leading-7">
+            Add your resume, describe the companies you have in mind, and review sourced matches. Then find decision-makers, send a personalized cover letter with your resume attached, and schedule the follow-up.
           </p>
           <div className="animate-rise-delayed mt-8 flex flex-wrap items-center justify-center gap-3">
-            <a href="/signup" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-neutral-700">
+            <button type="button" onClick={() => navigate("/signup")} className="btn-primary">
               Get started <ArrowRight />
-            </a>
-            <a href="/login" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-200 bg-white px-5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50">
-              Sign in
-            </a>
+            </button>
+            <button type="button" onClick={() => setTourOpen(true)} className="btn-ghost group">
+              <span className="grid size-6 place-items-center rounded-full bg-indigo-700 text-white transition group-hover:scale-110">
+                <Play size={10} fill="currentColor" strokeWidth={0} />
+              </span>
+              Watch how it works
+            </button>
           </div>
           <a href="#preview" className="mt-8 inline-flex items-center gap-2 text-[13px] font-medium text-neutral-500 transition hover:text-neutral-800">
-            See how AppleMail works <ArrowDown />
+            See the workspace preview <ArrowDown />
           </a>
         </div>
       </section>
 
-      <section id="preview" className="px-6 pb-24 max-sm:px-4 max-sm:pb-16">
+      <section id="preview" data-reveal className="px-6 pb-24 max-sm:px-4 max-sm:pb-16">
         <div className="mx-auto max-w-6xl">
           <div className="mb-7 flex items-end justify-between gap-6 max-sm:flex-col max-sm:items-start max-sm:gap-2">
             <div>
-              <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">FROM YOUR GOALS TO A GROUNDED SHORTLIST</p>
+              <p className="font-mono text-[10px] font-medium tracking-[.1em] text-sky-700">FROM YOUR GOALS TO A GROUNDED SHORTLIST</p>
               <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.04em] max-sm:text-xl">A little more context. A much better first step.</h2>
             </div>
-            <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11px] text-neutral-500">Product preview</span>
+            <span className="chip chip-sky">Product preview</span>
           </div>
-          <div className="rounded-2xl border border-neutral-200/90 bg-white/80 p-2 shadow-[0_24px_70px_-45px_rgba(47,43,38,.18)] sm:p-3">
+          <div className="glass-card p-2 sm:p-3">
             <CompanyPreview />
           </div>
         </div>
       </section>
 
-      <section id="features" className="border-y border-neutral-200/80 bg-white/75 px-6 py-20 max-sm:px-4 max-sm:py-14">
+      <section id="features" data-reveal className="border-y border-white/70 bg-white/55 px-6 py-20 backdrop-blur-sm max-sm:px-4 max-sm:py-14">
         <div className="mx-auto max-w-6xl">
           <div className="mb-9 max-w-xl">
-            <p className="font-mono text-[10px] font-medium tracking-[.1em] text-neutral-500">A SIMPLE, RESEARCH-FIRST WORKFLOW</p>
+            <p className="font-mono text-[10px] font-medium tracking-[.1em] text-teal-700">A SIMPLE, RESEARCH-FIRST WORKFLOW</p>
             <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-.055em] max-sm:text-2xl">From your experience to an evidence-backed shortlist.</h2>
           </div>
           <div className="grid grid-cols-3 gap-4 max-md:grid-cols-1">
@@ -73,32 +86,45 @@ export function HomePage() {
             />
             <FeatureCard
               number="03"
-              title="Organize your research"
-              description="Revisit recent searches and keep promising companies together in your searchable list."
-              detail="Contact discovery and outreach tools are planned, but are not available yet."
+              title="Find people and send"
+              description="Open a match, discover senior decision-makers, generate a personalized cover letter, and send it with your resume attached."
+              detail="Your resume is attached automatically, and a follow-up is scheduled unless they reply."
             />
           </div>
         </div>
       </section>
 
       <section className="px-6 py-20 max-sm:px-4 max-sm:py-14">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-gradient-to-br from-white to-[#f0efec] px-9 py-9 shadow-[0_18px_45px_-40px_rgba(0,0,0,.3)] md:flex-row max-sm:items-start max-sm:px-6">
-          <div>
-            <p className="text-xs font-medium text-neutral-500">YOUR NEXT CHAPTER, ON YOUR TERMS</p>
+        <div data-reveal className="relative mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 overflow-hidden rounded-3xl border border-white/10 bg-[#111009] px-9 py-10 text-white shadow-[0_30px_80px_-50px_rgba(17,16,9,.85)] md:flex-row max-sm:items-start max-sm:px-6">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-teal-400/70" aria-hidden="true" />
+          <div className="pointer-events-none absolute -right-10 -bottom-16 size-56 rounded-full border border-white/10" aria-hidden="true" />
+          <div className="pointer-events-none absolute -right-24 -top-24 size-64 rounded-full border border-teal-400/25" aria-hidden="true" />
+          <div className="relative">
+            <p className="text-xs font-medium text-sky-300">YOUR NEXT CHAPTER, ON YOUR TERMS</p>
             <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.045em]">Find companies worth a closer look.</h2>
           </div>
-          <a href="/signup" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-800 px-4 text-sm font-medium text-white transition hover:bg-neutral-700">
+          <a href="/signup" onClick={(event) => { event.preventDefault(); navigate("/signup"); }} className="btn-primary relative !border-white/25 !bg-none !bg-white !text-[#111009] shadow-lg shadow-black/20 hover:!bg-[#fbe8a6]">
             Create an account <ArrowRight />
           </a>
         </div>
       </section>
 
-      <footer id="top" className="border-t border-neutral-200 bg-white px-6 py-6 max-sm:px-4">
+      <footer id="top" className="border-t border-white/70 bg-white/60 px-6 py-6 backdrop-blur-sm max-sm:px-4">
         <div className="mx-auto flex max-w-6xl items-center justify-between text-xs text-neutral-500 max-sm:flex-col max-sm:items-start max-sm:gap-2">
-          <a className="font-display text-sm font-semibold tracking-tight text-neutral-800" href="/">applemail</a>
-          <span>Thoughtful, evidence-backed research. © 2026 AppleMail</span>
+          <a className="inline-flex items-center gap-2 text-sm text-neutral-800" href="/" aria-label="ApplyEmail home">
+            <LogoMark size={22} />
+            <Wordmark className="text-[15px]" />
+          </a>
+          <span>Thoughtful, evidence-backed research. © 2026 ApplyEmail</span>
         </div>
       </footer>
+
+      <FlowShowcase
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        onContinue={() => { setTourOpen(false); navigate("/signup"); }}
+        continueLabel="Get started"
+      />
     </main>
   );
 }

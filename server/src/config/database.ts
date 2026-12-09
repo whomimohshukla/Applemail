@@ -10,3 +10,9 @@ if (sslMode && ["prefer", "require", "verify-ca"].includes(sslMode)) {
 
 export const prisma = new PrismaClient();
 export const sessionPool = new Pool({ connectionString: sessionDatabaseUrl.toString() });
+
+// A transient network error on an idle pooled connection must not take down the
+// whole API. Log it and let the pool discard the broken client.
+sessionPool.on("error", (error) => {
+  console.error("[db] idle PostgreSQL client error:", error.message);
+});

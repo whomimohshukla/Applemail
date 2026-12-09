@@ -19,6 +19,7 @@ import {
   sendContactEmail
 } from "../controllers/outreach.controller.js";
 import { requireAuth } from "../middleware/require-auth.js";
+import { requirePremium } from "../middleware/require-premium.js";
 import { outreachRateLimiter, researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
 
 export const researchRouter = Router();
@@ -48,6 +49,6 @@ researchRouter.get("/leads", getCompanyLeads);
 researchRouter.patch("/leads/:leadId", updateCompanyLeadStatus);
 researchRouter.get("/leads/:leadId", getCompanyDetail);
 researchRouter.post("/leads/:leadId/discover", outreachRateLimiter, discoverContacts);
-researchRouter.post("/leads/:leadId/contacts/:contactId/email", outreachRateLimiter, findContactEmail);
-researchRouter.post("/leads/:leadId/contacts/:contactId/draft", outreachRateLimiter, draftContactEmail);
-researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, sendContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/email", outreachRateLimiter, requirePremium, findContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/draft", outreachRateLimiter, requirePremium, draftContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, requirePremium, sendContactEmail);

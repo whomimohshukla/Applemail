@@ -12,6 +12,7 @@ type LeadDetails = {
   fitReason?: string | null;
   score?: number | null;
   evidence?: Prisma.InputJsonValue;
+  enrichment?: Prisma.InputJsonValue;
 };
 
 type Transaction = Prisma.TransactionClient;
@@ -57,6 +58,7 @@ export async function findOrCreateCompanyLead(
         : Math.max(details.score, match?.companyLead.score ?? 0)
     } : {}),
     ...(details.evidence !== undefined ? { evidence: details.evidence } : {}),
+    ...(details.enrichment !== undefined ? { enrichment: details.enrichment } : {}),
     ...(status ? { status } : {})
   };
 
@@ -91,6 +93,7 @@ export async function findOrCreateCompanyLead(
       fitReason: details.fitReason ?? null,
       score: details.score ?? null,
       ...(details.evidence !== undefined ? { evidence: details.evidence } : {}),
+      ...(details.enrichment !== undefined ? { enrichment: details.enrichment } : {}),
       ...(status ? { status } : {}),
       identities: {
         create: keys.map((normalizedValue) => ({ userId, normalizedValue }))

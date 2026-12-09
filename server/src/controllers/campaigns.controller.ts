@@ -9,6 +9,7 @@ import {
   sendOutreachMessage,
 } from "../services/campaign.service.js";
 import { prisma } from "../config/database.js";
+import { hasPremiumAccess } from "../services/subscription.service.js";
 
 const createCampaignSchema = z.object({
   name: z.string().min(1).max(100),
@@ -158,10 +159,30 @@ export const getCampaign: RequestHandler = async (req, res, next) => {
 
     // Get stats
     const stats = await getCampaignStats(campaignId);
+    const premium = await hasPremiumAccess(userId);
+    const safeCampaign = premium
+      ? campaign
+      : {
+          ...campaign,
+          contacts: campaign.contacts.map((item) => ({
+            ...item,
+            contact: {
+              ...item.contact,
+              email: null,
+              emailVerified: false,
+              emailSource: "locked",
+              phoneNumber: null,
+              confidence: null,
+              sourceData: null,
+              emailLocked: true
+            }
+          }))
+        };
 
     res.json({
-      campaign,
+      campaign: safeCampaign,
       stats,
+      premium,
     });
   } catch (error) {
     next(error);

@@ -207,7 +207,7 @@ function headerValue(value: string) {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-function createMimeMessage(message: EmailMessage): string {
+export function createMimeMessage(message: EmailMessage): string {
   const boundary = "applemail_boundary_" + Date.now();
   const lines: string[] = [];
 
@@ -245,17 +245,22 @@ function createMimeMessage(message: EmailMessage): string {
   // Attachments
   if (message.attachments && message.attachments.length > 0) {
     for (const attachment of message.attachments) {
+      const safeFilename = headerValue(attachment.filename).replace(/["\\]/g, "_");
+      const disposition = /^[\x20-\x7E]+$/.test(safeFilename)
+        ? `attachment; filename="${safeFilename}"`
+        : `attachment; filename*=UTF-8''${encodeURIComponent(safeFilename)}`;
       lines.push(`--${boundary}`);
       lines.push(`Content-Type: ${attachment.mimeType}`);
       lines.push("Content-Transfer-Encoding: base64");
-      lines.push(`Content-Disposition: attachment; filename="${headerValue(attachment.filename)}"`);
+      lines.push(`Content-Disposition: ${disposition}`);
       lines.push("");
       
       const content = Buffer.isBuffer(attachment.content)
         ? attachment.content.toString("base64")
         : Buffer.from(attachment.content).toString("base64");
       
-      lines.push(content);
+      // RFC 2045 base64 lines should stay at 76 characters.
+      lines.push(content.match(/.{1,76}/g)?.join("\r\n") ?? content);
       lines.push("");
     }
     lines.push(`--${boundary}--`);
@@ -309,10 +314,35 @@ export async function sendGmailMessage(
   } catch (error: any) {
     if (error instanceof GmailError) throw error;
 
-    if (error.code === 401 || error.code === 403) {
+    const detail =
+      error?.response?.data?.error?.message ??
+      error?.response?.data?.error_description ??
+      error?.message ??
+      "";
+
+    if (error.code === 401) {
       throw new GmailError(
         "INVALID_CREDENTIALS",
-        "Gmail credentials are invalid or expired"
+        "Gmail credentials are invalid or expired. Reconnect Gmail in Settings."
+      );
+    }
+
+    if (error.code === 403) {
+      if (/Gmail API has not been used|accessNotConfigured|is disabled/i.test(detail)) {
+        throw new GmailError(
+          "SEND_FAILED",
+          "The Gmail API is not enabled for this Google Cloud project. Enable the Gmail API, then reconnect Gmail."
+        );
+      }
+      if (/insufficient|scope|permission/i.test(detail)) {
+        throw new GmailError(
+          "INVALID_CREDENTIALS",
+          "Gmail permissions are missing. Reconnect Gmail and allow send and read access."
+        );
+      }
+      throw new GmailError(
+        "INVALID_CREDENTIALS",
+        `Gmail rejected the request${detail ? `: ${detail}` : "."}`
       );
     }
 
@@ -325,7 +355,7 @@ export async function sendGmailMessage(
 
     throw new GmailError(
       "SEND_FAILED",
-      `Failed to send email via Gmail: ${error.message}`
+      `Failed to send email via Gmail: ${detail || error.message}`
     );
   }
 }

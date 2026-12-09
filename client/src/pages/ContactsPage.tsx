@@ -1,27 +1,51 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getContacts, enrichContact, type Contact } from '../lib/contacts-api';
+import { getBillingSummary } from '../lib/billing-api';
 import ContactCard from '../components/ContactCard';
 import { SiteHeader } from '../components/SiteHeader';
-import { ArrowRight } from '../components/Icons.js';
+import { ArrowRight, LinkedInIcon } from '../components/Icons.js';
+import { Glyph } from '../components/Glyph.js';
+import { Plus, UsersRound } from 'lucide-react';
+import { BadgeCheck, Shield, Sparkles } from 'lucide-react';
+
+type ContactFilter = 'ALL' | 'VERIFIED' | 'READY' | 'MISSING';
 
 export default function ContactsPage({ navigate }: { navigate: (path: string, state?: any) => void }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [premium, setPremium] = useState(false);
   const [selectedContacts, setSelectedContacts] = useState<Set<string>>(new Set());
   const [showEnrichForm, setShowEnrichForm] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<ContactFilter>('ALL');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    loadContacts();
+    void load();
   }, []);
 
+  async function load() {
+    setError("");
+    try {
+      const summary = await getBillingSummary();
+      setPremium(summary.premium);
+      void loadContacts();
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load your plan.");
+      void loadContacts();
+    }
+  }
+
   async function loadContacts() {
+    setError('');
     try {
       const { contacts: fetchedContacts } = await getContacts();
       setContacts(fetchedContacts);
-    } catch (error) {
-      console.error('Failed to load contacts:', error);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Failed to load contacts.');
     } finally {
       setLoading(false);
     }
@@ -29,135 +53,248 @@ export default function ContactsPage({ navigate }: { navigate: (path: string, st
 
   async function handleEnrich() {
     if (!linkedinUrl.trim()) {
-      alert('Please enter a LinkedIn URL');
+      setError('Enter a LinkedIn profile URL first.');
       return;
     }
 
     setEnriching(true);
+    setError('');
+    setNotice('');
     try {
-      const result = await enrichContact({ linkedinUrl });
-      setContacts([result.contact, ...contacts]);
+      const result = await enrichContact({ linkedinUrl: linkedinUrl.trim() });
+      setContacts((current) => [result.contact, ...current.filter((item) => item.id !== result.contact.id)]);
       setLinkedinUrl('');
       setShowEnrichForm(false);
-      alert(`Contact found! ${result.creditsUsed} credit(s) used.`);
-    } catch (error: any) {
-      alert(error.message || 'Failed to find contact');
+      setNotice(`Contact found${result.creditsUsed ? ` · ${result.creditsUsed} credit(s) used` : ''}.`);
+    } catch (enrichError) {
+      setError(enrichError instanceof Error ? enrichError.message : 'Failed to find contact.');
     } finally {
       setEnriching(false);
     }
   }
 
   function toggleSelect(contact: Contact) {
-    const newSelected = new Set(selectedContacts);
-    if (newSelected.has(contact.id)) {
-      newSelected.delete(contact.id);
-    } else {
-      newSelected.add(contact.id);
-    }
-    setSelectedContacts(newSelected);
+    setSelectedContacts((current) => {
+      const next = new Set(current);
+      if (next.has(contact.id)) {
+        next.delete(contact.id);
+      } else {
+        next.add(contact.id);
+      }
+      return next;
+    });
   }
 
   function handleCreateCampaign() {
     if (selectedContacts.size === 0) {
-      alert('Please select at least one contact');
+      setError('Select at least one contact first.');
       return;
     }
     navigate('/campaigns/create', { contactIds: Array.from(selectedContacts) });
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#faf9f7]">
-        <SiteHeader signedIn />
-        <div className="flex items-center justify-center py-20">
-          <div className="text-center">
-            <div className="w-12 h-12 border-4 border-neutral-300 border-t-neutral-600 rounded-full animate-spin mx-auto"></div>
-            <p className="mt-4 text-neutral-600">Loading contacts...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const stats = useMemo(() => {
+    const verified = contacts.filter((contact) => contact.emailVerified).length;
+    const ready = contacts.filter((contact) => Boolean(contact.email)).length;
+    const companies = new Set(contacts.map((contact) => contact.companyLead?.id).filter(Boolean)).size;
+    return { total: contacts.length, verified, ready, companies };
+  }, [contacts]);
+
+  const filteredContacts = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return contacts.filter((contact) => {
+      const matchesFilter =
+        filter === 'ALL' ||
+        (filter === 'VERIFIED' && contact.emailVerified) ||
+        (filter === 'READY' && Boolean(contact.email)) ||
+        (filter === 'MISSING' && !contact.email);
+      const matchesQuery =
+        !needle ||
+        [contact.fullName, contact.email ?? '', contact.position ?? '', contact.companyLead?.name ?? '']
+          .some((value) => value.toLowerCase().includes(needle));
+      return matchesFilter && matchesQuery;
+    });
+  }, [contacts, filter, query]);
 
   return (
-    <div className="min-h-screen bg-[#faf9f7]">
+    <main className="workspace-ui app-aurora min-h-screen pb-28 text-neutral-900">
       <SiteHeader signedIn />
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-8">
+
+      <section className="mx-auto w-full max-w-6xl px-6 py-9 max-sm:px-4 max-sm:py-6">
+        <div className="flex flex-wrap items-end justify-between gap-5">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Contacts</h1>
-            <p className="text-neutral-600 mt-1">
-              {contacts.length} contact{contacts.length !== 1 ? 's' : ''} found
-              {selectedContacts.size > 0 && ` • ${selectedContacts.size} selected`}
+            <p className="eyebrow">People directory</p>
+            <h1 className="page-title">Your contacts</h1>
+            <p className="page-subtitle">
+              Everyone you have discovered across companies. Pick people, then build a campaign in one flow.
             </p>
           </div>
-          <div className="flex gap-3">
-            {selectedContacts.size > 0 && (
-              <button
-                onClick={handleCreateCampaign}
-                className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800"
-              >
-                Create Campaign ({selectedContacts.size}) <ArrowRight />
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setShowEnrichForm(!showEnrichForm)}
-              className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800"
+              type="button"
+              onClick={() => navigate('/companies')}
+              className="btn-ghost !min-h-10 !text-sm"
             >
-              + Add Contact
+              Companies
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowEnrichForm((open) => !open); setError(''); }}
+              className="btn-primary !min-h-10 !text-sm"
+            >
+              <Glyph icon={Plus} size={16} strokeWidth={2.2} /> Add contact
             </button>
           </div>
+        </div>
+
+            <div className="mt-6 grid grid-cols-4 gap-3 max-sm:grid-cols-2">
+          {[
+            { label: 'Total contacts', value: stats.total, accent: 'stat-accent' },
+            { label: 'Verified', value: stats.verified, accent: 'stat-accent stat-accent-green' },
+            { label: 'Ready to email', value: stats.ready, accent: 'stat-accent stat-accent-coral' },
+            { label: 'Companies', value: stats.companies, accent: 'stat-accent stat-accent-aqua' }
+          ].map((stat) => (
+            <div key={stat.label} className="stat-card animate-in">
+              <span className={stat.accent} aria-hidden="true" />
+              <span className="stat-value">{stat.value}</span>
+              <span className="stat-label">{stat.label}</span>
+            </div>
+          ))}
         </div>
 
         {showEnrichForm && (
-          <div className="bg-white border border-neutral-200 rounded-xl p-6 mb-6">
-            <h3 className="font-semibold text-neutral-900 mb-4">Find Contact by LinkedIn</h3>
-            <div className="flex gap-3">
-              <input
-                type="url"
-                value={linkedinUrl}
-                onChange={(e) => setLinkedinUrl(e.target.value)}
-                placeholder="https://linkedin.com/in/johndoe"
-                className="flex-1 px-4 py-2.5 border border-neutral-200 rounded-lg focus:outline-none focus:border-neutral-500 focus:ring-4 focus:ring-neutral-500/10"
-                disabled={enriching}
-              />
-              <button
-                onClick={handleEnrich}
-                disabled={enriching}
-                className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {enriching ? 'Finding...' : 'Find Contact'}
-              </button>
-              <button
-                onClick={() => setShowEnrichForm(false)}
-                className="inline-flex min-h-10 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50"
-              >
-                Cancel
-              </button>
+          <section className="card-dark animate-in mt-5 rounded-2xl border border-indigo-100 bg-indigo-50 p-5 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-neutral-700 shadow-sm">
+                <LinkedInIcon />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-semibold text-neutral-900">Find a contact by LinkedIn</h2>
+                <p className="mt-0.5 text-xs text-neutral-500">Uses one ContactOut lookup credit per search.</p>
+                <form
+                  className="mt-3 flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => { event.preventDefault(); void handleEnrich(); }}
+                >
+                  <input
+                    type="url"
+                    value={linkedinUrl}
+                    onChange={(event) => setLinkedinUrl(event.target.value)}
+                    placeholder="https://linkedin.com/in/johndoe"
+                    className="field-input min-w-52 flex-1"
+                    disabled={enriching || !premium}
+                  />
+                  <button
+                    type="submit"
+                    disabled={enriching || !premium}
+                    className="btn-primary !min-h-11 !text-sm"
+                  >
+                    {enriching && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
+                    {enriching ? 'Finding...' : 'Find contact'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowEnrichForm(false); setLinkedinUrl(''); }}
+                    className="btn-ghost !min-h-11 !text-sm"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              </div>
             </div>
-            <p className="text-xs text-neutral-500 mt-2">
-              Uses 1 ContactOut credit per search
-            </p>
+          </section>
+        )}
+
+        {(error || notice) && (
+          <div
+            className={`mt-5 ${error ? 'alert alert-error' : 'alert alert-success'}`}
+            role={error ? 'alert' : 'status'}
+          >
+            <p>{error || notice}</p>
+            <button
+              type="button"
+              className="alert-dismiss"
+              onClick={() => { setError(''); setNotice(''); }}
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
-        {contacts.length === 0 ? (
-          <div className="bg-white border border-neutral-200 rounded-xl p-12 text-center">
-            <div className="text-6xl mb-4">👥</div>
-            <h3 className="text-xl font-semibold text-neutral-900 mb-2">No contacts yet</h3>
-            <p className="text-neutral-600 mb-6">
-              Start by researching companies and finding their key contacts
+        <div className="toolbar mt-6">
+          <label className="sr-only" htmlFor="contact-search">Search contacts</label>
+          <input
+            id="contact-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search name, company, role, or email..."
+            className="field-input min-w-48 flex-1 max-md:min-w-full"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              ['ALL', 'All'],
+              ['READY', 'Ready'],
+              ['VERIFIED', 'Verified'],
+              ['MISSING', 'Missing email']
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setFilter(value)}
+                className={`pill ${filter === value ? 'pill-active' : ''}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="toolbar-count">{filteredContacts.length} people</span>
+        </div>
+
+        {loading ? (
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="animate-pulse rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="flex gap-3">
+                  <div className="size-12 rounded-full bg-slate-100" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-1/2 rounded bg-slate-100" />
+                    <div className="h-3 w-2/3 rounded bg-slate-100" />
+                  </div>
+                </div>
+                <div className="mt-4 h-20 rounded-xl bg-slate-50" />
+              </div>
+            ))}
+          </div>
+        ) : filteredContacts.length === 0 ? (
+          <div className="empty-state mt-5">
+            <span className="empty-icon" aria-hidden="true"><Glyph icon={UsersRound} size={22} /></span>
+            <h2 className="empty-title">
+              {contacts.length ? 'No contacts match this view' : 'No contacts yet'}
+            </h2>
+            <p className="empty-copy">
+              {contacts.length
+                ? 'Try another search or filter.'
+                : 'Open a company from your research matches and find its decision-makers. They will appear here automatically.'}
             </p>
-            <button
-              onClick={() => navigate('/workspace')}
-              className="inline-flex min-h-11 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800"
-            >
-              Research Companies
-            </button>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/companies')}
+                className="btn-primary btn-sm"
+              >
+                Go to companies <ArrowRight />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/workspace')}
+                className="btn-ghost btn-sm"
+              >
+                Run a search
+              </button>
+            </div>
           </div>
         ) : (
-          <div className="grid gap-4">
-            {contacts.map((contact) => (
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {filteredContacts.map((contact) => (
               <ContactCard
                 key={contact.id}
                 contact={contact}
@@ -167,7 +304,33 @@ export default function ContactsPage({ navigate }: { navigate: (path: string, st
             ))}
           </div>
         )}
-      </div>
-    </div>
+      </section>
+
+      {selectedContacts.size > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white/95 px-4 py-3 shadow-[0_-12px_40px_-24px_rgba(21,19,15,.4)] backdrop-blur">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-neutral-700">
+              <span className="font-semibold text-neutral-900">{selectedContacts.size}</span> selected for your campaign
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedContacts(new Set())}
+                className="btn-ghost btn-sm"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateCampaign}
+                className="btn-primary btn-sm"
+              >
+                Create campaign ({selectedContacts.size}) <ArrowRight />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }

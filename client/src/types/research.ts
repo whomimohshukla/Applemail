@@ -1,3 +1,10 @@
+export type ResumeLinks = {
+  portfolio: string;
+  github: string;
+  linkedin: string;
+  website: string;
+};
+
 export type ResumeProfile = {
   fullName: string;
   headline: string;
@@ -9,6 +16,7 @@ export type ResumeProfile = {
   projects: string[];
   location: string;
   yearsExperience: number | null;
+  links?: ResumeLinks;
 };
 
 export type ResearchFilters = {
@@ -38,6 +46,28 @@ export type EvidenceSource = {
   content: string;
 };
 
+export type CompanyFounder = {
+  name: string;
+  role: string;
+  linkedinUrl: string | null;
+};
+
+export type CompanyEnrichment = {
+  logoUrl: string | null;
+  fundingStage: string | null;
+  fundingTotal: string | null;
+  investors: string[];
+  ycBatch: string | null;
+  ycUrl: string | null;
+  wellfoundUrl: string | null;
+  linkedinUrl: string | null;
+  careersUrl: string | null;
+  jobBoardUrls: string[];
+  founders: CompanyFounder[];
+  hiringSignals: string | null;
+  matchReasons: string[];
+};
+
 export type CompanyLeadStatus = "NEW" | "WATCHING" | "CONTACTED" | "DISMISSED";
 
 export type CompanyLead = {
@@ -52,6 +82,7 @@ export type CompanyLead = {
   fitReason: string | null;
   score: number | null;
   evidence: EvidenceSource[] | null;
+  enrichment?: CompanyEnrichment | null;
   status: CompanyLeadStatus;
   timesFound: number;
   firstSeenAt: string;
@@ -70,6 +101,7 @@ export type ResearchCompany = {
   fitReason: string;
   score: number;
   evidence: EvidenceSource[];
+  enrichment?: CompanyEnrichment | null;
   leadId: string | null;
   seenBefore: boolean;
   lead: { id: string; status: CompanyLeadStatus } | null;
@@ -104,6 +136,7 @@ export type OutreachContact = {
   confidence: number | null;
   sourceProvider: string;
   sourceData?: Record<string, unknown> | null;
+  emailLocked?: boolean;
   createdAt: string;
 };
 
@@ -137,7 +170,12 @@ export type CompanyDetail = {
   contacts: OutreachContact[];
   messages: OutreachMessageRecord[];
   emailAccount: { email: string; needsRefresh: boolean } | null;
+  premium: boolean;
+  emailLocked: boolean;
   contactOutConfigured: boolean;
+  contactOutSandbox: boolean;
+  resumeFileName: string | null;
+  resumeHasOriginalFile: boolean;
   warnings?: string[];
   discovered?: number;
   emailsFound?: number;
@@ -146,6 +184,7 @@ export type CompanyDetail = {
 export type EmailDraft = {
   subject: string;
   body: string;
+  coverLetter: string;
   followUpSubject: string;
   followUpBody: string;
 };

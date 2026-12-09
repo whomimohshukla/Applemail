@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { FileText, MapPin, Mail, Phone, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { FileText, MapPin, Phone, X } from "lucide-react";
 import { Glyph } from "./Glyph.js";
 import {
   FacebookIcon,
   GitHubIcon,
+  GmailIcon,
   GlobeIcon,
   LinkedInIcon,
   XIcon
@@ -123,7 +125,7 @@ export function PersonModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-neutral-950/40 p-4 backdrop-blur-sm"
       onMouseDown={onClose}
@@ -176,7 +178,7 @@ export function PersonModal({
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="rounded-xl border border-neutral-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-                <Glyph icon={Mail} size={12} /> Email
+                <GmailIcon className="size-3.5" /> Email
               </p>
               {contact.email ? (
                 <>
@@ -274,6 +276,7 @@ export function PersonModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

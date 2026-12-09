@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 import { prisma } from "../config/database.js";
 import { companyLeadStatusSchema } from "../services/research.schemas.js";
+import { normalizeCompanyName } from "../services/company-identity.service.js";
 
 const leadIdSchema = z.string().trim().min(1).max(64);
 
@@ -12,7 +13,18 @@ export const getCompanyLeads: RequestHandler = async (req, res, next) => {
       orderBy: [{ updatedAt: "desc" }, { name: "asc" }],
       take: 500
     });
-    res.json({ leads });
+    // Older searches could save the same company name under a few different
+    // domains. Show one card per normalised name so the list never feels
+    // repetitive.
+    const seenNames = new Set<string>();
+    const uniqueLeads = leads.filter((lead) => {
+      const key = normalizeCompanyName(lead.name);
+      if (!key) return true;
+      if (seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
+    res.json({ leads: uniqueLeads });
   } catch (error) {
     next(error);
   }

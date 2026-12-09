@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import {
   getConfiguredModels,
   getResearchChatModel,
+  getWritingChatModel,
   isModelConfigured
 } from "./resume.service.js";
 import {
@@ -12,7 +13,7 @@ import {
   TavilySearchError,
   type SearchEvidence
 } from "./company-research.agent.js";
-import type { ResumeProfile } from "./research.schemas.js";
+import type { ResumeLinks, ResumeProfile } from "./research.schemas.js";
 import { findContact, ContactOutError } from "./contactout.service.js";
 import { selectBestApiKey } from "./contact-management.service.js";
 import {
@@ -20,6 +21,9 @@ import {
   sendGmailMessage,
   type GmailCredentials
 } from "./gmail.service.js";
+import { readResumeAttachment } from "./resume-storage.service.js";
+import { buildCoverLetterPdf } from "./cover-letter.service.js";
+import { hasPremiumAccess } from "./subscription.service.js";
 
 const discoveredPeopleSchema = z.object({
   people: z.array(z.object({
@@ -33,7 +37,8 @@ const discoveredPeopleSchema = z.object({
 
 const emailDraftSchema = z.object({
   subject: z.string().trim().min(1).max(160),
-  body: z.string().trim().min(1).max(4000),
+  body: z.string().trim().min(1).max(8000),
+  coverLetter: z.string().trim().max(12_000).default(""),
   followUpSubject: z.string().trim().max(160).default(""),
   followUpBody: z.string().trim().max(2000).default("")
 });
@@ -82,6 +87,52 @@ function companyDomain(website: string | null) {
   }
 }
 
+function strValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+type ContactSocialsSource = {
+  websiteUrl?: string | null;
+  githubUrl?: string | null;
+  linkedinUrl?: string | null;
+  twitterUrl?: string | null;
+  facebookUrl?: string | null;
+  location?: string | null;
+  photoUrl?: string | null;
+  company?: string | null;
+};
+
+function contactSocialsSourceOf(contact: { sourceData?: unknown }): ContactSocialsSource | null {
+  if (typeof contact.sourceData !== "object" || contact.sourceData === null || Array.isArray(contact.sourceData)) {
+    return null;
+  }
+  const source = contact.sourceData as Record<string, unknown>;
+  const socials = source.contactOut;
+  if (typeof socials !== "object" || socials === null) {
+    return null;
+  }
+  const record = socials as Record<string, unknown>;
+  const pick = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = strValue(record[key]);
+      if (value) return value;
+    }
+    return null;
+  };
+  return {
+    websiteUrl: pick("websiteUrl", "website_url", "website", "blog") as string | null,
+    githubUrl: pick("githubUrl", "github_url", "github") as string | null,
+    linkedinUrl: pick("linkedinUrl", "linkedin_url", "linkedin") as string | null,
+    twitterUrl: pick("twitterUrl", "twitter_url", "twitter", "x") as string | null,
+    facebookUrl: pick("facebookUrl", "facebook_url", "facebook") as string | null,
+    location: pick("location", "locationName", "city") as string | null,
+    photoUrl: pick("photoUrl", "photo_url", "photo", "image") as string | null,
+    company: pick("company", "companyName") as string | null
+  };
+}
+
 function splitName(fullName: string) {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { firstName: "", lastName: "" };
@@ -90,8 +141,11 @@ function splitName(fullName: string) {
 }
 
 export async function getContactOutKey(userId: string) {
+  // The platform owns the email provider key. A stored key is used only as a
+  // local fallback so existing workspaces keep working during setup.
+  if (env.CONTACTOUT_API_KEY) return env.CONTACTOUT_API_KEY;
   const stored = await selectBestApiKey(userId, "contactout");
-  return stored ?? env.CONTACTOUT_API_KEY ?? null;
+  return stored ?? null;
 }
 
 export async function resolveOutreachModelId(
@@ -256,15 +310,15 @@ export async function saveDiscoveredContacts(input: {
       } catch (error) {
         if (error instanceof ContactOutError) {
           if (error.code === "INVALID_API_KEY") {
-            warnings.push("ContactOut rejected the saved API key. Update it in Settings to find emails.");
+            warnings.push("Email lookup is temporarily unavailable. People were saved without emails.");
           } else if (error.code === "SANDBOX_KEY") {
-            warnings.push("ContactOut is using a sandbox/demo key that only returns sample data. Request full API access at contactout.com/meeting.");
+            warnings.push("Email lookup is not enabled on this instance yet. People were saved without emails.");
           } else if (error.code === "INSUFFICIENT_CREDITS") {
-            warnings.push("ContactOut has no credits left. People were saved without emails.");
+            warnings.push("Email lookup is temporarily unavailable. People were saved without emails.");
           } else if (error.code === "RATE_LIMITED") {
-            warnings.push("ContactOut rate-limited the lookup. Use “Find email” on each person to retry.");
+            warnings.push("Email lookup is busy. Use “Find email” on each person to retry.");
           } else if (error.code === "NETWORK_ERROR") {
-            warnings.push("Could not reach ContactOut. People were saved without emails.");
+            warnings.push("Could not reach the email lookup service. People were saved without emails.");
           }
         }
       }
@@ -333,7 +387,7 @@ export async function findEmailForContact(userId: string, contactId: string) {
 
   const apiKey = await getContactOutKey(userId);
   if (!apiKey) {
-    throw new Error("Add your ContactOut API key in Settings to look up emails.");
+    throw new Error("Email lookup is temporarily unavailable. Full Access members can retry in a moment.");
   }
 
   const { firstName, lastName } = splitName(contact.fullName);
@@ -352,17 +406,17 @@ export async function findEmailForContact(userId: string, contactId: string) {
     if (error instanceof ContactOutError) {
       switch (error.code) {
         case "INVALID_API_KEY":
-          throw new Error("ContactOut rejected the saved API key. Re-save it in Settings and try again.");
+          throw new Error("Email lookup is temporarily unavailable. Please try again later.");
         case "SANDBOX_KEY":
-          throw new Error("Your ContactOut key is a sandbox/demo key, so it only returns sample data. Request full API access at contactout.com/meeting.");
+          throw new Error("Email lookup is not enabled on this instance yet. You can still add the email manually.");
         case "INSUFFICIENT_CREDITS":
-          throw new Error("ContactOut has no credits left. Top up your ContactOut account and try again.");
+          throw new Error("Email lookup is temporarily unavailable. Please try again later.");
         case "RATE_LIMITED":
-          throw new Error("ContactOut is rate limiting lookups. Wait a minute and try again.");
+          throw new Error("Email lookup is busy right now. Wait a minute and try again.");
         case "NETWORK_ERROR":
-          throw new Error("Could not reach ContactOut. Check your connection and try again.");
+          throw new Error("Could not reach the email lookup service. Check your connection and try again.");
         case "NOT_FOUND":
-          throw new Error("ContactOut could not match this person. Paste the email manually or check their LinkedIn URL.");
+          throw new Error("We could not match this person. Paste the email manually or check their LinkedIn URL.");
         default:
           throw new Error(error.message);
       }
@@ -371,7 +425,7 @@ export async function findEmailForContact(userId: string, contactId: string) {
   }
 
   if (!result.email) {
-    throw new Error("ContactOut matched this person but returned no email. Try the manual entry below.");
+    throw new Error("We matched this person but returned no email. Try the manual entry below.");
   }
 
   const duplicate = await prisma.contact.findFirst({
@@ -437,6 +491,79 @@ export async function saveContactEmail(input: {
   });
 }
 
+const emptyLinks: ResumeLinks = { portfolio: "", github: "", linkedin: "", website: "" };
+const ignoredLinkHosts = /(?:^|\.)(?:gmail|outlook|hotmail|yahoo|icloud|protonmail|example)\.com$/i;
+
+function normalizeLink(value: string | null | undefined) {
+  if (!value) return "";
+  let trimmed = value.trim().replace(/[),.;]+$/, "");
+  if (!trimmed) return "";
+  if (/^mailto:/i.test(trimmed)) return "";
+  if (!/^https?:\/\//i.test(trimmed)) trimmed = `https://${trimmed.replace(/^\/+/, "")}`;
+  try {
+    const url = new URL(trimmed);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    return url.href.replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function extractResumeLinks(profile: ResumeProfile, chunks: unknown): ResumeLinks {
+  const links: ResumeLinks = { ...emptyLinks, ...(profile.links ?? {}) };
+  const rawText = [
+    ...(Array.isArray(chunks) ? chunks.filter((chunk): chunk is string => typeof chunk === "string") : []),
+    profile.summary,
+    ...profile.achievements,
+    ...profile.projects
+  ].join("\n");
+  // Only trust explicit URLs. This avoids treating stack names such as
+  // "node.js" or "next.js" in resume text as portfolio domains.
+  const explicitUrlPattern = /(?:https?:\/\/|www\.)[a-z0-9][a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s<>()"']*)?/gi;
+  const profileUrlPattern = /\b(?:www\.)?(?:linkedin\.com\/in\/[A-Za-z0-9_%.-]+|github\.com\/[A-Za-z0-9_.-]+)/gi;
+  // Portfolio hosts are commonly written without a protocol in resumes.
+  const portfolioHostPattern = /\b[a-z0-9][a-z0-9.-]*\.(?:vercel\.app|netlify\.app|github\.io|web\.app|pages\.dev|portfolio|design)\b(?:\/[^\s<>()"']*)?/gi;
+  const matches = [
+    ...(rawText.match(explicitUrlPattern) ?? []),
+    ...(rawText.match(profileUrlPattern) ?? []),
+    ...(rawText.match(portfolioHostPattern) ?? [])
+  ];
+
+  for (const match of matches) {
+    const url = normalizeLink(match);
+    if (!url) continue;
+    let hostname = "";
+    try {
+      hostname = new URL(url).hostname;
+    } catch {
+      continue;
+    }
+    if (ignoredLinkHosts.test(hostname)) continue;
+    if (/\.(?:js|mjs|cjs|ts|tsx|jsx|css|scss|html?|py|rb|go|rs|java|php|json|ya?ml|md|sh|txt)$/i.test(hostname)) continue;
+    if (/linkedin\.com$/i.test(hostname)) {
+      if (/\/in\//i.test(url) && !links.linkedin) links.linkedin = url;
+      continue;
+    }
+    if (/github\.com$/i.test(hostname)) {
+      if (!links.github) links.github = url;
+      continue;
+    }
+    if (/(?:twitter|x|facebook|instagram|youtube|tiktok)\.com$/i.test(hostname)) continue;
+    if (/\.(?:pdf|docx?|png|jpe?g)$/i.test(url)) continue;
+    if (!links.portfolio) links.portfolio = url;
+    else if (!links.website && links.portfolio !== url) links.website = url;
+  }
+
+  for (const key of Object.keys(links) as Array<keyof ResumeLinks>) {
+    links[key] = normalizeLink(links[key]);
+  }
+  return links;
+}
+
+function firstNameOf(fullName: string) {
+  return splitName(fullName).firstName || fullName;
+}
+
 export async function generateOutreachEmail(input: {
   userId: string;
   leadId: string;
@@ -454,51 +581,115 @@ export async function generateOutreachEmail(input: {
   if (!contact) throw new Error("Contact not found for this company.");
 
   const profile = resume.profile as unknown as ResumeProfile;
+  const links = extractResumeLinks(profile, resume.chunks);
   const evidence = Array.isArray(lead.evidence)
-    ? (lead.evidence as Array<{ title?: string; content?: string }>).slice(0, 3)
+    ? (lead.evidence as Array<{ title?: string; content?: string }>).slice(0, 4)
     : [];
+  const resumeExcerpt = Array.isArray(resume.chunks) && typeof resume.chunks[0] === "string"
+    ? resume.chunks[0].slice(0, 6_000)
+    : profile.summary;
+  const sourceData = typeof contact.sourceData === "object" && contact.sourceData !== null && !Array.isArray(contact.sourceData)
+    ? contact.sourceData as Record<string, unknown>
+    : {};
+  const contactReason = typeof sourceData.reason === "string" ? sourceData.reason : "";
+  const contactSocialsSource = contactSocialsSourceOf(contact);
+  const contactSocials = {
+    websiteUrl: contactSocialsSource?.websiteUrl ?? null,
+    githubUrl: contactSocialsSource?.githubUrl ?? null,
+    linkedinUrl: contactSocialsSource?.linkedinUrl ?? null,
+    twitterUrl: contactSocialsSource?.twitterUrl ?? null,
+    facebookUrl: contactSocialsSource?.facebookUrl ?? null
+  };
+  const position = contact.position ?? "";
+  const roleType = /recruit|talent|people|hr/i.test(position)
+    ? "recruiter or people/talent lead"
+    : /founder|ceo|cto|coo|owner|partner/i.test(position)
+      ? "founder or senior executive"
+      : /product/i.test(position)
+        ? "product leader"
+        : /engineer|developer|technical|architect/i.test(position)
+          ? "engineering leader"
+          : "senior decision-maker";
+  const variationSeed = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-  const model = getResearchChatModel(input.modelId).withStructuredOutput(emailDraftSchema);
+  const model = getWritingChatModel(input.modelId).withStructuredOutput(emailDraftSchema);
   const draft = await model.invoke([
-    "You write short, specific cold emails for a job seeker who wants a conversation, not a generic job application.",
-    "Write in the user's voice, in plain text, with no markdown and no placeholders.",
-    "The email must connect one or two concrete things from the resume to what this company builds or the person's role.",
-    "Never invent experience, metrics, mutual connections, or company facts. Use only the supplied information.",
-    "Keep the email between 80 and 140 words. Subject must be under 10 words and specific to the company or person.",
-    "Include one clear, low-pressure ask: a short conversation or the right person to speak with.",
-    "The follow-up should be 2-3 sentences, polite, add one small new detail or restate the fit, and not guilt the reader.",
-    "Sign off with the user's full name.",
-    `User's research intent: ${research.prompt || "Reach out about a relevant role or conversation."}`,
-    `Resume profile: ${JSON.stringify({
+    "You are an expert career writer. You write genuinely personal, high-converting cold emails and formal cover letters for one specific candidate.",
+    "Write in the candidate's first-person voice. Every response must be unique: derive the hook, the examples, the structure and the wording from this exact company, this exact person, this exact resume and this exact search intent. Never produce generic template copy.",
+    "Ground every claim in the supplied resume/profile. Never invent employers, titles, dates, metrics, technologies, mutual connections, or company facts. If a metric is not in the resume, do not add one.",
+    "Company facts must come only from the supplied company description, fitReason and evidence excerpts. Do not assert funding, headcount, customers, roadmap or recent news unless the evidence states it.",
+    "Adapt to the recipient's role: recruiters care about role fit and availability; founders/CTOs care about what the candidate can build; product leaders care about product and user impact; engineering leaders care about systems and delivery.",
+    "",
+    "EMAIL BODY — plain text, no markdown formatting, no placeholders:",
+    "- Begin with `Hi {first name},` using the recipient's first name.",
+    "- Opening paragraph (2-3 sentences): a specific, researched observation about what the company builds and why it genuinely caught the candidate's attention. Use the evidence, not empty flattery.",
+    "- If the company evidence names a specific open role, reference that exact role title naturally; otherwise keep the role generic.",
+    "- Second paragraph (2-3 sentences): who the candidate is now, their current/most recent role, and their core stack, written naturally. Do not repeat the same job title twice in one sentence.",
+    "- Then 4-5 bullet points, each starting with `- `, with concrete resume achievements or projects that map to this company's work. Quantify only when the resume quantifies. Keep each bullet to 1-2 short lines.",
+    "- A short paragraph connecting the candidate's experience to this company's specific product or engineering challenge and why they want to work on it.",
+    "- One clear, low-pressure ask: a quick conversation, or guidance to the right person. Mention remote/relocation only if the profile supports it.",
+    "- Include the candidate's links exactly as supplied, one per line in the form `Portfolio: ...`, `GitHub: ...`, `LinkedIn: ...`. Omit any missing link.",
+    "- One natural sentence saying the resume and a cover letter are attached.",
+    "- Sign off with `Best regards,` then the candidate's full name and headline on separate lines.",
+    "Aim for 200-300 words in the body. Never exceed 330 words. No emojis, no markdown headings, no bold, no tables.",
+    "",
+    "SUBJECT: under 9 words, specific to the company or person, no clickbait.",
+    "",
+    "COVER LETTER — plain text, more formal than the email, 260-380 words:",
+    "- Greeting: `Dear {recipient full name},`",
+    "- 3-4 paragraphs covering the role/company the candidate is pursuing, a concise professional summary, 2-3 strongest evidence-backed achievements, why this company specifically, and a closing ask that notes the attachments.",
+    "- Finish with `Sincerely,` then the candidate's full name, headline, and links.",
+    "- It must be a complete, ready-to-send attachment, not a copy of the email body.",
+    "",
+    "FOLLOW-UP — 2-4 sentences: polite, references the earlier note, adds one new concrete detail or restates fit, and asks only for a brief reply. No guilt and no 'just bumping this'.",
+    "",
+    `Variation id (use it only to vary phrasing; never print it): ${variationSeed}`,
+    `Candidate profile: ${JSON.stringify({
       fullName: profile.fullName,
       headline: profile.headline,
       summary: profile.summary,
-      skills: profile.skills.slice(0, 12),
+      skills: profile.skills.slice(0, 20),
       roles: profile.roles,
-      achievements: profile.achievements.slice(0, 5),
-      projects: profile.projects.slice(0, 5),
+      achievements: profile.achievements,
+      projects: profile.projects,
       yearsExperience: profile.yearsExperience,
       location: profile.location
     })}`,
+    `Candidate links: ${JSON.stringify(links)}`,
+    `Resume excerpt (source of truth for achievements and wording): ${resumeExcerpt}`,
     `Company: ${JSON.stringify({
       name: lead.name,
       website: lead.website,
       description: lead.description,
       industry: lead.industry,
       location: lead.location,
+      teamSize: lead.teamSize,
+      remoteFriendly: lead.remoteFriendly,
       fitReason: lead.fitReason,
       evidence
     })}`,
-    `Person to email: ${JSON.stringify({
-      name: contact.fullName,
-      position: contact.position
+    `Person being emailed: ${JSON.stringify({
+      fullName: contact.fullName,
+      firstName: firstNameOf(contact.fullName),
+      position,
+      roleType,
+      reason: contactReason,
+      socials: {
+        portfolio: contactSocials.websiteUrl ?? null,
+        github: contactSocials.githubUrl ?? null,
+        linkedin: contactSocials.linkedinUrl ?? null,
+        twitter: contactSocials.twitterUrl ?? null,
+        facebook: contactSocials.facebookUrl ?? null
+      }
     })}`,
-    "Return JSON with subject, body, followUpSubject, followUpBody."
+    `User's search intent: ${research.prompt || "Reach out about a relevant role or conversation."}`,
+    "Return JSON with subject, body, coverLetter, followUpSubject and followUpBody."
   ].join("\n\n"));
 
   return {
     subject: draft.subject,
     body: draft.body,
+    coverLetter: draft.coverLetter?.trim() || draft.body,
     followUpSubject: draft.followUpSubject ?? "",
     followUpBody: draft.followUpBody ?? ""
   };
@@ -542,6 +733,7 @@ export async function sendOutreachEmail(input: {
   contactId: string;
   subject: string;
   body: string;
+  coverLetter?: string;
   followUpSubject?: string;
   followUpBody?: string;
   followUpDays?: number;
@@ -549,7 +741,8 @@ export async function sendOutreachEmail(input: {
   const contact = await prisma.contact.findFirst({
     where: { id: input.contactId, userId: input.userId, companyLeadId: input.leadId },
     include: {
-      user: { include: { emailAccount: true } }
+      companyLead: { select: { name: true } },
+      user: { include: { emailAccount: true, resume: true } }
     }
   });
   if (!contact) throw new Error("Contact not found for this company.");
@@ -562,12 +755,34 @@ export async function sendOutreachEmail(input: {
     throw new Error("Connect Gmail in Settings before sending outreach.");
   }
 
+  const resume = contact.user.resume;
+  const resumeAttachment = resume ? await readResumeAttachment(resume) : null;
+  const profile = resume?.profile as ResumeProfile | undefined;
+  const coverLetterBody = (input.coverLetter?.trim() || input.body).trim();
+  const coverLetterAttachment = coverLetterBody
+    ? await buildCoverLetterPdf({
+        body: coverLetterBody,
+        fullName: profile?.fullName || contact.user.name,
+        headline: profile?.headline ?? "",
+        location: profile?.location ?? "",
+        links: profile
+          ? extractResumeLinks(profile, resume?.chunks)
+          : emptyLinks,
+        companyName: contact.companyLead?.name ?? "Company",
+        resumeFileName: resumeAttachment?.filename ?? resume?.fileName ?? null
+      })
+    : null;
+  const attachments = [resumeAttachment, coverLetterAttachment].filter(
+    (attachment): attachment is NonNullable<typeof attachment> => attachment !== null
+  );
+
   const credentials = await getFreshGmailCredentials(account);
   const result = await sendGmailMessage(credentials, {
     to: contact.email,
     subject: input.subject,
     body: input.body,
-    replyTo: account.email
+    replyTo: account.email,
+    attachments: attachments.length > 0 ? attachments : undefined
   });
 
   const sentAt = new Date();
@@ -580,7 +795,13 @@ export async function sendOutreachEmail(input: {
       messageId: result.messageId,
       threadId: result.threadId,
       sentAt,
-      metadata: { direct: true } as unknown as Prisma.InputJsonValue
+      metadata: {
+        direct: true,
+        resumeAttached: Boolean(resumeAttachment),
+        resumeFileName: resumeAttachment?.filename ?? null,
+        coverLetterAttached: Boolean(coverLetterAttachment),
+        coverLetterFileName: coverLetterAttachment?.filename ?? null
+      } as unknown as Prisma.InputJsonValue
     }
   });
 
@@ -621,7 +842,7 @@ export async function getCompanyOutreachDetail(userId: string, leadId: string) {
   });
   if (!lead) return null;
 
-  const [research, messages, emailAccount, apiKey] = await Promise.all([
+  const [research, messages, emailAccount, apiKey, contactOutCredit, resume, premium] = await Promise.all([
     getResearchContext(userId, leadId),
     prisma.outreachMessage.findMany({
       where: { contact: { userId, companyLeadId: leadId } },
@@ -635,16 +856,60 @@ export async function getCompanyOutreachDetail(userId: string, leadId: string) {
       where: { userId },
       select: { email: true, isActive: true, tokenExpiry: true }
     }),
-    getContactOutKey(userId)
+    getContactOutKey(userId),
+    prisma.apiCredit.findFirst({
+      where: { userId, provider: "contactout", isActive: true },
+      orderBy: { createdAt: "desc" },
+      select: { metadata: true }
+    }),
+    prisma.resume.findUnique({
+      where: { userId },
+      select: { fileName: true, filePath: true }
+    }),
+    hasPremiumAccess(userId)
   ]);
+
+  const contactOutMetadata =
+    contactOutCredit?.metadata &&
+    typeof contactOutCredit.metadata === "object" &&
+    !Array.isArray(contactOutCredit.metadata)
+      ? (contactOutCredit.metadata as Record<string, unknown>)
+      : null;
+
+  // Never send real email or phone data to a free account. The client hides
+  // these fields anyway, but this is the server-side guarantee.
+  const contacts = premium
+    ? lead.contacts
+    : lead.contacts.map((contact) => ({
+        ...contact,
+        email: null,
+        emailVerified: false,
+        emailSource: "locked",
+        phoneNumber: null,
+        confidence: null,
+        sourceData: null,
+        emailLocked: true
+      }));
+
+  const safeMessages = premium
+    ? messages
+    : messages.map((message) => ({
+        ...message,
+        contact: { ...message.contact, email: null }
+      }));
 
   return {
     lead,
     prompt: research.prompt,
     modelId: research.modelId,
-    contacts: lead.contacts,
-    messages,
+    contacts,
+    messages: safeMessages,
     emailAccount: emailAccount?.isActive ? { email: emailAccount.email, needsRefresh: Boolean(emailAccount.tokenExpiry && emailAccount.tokenExpiry.getTime() < Date.now()) } : null,
-    contactOutConfigured: Boolean(apiKey)
+    premium,
+    emailLocked: !premium,
+    contactOutConfigured: Boolean(apiKey),
+    contactOutSandbox: contactOutMetadata?.sandbox === true,
+    resumeFileName: resume?.fileName ?? null,
+    resumeHasOriginalFile: Boolean(resume?.filePath)
   };
 }

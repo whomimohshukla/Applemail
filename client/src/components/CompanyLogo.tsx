@@ -17,6 +17,19 @@ function initialsOf(name: string) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function websiteHref(website?: string | null) {
+  if (!website) return null;
+  const value = website.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value.startsWith("http") ? value : `https://${value}`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Real company logo with graceful fallbacks:
  * model-provided logo → Clearbit logo → Google favicon → initials tile.
@@ -48,16 +61,23 @@ export function CompanyLogo({
     if (logoUrl) list.push(logoUrl);
     const domain = hostOf(website);
     if (domain) {
-      list.push(`https://logo.clearbit.com/${domain}?size=128`);
+      // Favicon is far more reliable than Clearbit (whose logo API is being
+      // retired), so try it first and keep Clearbit as a last resort.
       list.push(`https://www.google.com/s2/favicons?domain=${domain}&sz=128`);
+      list.push(`https://logo.clearbit.com/${domain}?size=128`);
     }
     return list;
   }, [logoUrl, website]);
 
   const [index, setIndex] = useState(0);
-  useEffect(() => setIndex(0), [logoUrl, website]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setIndex(0);
+    setLoaded(false);
+  }, [logoUrl, website]);
 
   const src = candidates[index];
+  const href = websiteHref(website);
   const tint = useMemo(() => {
     // Deterministic warm-paper tint so tiles never look random or garish.
     const palette = ["#efece1", "#e9efe3", "#f6ece2", "#f4eed6", "#eef0ea"];
@@ -66,28 +86,54 @@ export function CompanyLogo({
     return palette[hash % palette.length];
   }, [name]);
 
-  return (
-    <span
-      className={`${dimensions} relative grid shrink-0 place-items-center overflow-hidden border border-neutral-200 bg-white shadow-sm ${className}`}
-      aria-hidden="true"
-    >
+  const inner = (
+    <>
+      <span
+        className="absolute inset-0 grid place-items-center font-bold tracking-tight text-neutral-700"
+        style={{ background: tint }}
+      >
+        {initialsOf(name)}
+      </span>
       {src ? (
         <img
           src={src}
           alt=""
-          className="size-full object-contain p-1"
+          className={`relative size-full object-contain p-1 transition-opacity duration-200 ${
+            loaded ? "opacity-100" : "opacity-0"
+          }`}
           loading="lazy"
           referrerPolicy="no-referrer"
-          onError={() => setIndex((current) => current + 1)}
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(false);
+            setIndex((current) => current + 1);
+          }}
         />
-      ) : (
-        <span
-          className="grid size-full place-items-center font-bold tracking-tight text-neutral-700"
-          style={{ background: tint }}
-        >
-          {initialsOf(name)}
-        </span>
-      )}
+      ) : null}
+    </>
+  );
+
+  const baseClass = `${dimensions} relative grid shrink-0 place-items-center overflow-hidden border border-neutral-200 bg-white shadow-sm ${className}`;
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Open ${name} website`}
+        title={`${name} — open website`}
+        onClick={(event) => event.stopPropagation()}
+        className={`${baseClass} group transition duration-200 hover:-translate-y-0.5 hover:border-[#a4b885] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a4b885]/60 focus-visible:ring-offset-1`}
+      >
+        {inner}
+      </a>
+    );
+  }
+
+  return (
+    <span className={baseClass} aria-hidden="true">
+      {inner}
     </span>
   );
 }

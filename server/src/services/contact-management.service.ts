@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { findContact, type ContactSearchParams, ContactOutError } from "./contactout.service.js";
 import { prisma } from "../config/database.js";
+import { hasPremiumAccess } from "./subscription.service.js";
 
 /**
  * Contact Management Service
@@ -289,13 +290,39 @@ export async function addUserApiKey(
  * Get contacts for a company
  */
 export async function getCompanyContacts(userId: string, companyLeadId: string) {
-  return prisma.contact.findMany({
+  const contacts = await prisma.contact.findMany({
     where: {
       userId,
       companyLeadId,
     },
     orderBy: { confidence: "desc" },
   });
+  return maskContactsForPlan(userId, contacts);
+}
+
+/**
+ * Hide email and contact details for accounts without Full Access. Applied at
+ * the service boundary so every list endpoint uses the same rule.
+ */
+export async function maskContactsForPlan<T extends {
+  email: string | null;
+  emailVerified?: boolean;
+  emailSource?: string;
+  phoneNumber?: string | null;
+  confidence?: number | null;
+  sourceData?: unknown;
+}>(userId: string, contacts: T[]): Promise<Array<T & { emailLocked?: boolean }>> {
+  if (await hasPremiumAccess(userId)) return contacts;
+  return contacts.map((contact) => ({
+    ...contact,
+    email: null,
+    emailVerified: false,
+    emailSource: "locked",
+    phoneNumber: null,
+    confidence: null,
+    sourceData: null,
+    emailLocked: true
+  }));
 }
 
 /**
@@ -328,7 +355,7 @@ export async function searchContacts(
     where.email = filters.hasEmail ? { not: null } : null;
   }
 
-  return prisma.contact.findMany({
+  const contacts = await prisma.contact.findMany({
     where,
     include: {
       companyLead: {
@@ -341,4 +368,5 @@ export async function searchContacts(
     },
     orderBy: { createdAt: "desc" },
   });
+  return maskContactsForPlan(userId, contacts);
 }

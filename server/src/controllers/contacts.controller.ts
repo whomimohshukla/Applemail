@@ -8,6 +8,7 @@ import {
   addUserApiKey,
   getCompanyContacts,
   searchContacts,
+  maskContactsForPlan,
 } from "../services/contact-management.service.js";
 import { ContactOutError } from "../services/contactout.service.js";
 import { prisma } from "../config/database.js";
@@ -315,7 +316,8 @@ export const getContact: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    res.json({ contact });
+    const [safeContact] = await maskContactsForPlan(userId, [contact]);
+    res.json({ contact: safeContact });
   } catch (error) {
     next(error);
   }

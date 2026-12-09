@@ -33,6 +33,29 @@ export function XIcon() {
   );
 }
 
+/** Official Gmail mark — multicolour envelope, safe on any background. */
+export function GmailIcon({ className = "size-[18px]" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 49.4 37.1" aria-hidden="true" className={className}>
+      <path fill="#4285F4" d="M3.4 37.1h7.8V17.4L0 9.2v24.5c0 1.9 1.5 3.4 3.4 3.4Z" />
+      <path fill="#34A853" d="M38.2 37.1h7.8c1.9 0 3.4-1.5 3.4-3.4V9.2l-11.2 8.2v19.7Z" />
+      <path fill="#FBBC04" d="M38.2 3.4v14l11.2-8.2V5.1c0-4.2-4.8-6.6-8.2-4.1l-3 2.4Z" />
+      <path fill="#EA4335" d="M11.2 17.4v-14L24.7 13l13.5-9.6v14L24.7 27 11.2 17.4Z" />
+      <path fill="#C5221F" d="M0 5.1v4.1l11.2 8.2v-14L8.2 1C4.8-1.5 0 .9 0 5.1Z" />
+    </svg>
+  );
+}
+
+/** Y Combinator mark, in the original orange. */
+export function YCombinatorIcon({ className = "size-[14px]" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <rect width="24" height="24" rx="4" fill="#F26625" />
+      <path fill="#fff" d="M10.86 13.34 6.9 5.8h2.34l2.4 4.93c.15.31.27.6.36.88h.03c.1-.3.22-.6.37-.9l2.44-4.91h2.3l-4.06 7.54v4.86h-2.2v-4.86Z" />
+    </svg>
+  );
+}
+
 export function FacebookIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[18px]" style={{ color: "#1877F2" }}>

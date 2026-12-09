@@ -5,6 +5,13 @@ export const modelIdSchema = z.enum([
   "google/gemini-2.5-flash"
 ]);
 
+export const resumeLinksSchema = z.object({
+  portfolio: z.string().max(300).default(""),
+  github: z.string().max(300).default(""),
+  linkedin: z.string().max(300).default(""),
+  website: z.string().max(300).default("")
+});
+
 export const resumeProfileSchema = z.object({
   fullName: z.string().max(120),
   headline: z.string().max(200),
@@ -15,7 +22,9 @@ export const resumeProfileSchema = z.object({
   achievements: z.array(z.string().max(400)).max(10).default([]),
   projects: z.array(z.string().max(400)).max(10).default([]),
   location: z.string().max(160),
-  yearsExperience: z.number().int().min(0).max(80).nullable()
+  yearsExperience: z.number().int().min(0).max(80).nullable(),
+  // Optional so resumes saved before this field existed still parse cleanly.
+  links: resumeLinksSchema.default({ portfolio: "", github: "", linkedin: "", website: "" })
 });
 
 export const researchFiltersSchema = z.object({
@@ -45,6 +54,32 @@ const evidenceSchema = z.object({
   content: z.string().max(2400)
 });
 
+export const companyFounderSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  role: z.string().trim().max(120).default(""),
+  linkedinUrl: webUrlSchema.nullable().default(null)
+});
+
+/**
+ * Extra, display-only company intelligence. Kept as a JSON blob so research can
+ * keep adding fields without another database migration.
+ */
+export const companyEnrichmentSchema = z.object({
+  logoUrl: webUrlSchema.nullable().default(null),
+  fundingStage: z.string().max(80).nullable().default(null),
+  fundingTotal: z.string().max(80).nullable().default(null),
+  investors: z.array(z.string().max(80)).max(12).default([]),
+  ycBatch: z.string().max(40).nullable().default(null),
+  ycUrl: webUrlSchema.nullable().default(null),
+  wellfoundUrl: webUrlSchema.nullable().default(null),
+  linkedinUrl: webUrlSchema.nullable().default(null),
+  careersUrl: webUrlSchema.nullable().default(null),
+  jobBoardUrls: z.array(webUrlSchema).max(6).default([]),
+  founders: z.array(companyFounderSchema).max(8).default([]),
+  hiringSignals: z.string().max(400).nullable().default(null),
+  matchReasons: z.array(z.string().max(200)).max(6).default([])
+});
+
 export const researchedCompanySchema = z.object({
   name: z.string().min(1).max(160).refine(
     (value) => /[a-z0-9]/i.test(value),
@@ -58,13 +93,17 @@ export const researchedCompanySchema = z.object({
   remoteFriendly: z.boolean().nullable(),
   fitReason: z.string().min(1).max(1200),
   score: z.number().int().min(0).max(100),
-  evidence: z.array(evidenceSchema).min(1).max(5)
+  evidence: z.array(evidenceSchema).min(1).max(5),
+  enrichment: companyEnrichmentSchema.optional()
 });
 
 export const researchedCompaniesSchema = z.object({
   companies: z.array(researchedCompanySchema).max(30)
 });
 
+export type ResumeLinks = z.infer<typeof resumeLinksSchema>;
 export type ResumeProfile = z.infer<typeof resumeProfileSchema>;
 export type ResearchFilters = z.infer<typeof researchFiltersSchema>;
+export type CompanyFounder = z.infer<typeof companyFounderSchema>;
+export type CompanyEnrichment = z.infer<typeof companyEnrichmentSchema>;
 export type ResearchedCompany = z.infer<typeof researchedCompanySchema>;

@@ -1,23 +1,31 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getCampaigns, type Campaign } from '../lib/campaigns-api';
 import CampaignCard from '../components/CampaignCard';
 import { SiteHeader } from '../components/SiteHeader';
+import { ArrowRight } from '../components/Icons.js';
+import { Glyph } from '../components/Glyph.js';
+import { Plus } from 'lucide-react';
+
+const filters = ['', 'DRAFT', 'RUNNING', 'PAUSED', 'COMPLETED'] as const;
 
 export default function CampaignsPage({ navigate }: { navigate: (path: string) => void }) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    loadCampaigns();
+    void loadCampaigns();
   }, [filter]);
 
   async function loadCampaigns() {
+    setLoading(true);
+    setError('');
     try {
       const { campaigns: fetchedCampaigns } = await getCampaigns(filter || undefined);
       setCampaigns(fetchedCampaigns);
-    } catch (error) {
-      console.error('Failed to load campaigns:', error);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Failed to load campaigns.');
     } finally {
       setLoading(false);
     }
@@ -27,89 +35,128 @@ export default function CampaignsPage({ navigate }: { navigate: (path: string) =
     navigate(`/campaigns/${campaign.id}`);
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#faf9f7]">
-        <SiteHeader signedIn />
-        <div className="flex items-center justify-center py-20">
-          <div className="text-center">
-            <div className="w-12 h-12 border-4 border-neutral-300 border-t-neutral-600 rounded-full animate-spin mx-auto"></div>
-            <p className="mt-4 text-neutral-600">Loading campaigns...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const stats = useMemo(() => {
+    const running = campaigns.filter((campaign) => campaign.status === 'RUNNING').length;
+    const sent = campaigns.reduce((total, campaign) => total + campaign.sentCount, 0);
+    const replies = campaigns.reduce((total, campaign) => total + campaign.replyCount, 0);
+    return { total: campaigns.length, running, sent, replies };
+  }, [campaigns]);
 
   return (
-    <div className="min-h-screen bg-[#faf9f7]">
+    <main className="workspace-ui app-aurora min-h-screen text-neutral-900">
       <SiteHeader signedIn />
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-8">
+
+      <section className="mx-auto w-full max-w-6xl px-6 py-9 max-sm:px-4 max-sm:py-6">
+        <div className="flex flex-wrap items-end justify-between gap-5">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Campaigns</h1>
-            <p className="text-neutral-600 mt-1">
-              {campaigns.length} campaign{campaigns.length !== 1 ? 's' : ''} found
+            <p className="eyebrow">Outreach campaigns</p>
+            <h1 className="page-title">Campaigns</h1>
+            <p className="page-subtitle">
+              Build a sequence from your contacts, send it from Gmail, and track replies and follow-ups in one place.
             </p>
           </div>
-          <button
-            onClick={() => navigate('/campaigns/create')}
-            className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800"
-          >
-            + New Campaign
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/contacts')}
+              className="btn-ghost !min-h-10 !text-sm"
+            >
+              Contacts
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/campaigns/create')}
+              className="btn-primary !min-h-10 !text-sm"
+            >
+              <Glyph icon={Plus} size={16} strokeWidth={2.2} /> New campaign
+            </button>
+          </div>
         </div>
 
-        <div className="mb-6 flex gap-2">
-          {['', 'RUNNING', 'DRAFT', 'COMPLETED'].map((status) => (
+        <div className="mt-6 grid grid-cols-4 gap-3 max-sm:grid-cols-2">
+          {[
+            { label: 'Campaigns', value: stats.total, accent: 'stat-accent' },
+            { label: 'Running', value: stats.running, accent: 'stat-accent stat-accent-green' },
+            { label: 'Emails sent', value: stats.sent, accent: 'stat-accent stat-accent-coral' },
+            { label: 'Replies', value: stats.replies, accent: 'stat-accent stat-accent-cream' }
+          ].map((stat) => (
+            <div key={stat.label} className="stat-card animate-in">
+              <span className={stat.accent} aria-hidden="true" />
+              <span className="stat-value">{stat.value}</span>
+              <span className="stat-label">{stat.label}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          {filters.map((value) => (
             <button
-              key={status}
-              onClick={() => setFilter(status)}
-              className={`inline-flex min-h-10 items-center rounded-xl px-4 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                filter === status
-                  ? 'bg-neutral-900 text-white shadow-sm'
-                  : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
-              }`}
+              key={value || 'ALL'}
+              type="button"
+              onClick={() => setFilter(value)}
+              className={`pill ${filter === value ? 'pill-active' : ''}`}
             >
-              {status || 'All'}
+              {value || 'All'}
+              <span className="pill-count">
+                {value ? campaigns.filter((campaign) => campaign.status === value).length : campaigns.length}
+              </span>
             </button>
           ))}
         </div>
 
-        {campaigns.length === 0 ? (
-          <div className="bg-white border border-neutral-200 rounded-xl p-12 text-center">
-            <div className="text-6xl mb-4">📧</div>
-            <h3 className="text-xl font-semibold text-neutral-900 mb-2">No campaigns yet</h3>
-            <p className="text-neutral-600 mb-6">
-              Create your first email campaign to start reaching out to companies
+        {error && (
+          <div className="alert alert-error mt-5" role="alert">
+            <p>{error}</p>
+            <button type="button" onClick={() => void loadCampaigns()} className="alert-dismiss">
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="animate-pulse rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="h-4 w-1/3 rounded bg-slate-100" />
+                <div className="mt-2 h-3 w-2/3 rounded bg-slate-100" />
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {[0, 1, 2].map((cell) => <div key={cell} className="h-16 rounded-xl bg-slate-50" />)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : campaigns.length === 0 ? (
+          <div className="empty-state mt-5">
+            <span className="empty-icon" aria-hidden="true">✉</span>
+            <h2 className="empty-title">No campaigns yet</h2>
+            <p className="empty-copy">
+              Pick contacts, write one message with resume variables, and send a personalized campaign from your Gmail account.
             </p>
-            <div className="flex gap-3 justify-center">
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
               <button
-                onClick={() => navigate('/contacts')}
-                className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50"
+                type="button"
+                onClick={() => navigate('/campaigns/create')}
+                className="btn-primary btn-sm"
               >
-                View Contacts
+                Create campaign <ArrowRight />
               </button>
               <button
-                onClick={() => navigate('/campaigns/create')}
-                className="inline-flex min-h-11 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800"
+                type="button"
+                onClick={() => navigate('/contacts')}
+                className="btn-ghost btn-sm"
               >
-                Create Campaign
+                View contacts
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid gap-4">
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
             {campaigns.map((campaign) => (
-              <CampaignCard
-                key={campaign.id}
-                campaign={campaign}
-                onView={handleViewCampaign}
-              />
+              <CampaignCard key={campaign.id} campaign={campaign} onView={handleViewCampaign} />
             ))}
           </div>
         )}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

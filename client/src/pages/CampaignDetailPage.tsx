@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { 
   getCampaign, 
   startCampaign, 
@@ -8,6 +8,27 @@ import {
   type CampaignStats 
 } from '../lib/campaigns-api';
 import { SiteHeader } from '../components/SiteHeader';
+import { Glyph } from '../components/Glyph.js';
+import { ArrowLeft, Inbox } from 'lucide-react';
+import { ArrowRight } from '../components/Icons.js';
+
+const statusColors: Record<string, string> = {
+  DRAFT: 'bg-neutral-100 text-neutral-700 ring-neutral-200',
+  SCHEDULED: 'bg-sky-50 text-sky-800 ring-sky-200',
+  RUNNING: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  PAUSED: 'bg-amber-50 text-amber-800 ring-amber-200',
+  COMPLETED: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
+  CANCELLED: 'bg-neutral-100 text-neutral-500 ring-neutral-200'
+};
+
+const statusDots: Record<string, string> = {
+  DRAFT: 'bg-neutral-400',
+  SCHEDULED: 'bg-sky-500',
+  RUNNING: 'bg-emerald-500',
+  PAUSED: 'bg-amber-500',
+  COMPLETED: 'bg-indigo-500',
+  CANCELLED: 'bg-neutral-300'
+};
 
 export default function CampaignDetailPage({ 
   campaignId, 
@@ -24,7 +45,7 @@ export default function CampaignDetailPage({
 
   useEffect(() => {
     if (campaignId) {
-      loadCampaign();
+      void loadCampaign();
     }
   }, [campaignId]);
 
@@ -36,9 +57,7 @@ export default function CampaignDetailPage({
       setCampaign(result.campaign);
       setStats(result.stats);
     } catch (error) {
-      console.error('Failed to load campaign:', error);
-      alert('Campaign not found');
-      navigate('/campaigns');
+      setCampaign(null);
     } finally {
       setLoading(false);
     }
@@ -47,13 +66,13 @@ export default function CampaignDetailPage({
   async function handleStart() {
     if (!campaignId || !campaign) return;
     
-    if (!confirm('Start this campaign? Emails will be sent automatically.')) return;
+    if (!confirm('Start this campaign? Emails will be sent automatically from Gmail.')) return;
     
     setActionLoading(true);
     try {
       const result = await startCampaign(campaignId);
       setCampaign(result.campaign);
-      alert('Campaign started!');
+      setStats((current) => current ? { ...current, status: result.campaign.status } : current);
     } catch (error: any) {
       alert(error.message || 'Failed to start campaign');
     } finally {
@@ -68,7 +87,6 @@ export default function CampaignDetailPage({
     try {
       const result = await pauseCampaign(campaignId);
       setCampaign(result.campaign);
-      alert('Campaign paused');
     } catch (error: any) {
       alert(error.message || 'Failed to pause campaign');
     } finally {
@@ -77,14 +95,13 @@ export default function CampaignDetailPage({
   }
 
   async function handleDelete() {
-    if (!campaignId) return;
+    if (!campaign) return;
     
     if (!confirm('Delete this campaign? This cannot be undone.')) return;
     
     setActionLoading(true);
     try {
       await deleteCampaign(campaignId);
-      alert('Campaign deleted');
       navigate('/campaigns');
     } catch (error: any) {
       alert(error.message || 'Failed to delete campaign');
@@ -92,223 +109,217 @@ export default function CampaignDetailPage({
     }
   }
 
+  const statsList = useMemo(() => {
+    if (!stats) return [];
+    return [
+      { label: 'Total contacts', value: stats.totalContacts, tone: 'text-neutral-900' },
+      { label: 'Sent', value: stats.sent, tone: 'text-indigo-700' },
+      { label: 'Bounced', value: stats.bounced, tone: 'text-rose-700' },
+      { label: 'Replies', value: stats.replied, tone: 'text-emerald-700' },
+      { label: 'Reply rate', value: stats.totalContacts > 0 ? Math.round((stats.replied / stats.totalContacts) * 100) + '%' : '0%', tone: 'text-sky-700' }
+    ];
+  }, [stats]);
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#faf9f7]">
+      <main className="workspace-ui app-aurora min-h-screen">
         <SiteHeader signedIn />
-        <div className="flex items-center justify-center py-20">
-          <div className="text-center">
-            <div className="w-12 h-12 border-4 border-neutral-300 border-t-neutral-600 rounded-full animate-spin mx-auto"></div>
-            <p className="mt-4 text-neutral-600">Loading campaign...</p>
-          </div>
+        <div className="flex items-center justify-center py-24 text-center">
+          <div className="w-10 h-10 border-4 border-slate-200 border-t-neutral-900 rounded-full animate-spin mx-auto"></div>
+          <p className="mt-4 text-sm text-neutral-500">Loading campaign...</p>
         </div>
-      </div>
+      </main>
     );
   }
 
   if (!campaign) {
     return (
-      <div className="min-h-screen bg-[#faf9f7]">
+      <main className="workspace-ui app-aurora min-h-screen">
         <SiteHeader signedIn />
-        <div className="max-w-6xl mx-auto px-6 py-16 text-center">
-          <h1 className="text-2xl font-semibold text-neutral-900">Campaign not found</h1>
+        <div className="max-w-2xl mx-auto px-6 py-24 text-center">
+          <div className="grid size-20 place-items-center rounded-full bg-neutral-100 mb-4 mx-auto">
+            <span className="text-3xl">✉</span>
+          </div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-neutral-900">Campaign not found</h1>
+          <p className="mt-2 text-neutral-500">The campaign you requested could not be found.</p>
           <button
+            type="button"
             onClick={() => navigate('/campaigns')}
-            className="mt-6 px-4 py-2 bg-neutral-800 text-white rounded-lg hover:bg-neutral-700"
+            className="btn-primary btn-sm mt-6"
           >
-            Back to Campaigns
+            Back to campaigns <ArrowRight />
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
-  const statusColors: Record<Campaign['status'], string> = {
-    DRAFT: 'bg-neutral-100 text-neutral-700',
-    SCHEDULED: 'bg-neutral-200 text-neutral-700',
-    RUNNING: 'bg-neutral-100 text-neutral-700',
-    PAUSED: 'bg-neutral-200 text-neutral-700',
-    COMPLETED: 'bg-neutral-100 text-neutral-600',
-    CANCELLED: 'bg-neutral-100 text-neutral-500'
-  };
-
   return (
-    <div className="min-h-screen bg-[#faf9f7]">
+    <main className="workspace-ui app-aurora min-h-screen text-neutral-900">
       <SiteHeader signedIn />
-      
-      <div className="max-w-6xl mx-auto px-6 py-16 max-md:py-10">
-        {/* Header */}
-        <div className="mb-8">
-          <button
-            onClick={() => navigate('/campaigns')}
-            className="text-sm text-neutral-600 hover:text-neutral-900 mb-4 inline-flex items-center gap-1"
-          >
-            ← Back to Campaigns
-          </button>
-          
-          <div className="flex items-start justify-between gap-4 max-md:flex-col">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <h1 className="font-display text-4xl font-semibold tracking-[-.06em]">{campaign.name}</h1>
-                <span className={`px-3 py-1 rounded-full text-xs font-medium ${statusColors[campaign.status]}`}>
-                  {campaign.status}
-                </span>
-              </div>
-              <p className="text-neutral-600">
-                Created {new Date(campaign.createdAt).toLocaleDateString()}
-              </p>
-            </div>
-            
-            <div className="flex gap-2">
-              {campaign.status === 'DRAFT' && (
-                <button
-                  onClick={handleStart}
-                  disabled={actionLoading}
-                  className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {actionLoading ? 'Starting...' : 'Start Campaign'}
-                </button>
-              )}
-              
-              {campaign.status === 'RUNNING' && (
-                <button
-                  onClick={handlePause}
-                  disabled={actionLoading}
-                  className="inline-flex min-h-10 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {actionLoading ? 'Pausing...' : 'Pause Campaign'}
-                </button>
-              )}
-              
-              {campaign.status === 'PAUSED' && (
-                <button
-                  onClick={handleStart}
-                  disabled={actionLoading}
-                  className="inline-flex min-h-10 items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {actionLoading ? 'Resuming...' : 'Resume Campaign'}
-                </button>
-              )}
-              
-              <button
-                onClick={handleDelete}
-                disabled={actionLoading}
-                className="inline-flex min-h-10 items-center rounded-xl border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Delete
-              </button>
-            </div>
+
+      <section className="mx-auto w-full max-w-6xl px-6 py-10 max-sm:px-4 max-sm:py-6">
+        <button
+          type="button"
+          onClick={() => navigate('/campaigns')}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-500 transition hover:text-neutral-900"
+        >
+          <Glyph icon={ArrowLeft} size={15} /> Back to campaigns
+        </button>
+
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <p className="eyebrow">Campaign details</p>
+            <h1 className="page-title">{campaign.name}</h1>
+            <p className="mt-2 text-sm leading-6 text-neutral-500">
+              {campaign.subject}<br className="hidden sm:block" />
+              Created {new Date(campaign.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ring-1 ring-inset ${statusColors[campaign.status]}`}>
+              {campaign.status}
+            </span>
+            <span className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-neutral-600">
+              <span className={`size-2 rounded-full ${statusDots[campaign.status]}`} />
+              {campaign.status === 'RUNNING' ? 'Active' : campaign.status === 'PAUSED' ? 'Paused' : 'Idle'}
+            </span>
           </div>
         </div>
 
-        {/* Stats */}
-        {stats && (
-          <div className="grid grid-cols-5 gap-4 mb-8 max-md:grid-cols-2">
-            <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm">
-              <div className="text-3xl font-display font-semibold text-neutral-900">{stats.totalContacts}</div>
-              <div className="text-sm text-neutral-600 mt-1">Total Contacts</div>
+        <div className="mt-6 grid min-w-0 grid-cols-5 gap-3 max-sm:grid-cols-2">
+          {statsList.map((stat) => (
+            <div key={stat.label} className="stat-card animate-in !p-4">
+              <p className={`text-2xl font-semibold tracking-tight ${stat.tone}`}>{stat.value}</p>
+              <p className="mt-1 text-xs font-medium text-neutral-500">{stat.label}</p>
             </div>
-            <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm">
-              <div className="text-3xl font-display font-semibold text-neutral-900">{stats.sent}</div>
-              <div className="text-sm text-neutral-600 mt-1">Sent</div>
-            </div>
-            <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm">
-              <div className="text-3xl font-display font-semibold text-neutral-900">{stats.bounced}</div>
-              <div className="text-sm text-neutral-600 mt-1">Bounced</div>
-            </div>
-            <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm">
-              <div className="text-3xl font-display font-semibold text-neutral-900">{stats.replied}</div>
-              <div className="text-sm text-neutral-600 mt-1">Replied</div>
-            </div>
-            <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-sm">
-              <div className="text-3xl font-display font-semibold text-neutral-900">{stats.totalContacts > 0 ? Math.round((stats.replied / stats.totalContacts) * 100) : 0}</div>
-              <div className="text-sm text-neutral-600 mt-1">Reply Rate</div>
-            </div>
-          </div>
-        )}
+          ))}
+        </div>
 
-        {/* Campaign Details */}
-        <div className="grid gap-6">
-          {/* Email Template */}
-          <div className="bg-white border border-neutral-200 rounded-lg p-7 shadow-sm">
-            <h2 className="font-display text-lg font-semibold tracking-tight mb-4">Email Template</h2>
-            <div className="mb-4">
-              <div className="text-sm font-medium text-neutral-700 mb-2">Subject:</div>
-              <div className="px-4 py-3 bg-neutral-50 rounded-lg text-sm">{campaign.subject}</div>
+        <div className="mt-8 grid min-w-0 gap-5 lg:grid-cols-2">
+          {/* Action bar */}
+          <section className="card-dark animate-in p-5 sm:p-6">
+            <h2 className="text-sm font-semibold text-neutral-900 mb-3">Campaign controls</h2>
+            <div className="flex flex-wrap gap-2">
+              {campaign.status === 'DRAFT' && (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  disabled={actionLoading}
+                  className="btn-primary btn-sm"
+                >
+                  {actionLoading && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
+                  {actionLoading ? 'Starting...' : 'Start campaign'} <ArrowRight />
+                </button>
+              )}
+              {campaign.status === 'RUNNING' && (
+                <button
+                  type="button"
+                  onClick={handlePause}
+                  disabled={actionLoading}
+                  className="btn-ghost btn-sm"
+                >
+                  {actionLoading ? 'Pausing...' : 'Pause campaign'}
+                </button>
+              )}
+              {campaign.status === 'PAUSED' && (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  disabled={actionLoading}
+                  className="btn-primary btn-sm"
+                >
+                  {actionLoading ? 'Resuming...' : 'Resume campaign'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={actionLoading}
+                className="btn-ghost btn-sm"
+              >
+                Delete campaign
+              </button>
             </div>
-            <div>
-              <div className="text-sm font-medium text-neutral-700 mb-2">Body:</div>
-              <div className="px-4 py-3 bg-neutral-50 rounded-lg text-sm whitespace-pre-wrap font-mono">
-                {campaign.templateBody}
-              </div>
-            </div>
-          </div>
+          </section>
 
+          {/* Template */}
+          <section className="card-dark animate-in delay-2 p-5 sm:p-6">
+            <h2 className="text-sm font-semibold text-neutral-900 mb-3">Email subject</h2>
+            <div className="mb-4 rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 text-sm text-neutral-800 whitespace-pre-wrap">{campaign.subject}</div>
+
+            <h2 className="mt-6 text-sm font-semibold text-neutral-900 mb-3">Email body</h2>
+            <div className="rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 font-mono text-xs leading-relaxed text-neutral-700 whitespace-pre-wrap">{campaign.templateBody}</div>
+          </section>
+        </div>
+
+        <div className="mt-8 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           {/* Settings */}
-          <div className="bg-white border border-neutral-200 rounded-lg p-7 shadow-sm">
-            <h2 className="font-display text-lg font-semibold tracking-tight mb-4">Settings</h2>
-            <div className="grid gap-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-neutral-600">Include Resume:</span>
-                <span className="font-medium">{campaign.includeResume ? 'Yes' : 'No'}</span>
+          <section className="card-dark animate-in delay-3 p-5 sm:p-6">
+            <h2 className="text-sm font-semibold text-neutral-900 mb-4">Campaign settings</h2>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
+                <span className="text-sm text-neutral-600">Include resume</span>
+                <span className={`font-medium text-sm px-2.5 py-0.5 rounded-full border ${campaign.includeResume ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
+                  {campaign.includeResume ? 'Attached' : 'Not attached'}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-600">Delay Between Emails:</span>
-                <span className="font-medium">{campaign.delayBetweenEmails}s</span>
+              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
+                <span className="text-sm text-neutral-600">Delay between emails</span>
+                <span className="font-medium text-sm text-neutral-900">{campaign.delayBetweenEmails}s</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-600">Follow-ups Enabled:</span>
-                <span className="font-medium">{campaign.followUpEnabled ? 'Yes' : 'No'}</span>
+              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
+                <span className="text-sm text-neutral-600">Automatic follow-up</span>
+                <span className={`font-medium text-sm px-2.5 py-0.5 rounded-full border ${campaign.followUpEnabled ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
+                  {campaign.followUpEnabled ? `After ${campaign.followUpDays} days` : 'Off'}
+                </span>
               </div>
-              {campaign.followUpEnabled && (
-                <>
-                  <div className="flex justify-between">
-                    <span className="text-neutral-600">Follow-up After:</span>
-                    <span className="font-medium">{campaign.followUpDays} days</span>
-                  </div>
-                  {campaign.followUpTemplate && (
-                    <div className="mt-3">
-                      <div className="text-neutral-700 font-medium mb-2">Follow-up Template:</div>
-                      <div className="px-4 py-3 bg-neutral-50 rounded-lg whitespace-pre-wrap font-mono text-xs">
-                        {campaign.followUpTemplate}
-                      </div>
-                    </div>
-                  )}
-                </>
+              {campaign.followUpTemplate && (
+                <div className="mt-3">
+                  <h3 className="text-xs font-medium text-neutral-600 mb-2">Follow-up template</h3>
+                  <div className="rounded-xl border border-slate-200 bg-[#f8f6f1] p-3 font-mono text-xs text-neutral-700 whitespace-pre-wrap">{campaign.followUpTemplate}</div>
+                </div>
               )}
             </div>
-          </div>
+          </section>
 
           {/* Contacts */}
-          <div className="bg-white border border-neutral-200 rounded-lg p-7 shadow-sm">
-            <h2 className="font-display text-lg font-semibold tracking-tight mb-4">
-              Contacts ({campaign.contacts?.length || 0})
-            </h2>
+          <section className="card-dark animate-in delay-4 p-5 sm:p-6">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold text-neutral-900">Recipients ({campaign.contacts?.length || 0})</h2>
+            </div>
             {campaign.contacts && campaign.contacts.length > 0 ? (
               <div className="space-y-2">
                 {campaign.contacts.map((cc) => (
-                  <div key={cc.id} className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
-                    <div>
-                      <div className="font-medium text-sm">{cc.contact.fullName}</div>
-                      <div className="text-xs text-neutral-600">{cc.contact.email}</div>
+                  <div key={cc.id} className="card-compact animate-in flex items-center justify-between gap-3 p-3">
+                    <div className="grid size-8 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold text-neutral-600">
+                      {(cc.contact.fullName[0] ?? '?').toUpperCase()}
                     </div>
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      cc.status === 'SENT' ? 'bg-neutral-100 text-neutral-700' :
-                      cc.status === 'BOUNCED' ? 'bg-neutral-200 text-neutral-500' :
-                      cc.status === 'REPLIED' ? 'bg-neutral-200 text-neutral-700' :
-                      'bg-neutral-100 text-neutral-600'
-                    }`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="truncate text-sm font-medium text-neutral-900">{cc.contact.fullName}</div>
+                        {cc.status === 'SENT' && <span className="size-1.5 rounded-full bg-emerald-500" aria-label="Sent" />}
+                        {cc.status === 'BOUNCED' && <span className="size-1.5 rounded-full bg-rose-500" aria-label="Bounced" />}
+                        {cc.status === 'REPLIED' && <span className="size-1.5 rounded-full bg-sky-500" aria-label="Replied" />}
+                      </div>
+                      <div className="truncate text-xs text-neutral-500">{cc.contact.email}</div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${cc.status === 'SENT' ? 'bg-emerald-50 text-emerald-800' : cc.status === 'BOUNCED' ? 'bg-rose-50 text-rose-800' : cc.status === 'REPLIED' ? 'bg-sky-50 text-sky-800' : 'bg-neutral-50 text-neutral-700'}`}>
                       {cc.status}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-neutral-600 text-sm">No contacts added yet</p>
+              <div className="rounded-xl border border-dashed border-slate-300 bg-[#f8f6f1] p-6 text-center">
+                <span className="mx-auto grid size-12 place-items-center rounded-full bg-neutral-100 text-neutral-500" aria-hidden="true"><Glyph icon={Inbox} size={20} /></span>
+                <h3 className="mt-3 font-medium text-neutral-900">No contacts yet</h3>
+                <p className="mt-1 text-xs text-neutral-500">Add contacts to this campaign to start sending.</p>
+              </div>
             )}
-          </div>
+          </section>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

@@ -51,6 +51,51 @@ export default function App() {
     (window as unknown as { appNavigate?: (path: string, state?: unknown) => void }).appNavigate = navigate;
   });
 
+  // Smooth, accessible scroll reveals. Content stays visible when motion is
+  // reduced or IntersectionObserver is unavailable; otherwise sections marked
+  // with `data-reveal` fade/slide in as they enter the viewport.
+  useEffect(() => {
+    const root = document.documentElement;
+    const reveals = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]:not(.is-visible)"));
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduceMotion || typeof IntersectionObserver === "undefined") {
+      reveals().forEach((element) => element.classList.add("is-visible"));
+      return;
+    }
+
+    root.classList.add("reveal-enabled");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        });
+      },
+      { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }
+    );
+
+    let frame = 0;
+    const scan = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => reveals().forEach((element) => observer.observe(element)));
+    };
+    scan();
+
+    // Results and campaign cards appear after data loads, so watch for new
+    // nodes instead of only scanning the initial render.
+    const mutations = new MutationObserver(scan);
+    mutations.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      mutations.disconnect();
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [pathname, search]);
+
   const loadUser = useCallback(async () => {
     try {
       const result = await request<{ user: User }>("/auth/me");
@@ -214,7 +259,9 @@ export default function App() {
 
   return (
     <>
-      {renderPage()}
+      <div key={`${pathname}${search}`} className="page-enter">
+        {renderPage()}
+      </div>
       <Chatbot signedIn={Boolean(user)} />
     </>
   );
