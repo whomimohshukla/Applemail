@@ -14,6 +14,11 @@ export interface EmailAccount {
   createdAt: string;
 }
 
+export interface GmailOAuthConfig {
+  clientId: string | null;
+  redirectUri: string;
+}
+
 export async function getGmailAuthUrl(returnTo?: string): Promise<{ success: boolean; authUrl: string }> {
   const url = new URL(`${API_BASE}/integrations/gmail/auth`, window.location.origin);
   if (returnTo) url.searchParams.set('returnTo', returnTo);
@@ -29,7 +34,7 @@ export async function getGmailAuthUrl(returnTo?: string): Promise<{ success: boo
   return response.json();
 }
 
-export async function getEmailAccount(): Promise<{ connected: boolean; account?: EmailAccount }> {
+export async function getEmailAccount(): Promise<{ connected: boolean; account?: EmailAccount; oauth?: GmailOAuthConfig }> {
   const response = await fetch(`${API_BASE}/integrations/email`, {
     credentials: 'include',
   });

@@ -1,6 +1,22 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileText, MapPin, Phone, X } from "lucide-react";
+import {
+  Award,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Clock,
+  FileText,
+  FolderKanban,
+  GraduationCap,
+  HeartHandshake,
+  Languages,
+  MapPin,
+  Phone,
+  Users,
+  X,
+  type LucideIcon
+} from "lucide-react";
 import { Glyph } from "./Glyph.js";
 import {
   FacebookIcon,
@@ -11,6 +27,75 @@ import {
   XIcon
 } from "./Icons.js";
 import type { OutreachContact } from "../types/research.js";
+
+export type ContactOutCompanyDetails = {
+  name?: string | null;
+  url?: string | null;
+  domain?: string | null;
+  emailDomain?: string | null;
+  overview?: string | null;
+  type?: string | null;
+  size?: number | null;
+  country?: string | null;
+  revenue?: number | null;
+  foundedAt?: number | null;
+  industry?: string | null;
+  headquarter?: string | null;
+  website?: string | null;
+  logoUrl?: string | null;
+  specialties?: string[];
+  locations?: string[];
+};
+
+export type ContactOutExperience = {
+  title?: string | null;
+  company?: string | null;
+  location?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  current?: boolean;
+  description?: string | null;
+  linkedinUrl?: string | null;
+  domain?: string | null;
+};
+
+export type ContactOutEducation = {
+  school?: string | null;
+  degree?: string | null;
+  field?: string | null;
+  startYear?: string | null;
+  endYear?: string | null;
+};
+
+export type ContactOutDetails = {
+  fullName?: string | null;
+  headline?: string | null;
+  summary?: string | null;
+  location?: string | null;
+  country?: string | null;
+  industry?: string | null;
+  jobFunction?: string | null;
+  seniority?: string | null;
+  workStatus?: string | null;
+  followers?: number | null;
+  updatedAt?: string | null;
+  photoUrl?: string | null;
+  company?: ContactOutCompanyDetails | null;
+  skills?: string[];
+  languages?: { name?: string | null; proficiency?: string | null }[];
+  certifications?: { name?: string | null; authority?: string | null; license?: string | null; startYear?: number | null; endYear?: number | null }[];
+  projects?: { title?: string | null; description?: string | null; startYear?: number | null; endYear?: number | null }[];
+  publications?: { title?: string | null; url?: string | null; description?: string | null; publisher?: string | null; authors?: string[]; year?: number | null }[];
+  volunteering?: { role?: string | null; companyName?: string | null; companyUrl?: string | null; cause?: string | null; startYear?: number | null; endYear?: number | null }[];
+  experience?: ContactOutExperience[];
+  education?: ContactOutEducation[];
+  emails?: string[];
+  workEmails?: string[];
+  personalEmails?: string[];
+  phones?: string[];
+  workEmailStatus?: Record<string, string>;
+  contactAvailability?: { personalEmail?: boolean | null; workEmail?: boolean | null; phone?: boolean | null };
+};
 
 export type ContactOutProfile = {
   photoUrl?: string | null;
@@ -23,6 +108,7 @@ export type ContactOutProfile = {
   facebookUrl?: string | null;
   confidence?: number | null;
   verified?: boolean | null;
+  details?: ContactOutDetails | null;
 };
 
 function initials(name: string) {
@@ -79,10 +165,38 @@ function SocialLink({ href, label, children }: { href: string; label: string; ch
   );
 }
 
+function Chip({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "gold" }) {
+  const tones = {
+    neutral: "border-neutral-200 bg-white text-neutral-700",
+    sage: "border-[#d9e0cc] bg-[#eef1e6] text-[#4f5f3c]",
+    gold: "border-[#f0e2b4] bg-[#fdf6e3] text-[#7a6423]"
+  };
+  return <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${tones[tone]}`}>{children}</span>;
+}
+
+function Section({ icon, title, children }: { icon: LucideIcon; title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+        <Glyph icon={icon} size={12} /> {title}
+      </p>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+function dateRange(start?: string | number | null, end?: string | number | null, current?: boolean) {
+  const from = start ? String(start) : null;
+  const to = current ? "Present" : end ? String(end) : null;
+  if (from && to) return `${from} – ${to}`;
+  return from ?? to ?? null;
+}
+
 /**
  * Full person card shown when a decision-maker is clicked. Surfaces every
- * scraped field (role, email, phone, location, all socials, provenance) and
- * keeps brand icons in their original colors.
+ * scraped field (contact details, company, experience, education, skills,
+ * languages, certifications, projects, publications, volunteering, socials and
+ * provenance) and keeps brand icons in their original colors.
  */
 export function PersonModal({
   contact,
@@ -109,13 +223,36 @@ export function PersonModal({
   onFindEmail: () => void;
   onWrite: () => void;
 }) {
-  const location = profile?.location ?? companyLocation ?? null;
-  const company = profile?.company ?? companyName;
-  const website = profile?.websiteUrl ?? null;
+  const details = profile?.details ?? null;
+  const company = details?.company ?? null;
+  const location = profile?.location ?? details?.location ?? companyLocation ?? null;
+  const companyLabel = company?.name ?? profile?.company ?? companyName;
+  const website = profile?.websiteUrl ?? company?.website ?? company?.url ?? null;
   const linkedin = profile?.linkedinUrl ?? contact.linkedinUrl ?? null;
   const github = profile?.githubUrl ?? null;
   const twitter = profile?.twitterUrl ?? null;
   const facebook = profile?.facebookUrl ?? null;
+  const photo = photoUrl ?? profile?.photoUrl ?? details?.photoUrl ?? null;
+
+  const emails = [...new Set([
+    ...(contact.email ? [contact.email] : []),
+    ...(details?.workEmails ?? []),
+    ...(details?.personalEmails ?? []),
+    ...(details?.emails ?? [])
+  ])];
+  const phones = [...new Set([...(contact.phoneNumber ? [contact.phoneNumber] : []), ...(details?.phones ?? [])])];
+  const experience = details?.experience ?? [];
+  const education = details?.education ?? [];
+  const skills = details?.skills ?? [];
+  const languages = details?.languages ?? [];
+  const certifications = details?.certifications ?? [];
+  const projects = details?.projects ?? [];
+  const publications = details?.publications ?? [];
+  const volunteering = details?.volunteering ?? [];
+  const hasDeepProfile = Boolean(
+    details?.summary || company || experience.length || education.length || skills.length ||
+    languages.length || certifications.length || projects.length || publications.length || volunteering.length
+  );
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -134,7 +271,7 @@ export function PersonModal({
       aria-label={`${contact.fullName} profile`}
     >
       <div
-        className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl border border-neutral-200 bg-[#fbfaf6] shadow-2xl"
+        className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-neutral-200 bg-[#fbfaf6] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="relative border-b border-neutral-200 bg-white px-5 py-5 sm:px-6">
@@ -147,23 +284,20 @@ export function PersonModal({
             <Glyph icon={X} size={15} />
           </button>
           <div className="flex items-start gap-4 pr-8">
-            <Avatar name={contact.fullName} photoUrl={photoUrl} />
+            <Avatar name={contact.fullName} photoUrl={photo} />
             <div className="min-w-0 flex-1">
               <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">DECISION MAKER</p>
               <h2 className="mt-1 text-xl font-semibold tracking-[-.02em] text-neutral-900">{contact.fullName}</h2>
               <p className="mt-0.5 text-sm text-neutral-600">
-                {contact.position || "Senior team member"} · {company}
+                {details?.headline || contact.position || "Senior team member"} · {companyLabel}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {contact.emailVerified && (
-                  <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#4f5f3c]">Verified email</span>
-                )}
-                {contact.confidence !== null && (
-                  <span className="rounded-full border border-neutral-200 bg-white px-2 py-0.5 text-[10px] font-medium text-neutral-600">{contact.confidence}% confidence</span>
-                )}
-                <span className="rounded-full border border-neutral-200 bg-white px-2 py-0.5 text-[10px] font-medium text-neutral-600">
-                  {sourceLabel(contact.sourceProvider)}
-                </span>
+                {contact.emailVerified && <Chip tone="sage">Verified email</Chip>}
+                {contact.confidence !== null && <Chip>{contact.confidence}% confidence</Chip>}
+                <Chip>{sourceLabel(contact.sourceProvider)}</Chip>
+                {details?.seniority && <Chip tone="gold">{details.seniority}</Chip>}
+                {details?.workStatus && <Chip>{details.workStatus.replace(/_/g, " ")}</Chip>}
+                {typeof details?.followers === "number" && <Chip>{details.followers.toLocaleString()} followers</Chip>}
                 {location && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-neutral-200 bg-white px-2 py-0.5 text-[10px] font-medium text-neutral-600">
                     <Glyph icon={MapPin} size={11} /> {location}
@@ -180,9 +314,9 @@ export function PersonModal({
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
                 <GmailIcon className="size-3.5" /> Email
               </p>
-              {contact.email ? (
+              {emails.length > 0 ? (
                 <>
-                  <p className="mt-1 break-all text-sm font-medium text-neutral-900">{contact.email}</p>
+                  <p className="mt-1 break-all text-sm font-medium text-neutral-900">{emails[0]}</p>
                   <p className="mt-0.5 text-[10px] text-neutral-500">
                     {contact.emailSource === "manual" ? "Manual entry" : sourceLabel(contact.emailSource)}
                     {contact.emailVerified ? " · verified" : ""}
@@ -196,21 +330,214 @@ export function PersonModal({
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
                 <Glyph icon={Phone} size={12} /> Phone
               </p>
-              <p className="mt-1 text-sm font-medium text-neutral-900">{contact.phoneNumber || "Not provided"}</p>
+              <p className="mt-1 text-sm font-medium text-neutral-900">{phones[0] || "Not provided"}</p>
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
                 <Glyph icon={FileText} size={12} /> Role
               </p>
-              <p className="mt-1 text-sm font-medium text-neutral-900">{contact.position || "Senior team member"}</p>
+              <p className="mt-1 text-sm font-medium text-neutral-900">{details?.headline || contact.position || "Senior team member"}</p>
+              {details?.jobFunction && <p className="mt-0.5 text-[10px] text-neutral-500">{details.jobFunction}</p>}
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
                 <Glyph icon={MapPin} size={12} /> Location
               </p>
-              <p className="mt-1 text-sm font-medium text-neutral-900">{location || "Not provided"}</p>
+              <p className="mt-1 text-sm font-medium text-neutral-900">{[location, details?.country].filter(Boolean).join(", ") || "Not provided"}</p>
             </div>
           </div>
+
+          {details?.summary && (
+            <Section icon={FileText} title="About">
+              <p className="text-xs leading-6 text-neutral-700">{details.summary}</p>
+            </Section>
+          )}
+
+          {company && (
+            <Section icon={Building2} title="Company">
+              <div className="rounded-xl border border-neutral-200 bg-white p-3">
+                <div className="flex items-start gap-3">
+                  {company.logoUrl && !/linkedin\.com|licdn\.com/i.test(company.logoUrl) ? (
+                    <img src={company.logoUrl} alt="" className="size-10 shrink-0 rounded-lg border border-neutral-200 object-contain p-1" referrerPolicy="no-referrer" />
+                  ) : (
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-neutral-900 text-[11px] font-bold text-white">{initials(company.name ?? companyLabel)}</span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-neutral-900">{company.name ?? companyLabel}</p>
+                    <p className="truncate text-[11px] text-neutral-500">
+                      {[company.industry, company.size ? `${company.size} people` : "", company.country].filter(Boolean).join(" · ") || "Company profile"}
+                    </p>
+                  </div>
+                  {(company.website || company.url) && (
+                    <a href={company.website ?? company.url ?? "#"} target="_blank" rel="noreferrer" className="shrink-0 rounded-md border border-neutral-200 px-2 py-1 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#f4f6ee]">Website</a>
+                  )}
+                </div>
+                {company.overview && <p className="mt-2 text-xs leading-5 text-neutral-600">{company.overview}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {company.type && <Chip>{company.type}</Chip>}
+                  {company.foundedAt && <Chip>Founded {company.foundedAt}</Chip>}
+                  {company.headquarter && <Chip>{company.headquarter}</Chip>}
+                  {company.specialties?.slice(0, 6).map((item) => <Chip key={item} tone="sage">{item}</Chip>)}
+                </div>
+              </div>
+            </Section>
+          )}
+
+          {experience.length > 0 && (
+            <Section icon={Briefcase} title="Experience">
+              <ul className="grid gap-2">
+                {experience.slice(0, 6).map((item, index) => (
+                  <li key={`${item.title}-${item.company}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-xs font-semibold text-neutral-900">{item.title ?? "Role"}{item.company ? ` · ${item.company}` : ""}</p>
+                      {dateRange(item.startDate, item.endDate, item.current) && (
+                        <span className="text-[10px] font-medium tabular-nums text-neutral-500">{dateRange(item.startDate, item.endDate, item.current)}</span>
+                      )}
+                    </div>
+                    {item.location && <p className="mt-0.5 text-[10px] text-neutral-500">{item.location}</p>}
+                    {item.description && <p className="mt-1 text-[11px] leading-5 text-neutral-600">{item.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {education.length > 0 && (
+            <Section icon={GraduationCap} title="Education">
+              <ul className="grid gap-2">
+                {education.map((item, index) => (
+                  <li key={`${item.school}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-xs font-semibold text-neutral-900">{item.school ?? "School"}</p>
+                      {dateRange(item.startYear, item.endYear) && <span className="text-[10px] tabular-nums text-neutral-500">{dateRange(item.startYear, item.endYear)}</span>}
+                    </div>
+                    {(item.degree || item.field) && <p className="mt-0.5 text-[10px] text-neutral-500">{[item.degree, item.field].filter(Boolean).join(" · ")}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {skills.length > 0 && (
+            <Section icon={Award} title="Skills">
+              <div className="flex flex-wrap gap-1.5">
+                {skills.map((skill) => <Chip key={skill} tone="sage">{skill}</Chip>)}
+              </div>
+            </Section>
+          )}
+
+          {languages.length > 0 && (
+            <Section icon={Languages} title="Languages">
+              <div className="flex flex-wrap gap-1.5">
+                {languages.map((language, index) => (
+                  <Chip key={`${language.name}-${index}`}>
+                    {language.name}{language.proficiency ? ` · ${language.proficiency}` : ""}
+                  </Chip>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {certifications.length > 0 && (
+            <Section icon={Award} title="Certifications">
+              <ul className="grid gap-2">
+                {certifications.map((item, index) => (
+                  <li key={`${item.name}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <p className="text-xs font-semibold text-neutral-900">{item.name ?? "Certification"}</p>
+                    <p className="mt-0.5 text-[10px] text-neutral-500">
+                      {[item.authority, item.license ? `License ${item.license}` : "", dateRange(item.startYear, item.endYear)].filter(Boolean).join(" · ")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {projects.length > 0 && (
+            <Section icon={FolderKanban} title="Projects">
+              <ul className="grid gap-2">
+                {projects.map((item, index) => (
+                  <li key={`${item.title}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-xs font-semibold text-neutral-900">{item.title ?? "Project"}</p>
+                      {dateRange(item.startYear, item.endYear) && <span className="text-[10px] tabular-nums text-neutral-500">{dateRange(item.startYear, item.endYear)}</span>}
+                    </div>
+                    {item.description && <p className="mt-1 text-[11px] leading-5 text-neutral-600">{item.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {publications.length > 0 && (
+            <Section icon={BookOpen} title="Publications">
+              <ul className="grid gap-2">
+                {publications.map((item, index) => (
+                  <li key={`${item.title}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <p className="text-xs font-semibold text-neutral-900">
+                      {item.url ? <a className="underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-600" href={item.url} target="_blank" rel="noreferrer">{item.title ?? "Publication"}</a> : item.title ?? "Publication"}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-neutral-500">
+                      {[item.publisher, item.year ? String(item.year) : "", item.authors?.slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
+                    </p>
+                    {item.description && <p className="mt-1 text-[11px] leading-5 text-neutral-600">{item.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {volunteering.length > 0 && (
+            <Section icon={HeartHandshake} title="Volunteering">
+              <ul className="grid gap-2">
+                {volunteering.map((item, index) => (
+                  <li key={`${item.role}-${index}`} className="rounded-xl border border-neutral-200 bg-white p-3">
+                    <p className="text-xs font-semibold text-neutral-900">{item.role ?? "Volunteer"}{item.companyName ? ` · ${item.companyName}` : ""}</p>
+                    <p className="mt-0.5 text-[10px] text-neutral-500">
+                      {[item.cause, dateRange(item.startYear, item.endYear)].filter(Boolean).join(" · ")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {(details?.contactAvailability || emails.length > 1 || phones.length > 1 || Object.keys(details?.workEmailStatus ?? {}).length > 0) && (
+            <Section icon={Users} title="Contact availability">
+              <div className="rounded-xl border border-neutral-200 bg-white p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {details?.contactAvailability?.workEmail !== null && details?.contactAvailability?.workEmail !== undefined && (
+                    <Chip tone={details.contactAvailability.workEmail ? "sage" : "neutral"}>Work email {details.contactAvailability.workEmail ? "available" : "unavailable"}</Chip>
+                  )}
+                  {details?.contactAvailability?.personalEmail !== null && details?.contactAvailability?.personalEmail !== undefined && (
+                    <Chip tone={details.contactAvailability.personalEmail ? "sage" : "neutral"}>Personal email {details.contactAvailability.personalEmail ? "available" : "unavailable"}</Chip>
+                  )}
+                  {details?.contactAvailability?.phone !== null && details?.contactAvailability?.phone !== undefined && (
+                    <Chip tone={details.contactAvailability.phone ? "sage" : "neutral"}>Phone {details.contactAvailability.phone ? "available" : "unavailable"}</Chip>
+                  )}
+                </div>
+                {emails.length > 1 && (
+                  <div className="mt-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">All emails</p>
+                    <ul className="mt-1 grid gap-1">
+                      {emails.map((email) => (
+                        <li key={email} className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-700">
+                          <span className="break-all">{email}</span>
+                          {details?.workEmailStatus?.[email] && <Chip tone="sage">{details.workEmailStatus[email]}</Chip>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {phones.length > 1 && (
+                  <div className="mt-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">All phones</p>
+                    <p className="mt-1 text-[11px] text-neutral-700">{phones.join(" · ")}</p>
+                  </div>
+                )}
+              </div>
+            </Section>
+          )}
 
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Links</p>
@@ -256,6 +583,18 @@ export function PersonModal({
                 </a>
               )}
             </div>
+          )}
+
+          {details?.updatedAt && (
+            <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+              <Glyph icon={Clock} size={10} /> ContactOut profile updated {details.updatedAt}
+            </p>
+          )}
+
+          {!hasDeepProfile && !details && (
+            <p className="rounded-xl border border-dashed border-neutral-300 bg-[#fffdf9] px-4 py-3 text-xs leading-5 text-neutral-500">
+              ContactOut has not returned a full profile for this person yet. Use “Find work email” to enrich them.
+            </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-4">

@@ -4,7 +4,7 @@ import { SiteHeader } from "../components/SiteHeader.js";
 import { GmailConnectButton } from "../components/GmailConnectButton.js";
 import { Glyph } from "../components/Glyph.js";
 import { CompanyLogo } from "../components/CompanyLogo.js";
-import { PersonModal } from "../components/PersonModal.js";
+import { PersonModal, type ContactOutDetails } from "../components/PersonModal.js";
 import { PromptEditor } from "../components/PromptEditor.js";
 import {
   ArrowLeft,
@@ -156,6 +156,7 @@ type ContactOutSource = {
   source?: string | null;
   creditsUsed?: number | null;
   creditsRemaining?: number | null;
+  details?: ContactOutDetails | null;
 };
 
 type ContactSourceData = {
@@ -213,6 +214,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
   const [leads, setLeads] = useState<CompanyLead[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [page, setPage] = useState(1);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -367,6 +369,24 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
       return matchesStatus && matchesQuery;
     });
   }, [leads, query, statusFilter]);
+
+  const COMPANIES_PER_PAGE = 10;
+  const pageCount = Math.max(1, Math.ceil(filteredLeads.length / COMPANIES_PER_PAGE));
+  const currentPage = Math.min(page, pageCount);
+  const pagedLeads = useMemo(
+    () => filteredLeads.slice((currentPage - 1) * COMPANIES_PER_PAGE, currentPage * COMPANIES_PER_PAGE),
+    [filteredLeads, currentPage]
+  );
+
+  // A new search or status filter starts from the first page again.
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter]);
+
+  function goToPage(next: number) {
+    setPage(Math.max(1, Math.min(pageCount, next)));
+    document.getElementById("companies-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   const selectedContact = detail?.contacts.find((contact) => contact.id === selectedContactId) ?? null;
   const contactSourceData = getContactSourceData(selectedContact);
@@ -645,7 +665,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
             <option value="ALL">All statuses</option>
             {statuses.map((status) => <option value={status} key={status}>{statusNames[status]}</option>)}
           </select>
-          <span className="ml-auto text-sm font-medium text-slate-500">{filteredLeads.length} companies</span>
+          <span className="ml-auto text-sm font-medium text-slate-500">
+            Showing {filteredLeads.length === 0 ? 0 : (currentPage - 1) * COMPANIES_PER_PAGE + 1}–{Math.min(currentPage * COMPANIES_PER_PAGE, filteredLeads.length)} of {filteredLeads.length} companies
+          </span>
         </div>
 
         {loading ? (
@@ -667,8 +689,8 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
             {!leads.length && <button className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-neutral-900 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800" onClick={() => navigate("/workspace")}>Start company research</button>}
           </div>
         ) : (
-          <ul className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {filteredLeads.map((lead, index) => {
+          <ul id="companies-list" className="mt-4 grid scroll-mt-24 grid-cols-1 gap-3 lg:grid-cols-2">
+            {pagedLeads.map((lead, index) => {
               const intel = lead.enrichment ?? null;
               return (
               <li key={lead.id} data-reveal style={{ transitionDelay: `${(index % 4) * 55}ms` }} className="card-dark border-dark flex min-w-0 flex-col overflow-hidden p-0">
@@ -725,6 +747,42 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
               );
             })}
           </ul>
+        )}
+
+        {!loading && filteredLeads.length > 0 && pageCount > 1 && (
+          <nav className="mt-6 flex flex-wrap items-center justify-center gap-2" aria-label="Company pages">
+            <button
+              type="button"
+              onClick={() => goToPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              className="btn-ghost btn-sm disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Previous
+            </button>
+            {pageCount <= 8 ? (
+              Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => goToPage(pageNumber)}
+                  aria-current={pageNumber === currentPage ? "page" : undefined}
+                  className={`${pageNumber === currentPage ? "btn-primary" : "btn-ghost"} btn-sm !min-w-10`}
+                >
+                  {pageNumber}
+                </button>
+              ))
+            ) : (
+              <span className="px-3 text-sm font-medium text-neutral-600">Page {currentPage} of {pageCount}</span>
+            )}
+            <button
+              type="button"
+              onClick={() => goToPage(currentPage + 1)}
+              disabled={currentPage === pageCount}
+              className="btn-ghost btn-sm disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+            </button>
+          </nav>
         )}
       </section>
 
@@ -1191,19 +1249,30 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               </div>
                               <div className="flex items-start gap-2">
                                 <dt className="mt-0.5 text-neutral-400"><Glyph icon={Building2} size={13} /></dt>
-                                <dd className="min-w-0 flex-1 truncate font-medium text-neutral-800">{contactOutSource?.company ?? detail.lead.name}</dd>
+                                <dd className="min-w-0 flex-1 truncate font-medium text-neutral-800">{contactOutSource?.details?.company?.name ?? contactOutSource?.company ?? detail.lead.name}</dd>
                               </div>
                               <div className="flex items-start gap-2">
                                 <dt className="mt-0.5 text-neutral-400"><Glyph icon={MapPin} size={13} /></dt>
-                                <dd className="min-w-0 flex-1 truncate text-neutral-700">{contactOutSource?.location ?? detail.lead.location ?? "Location not provided"}</dd>
+                                <dd className="min-w-0 flex-1 truncate text-neutral-700">{contactOutSource?.details?.location ?? contactOutSource?.location ?? detail.lead.location ?? "Location not provided"}</dd>
                               </div>
-                              {selectedContact.phoneNumber && (
+                              {(selectedContact.phoneNumber || contactOutSource?.details?.phones?.[0]) && (
                                 <div className="flex items-start gap-2">
                                   <dt className="mt-0.5 text-neutral-400"><Glyph icon={Phone} size={13} /></dt>
-                                  <dd className="min-w-0 flex-1 truncate font-medium text-neutral-800">{selectedContact.phoneNumber}</dd>
+                                  <dd className="min-w-0 flex-1 truncate font-medium text-neutral-800">{selectedContact.phoneNumber || contactOutSource?.details?.phones?.[0]}</dd>
                                 </div>
                               )}
                             </dl>
+
+                            {contactOutSource?.details?.summary && (
+                              <p className="mt-3 line-clamp-4 border-t border-neutral-100 pt-3 text-[11px] leading-5 text-neutral-600">{contactOutSource.details.summary}</p>
+                            )}
+                            {(contactOutSource?.details?.skills?.length ?? 0) > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {contactOutSource?.details?.skills?.slice(0, 6).map((skill) => (
+                                  <span key={skill} className="rounded-md bg-[#eef1e6] px-1.5 py-0.5 text-[10px] font-medium text-[#4f5f3c]">{skill}</span>
+                                ))}
+                              </div>
+                            )}
 
                             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-neutral-100 pt-3">
                               {[
@@ -1243,6 +1312,14 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               <a className="mt-2 block truncate text-[10px] font-medium text-[#4f5f3c] underline decoration-[#c3d1ab] underline-offset-2" href={detail.lead.website} target="_blank" rel="noreferrer">
                                 {companyHost(detail.lead.website)}
                               </a>
+                            )}
+                            {((detailIntel?.technologies?.length ?? 0) > 0 || detailIntel?.foundedYear) && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {detailIntel?.foundedYear && <span className="rounded-md border border-neutral-200 bg-[#fbfaf6] px-1.5 py-0.5 text-[9px] font-medium text-neutral-600">Founded {detailIntel.foundedYear}</span>}
+                                {detailIntel?.technologies?.slice(0, 4).map((technology) => (
+                                  <span key={technology} className="rounded-md border border-neutral-200 bg-[#fbfaf6] px-1.5 py-0.5 text-[9px] font-medium text-neutral-600">{technology}</span>
+                                ))}
+                              </div>
                             )}
                           </div>
                         </aside>
@@ -1289,7 +1366,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           ) : !detail.emailAccount ? (
                             <div className="rounded-xl border border-[#e9d9a6] bg-[#fdf6e3] p-4">
                               <p className="text-sm font-semibold text-[#6b5618]">Connect Gmail to send</p>
-                              <p className="mt-1 text-xs leading-5 text-[#7a6423]">AppleMail sends from your own Gmail account and schedules the follow-up automatically. You will come straight back to this person.</p>
+                              <p className="mt-1 text-xs leading-5 text-[#7a6423]">ApplyEmail sends from your own Gmail account and schedules the follow-up automatically. You will come straight back to this person.</p>
                               <div className="mt-3">
                                 <GmailConnectButton returnTo={`/companies?lead=${encodeURIComponent(detail.lead.id)}&contact=${encodeURIComponent(selectedContact.id)}`} />
                               </div>

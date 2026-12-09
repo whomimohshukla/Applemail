@@ -47,3 +47,7 @@ export async function uploadFile<T>(path: string, file: File, modelId: string): 
 }
 
 export const authUrl = (provider: "google" | "linkedin") => `${api}/auth/${provider}`;
+
+/** Connect another sign-in provider to the account that is already signed in. */
+export const linkAuthUrl = (provider: "google" | "linkedin") =>
+  `${api}/auth/${provider}?link=1&returnTo=/settings`;
