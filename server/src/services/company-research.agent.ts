@@ -9,6 +9,7 @@ import {
 } from "./research.schemas.js";
 import { companyMatches, normalizeCompanyName } from "./company-identity.service.js";
 import {
+  configuredSearchProviders,
   getWebSearchErrorMessage,
   isWebSearchConfigured,
   searchWeb,
@@ -19,9 +20,10 @@ import {
   type WebSearchResult
 } from "./web-search.service.js";
 
-const modelResponseSchema = z.object({
-  companies: z.array(z.unknown()).max(30)
-});
+const modelResponseSchema = z.union([
+  z.object({ companies: z.array(z.unknown()).max(30) }),
+  z.array(z.unknown()).max(30).transform((companies) => ({ companies }))
+]);
 
 export type SearchEvidence = WebSearchResult;
 
@@ -73,7 +75,10 @@ export function getResearchSynthesisErrorMessage(error: ResearchSynthesisError) 
  * chain so it inherits TinyFish → Steel → Tavily resilience.
  */
 export async function searchTavily(query: string): Promise<SearchEvidence[]> {
-  const outcome = await searchWeb(query, { limit: 8 });
+  const outcome = await searchWeb(query, {
+    limit: 8,
+    purpose: "Find senior decision-makers and verified contact details so the user can send a personal outreach email."
+  });
   return outcome.results;
 }
 
@@ -97,12 +102,69 @@ function dedupeQueries(queries: string[], limit: number) {
     .slice(0, limit);
 }
 
+// Search APIs default to the US. When the user names a country (or a city we
+// recognize) we pass its ISO code so results are localized to their market.
+const COUNTRY_HINTS: Record<string, string> = {
+  "united states": "US", usa: "US", "new york": "US", "san francisco": "US", "bay area": "US",
+  seattle: "US", austin: "US", boston: "US", "los angeles": "US", chicago: "US", denver: "US", miami: "US",
+  "united kingdom": "GB", uk: "GB", england: "GB", london: "GB", manchester: "GB", edinburgh: "GB",
+  germany: "DE", deutschland: "DE", berlin: "DE", munich: "DE", "münchen": "DE", hamburg: "DE", cologne: "DE", frankfurt: "DE",
+  france: "FR", paris: "FR", netherlands: "NL", amsterdam: "NL", spain: "ES", madrid: "ES", barcelona: "ES",
+  italy: "IT", milan: "IT", rome: "IT", sweden: "SE", stockholm: "SE", norway: "NO", oslo: "NO",
+  denmark: "DK", copenhagen: "DK", finland: "FI", helsinki: "FI", ireland: "IE", dublin: "IE",
+  poland: "PL", warsaw: "PL", portugal: "PT", lisbon: "PT", switzerland: "CH", zurich: "CH", geneva: "CH",
+  austria: "AT", vienna: "AT", belgium: "BE", brussels: "BE", "czech republic": "CZ", czechia: "CZ", prague: "CZ",
+  estonia: "EE", tallinn: "EE", lithuania: "LT", vilnius: "LT", ukraine: "UA", kyiv: "UA", kiev: "UA",
+  israel: "IL", "tel aviv": "IL", india: "IN", bangalore: "IN", bengaluru: "IN", mumbai: "IN", delhi: "IN", hyderabad: "IN",
+  "united arab emirates": "AE", uae: "AE", dubai: "AE", singapore: "SG", canada: "CA", toronto: "CA", vancouver: "CA", montreal: "CA",
+  australia: "AU", sydney: "AU", melbourne: "AU", "new zealand": "NZ", auckland: "NZ", japan: "JP", tokyo: "JP",
+  "south korea": "KR", seoul: "KR", china: "CN", beijing: "CN", shanghai: "CN", brazil: "BR", "são paulo": "BR", "sao paulo": "BR",
+  mexico: "MX", "mexico city": "MX", argentina: "AR", "buenos aires": "AR", "south africa": "ZA", "cape town": "ZA", johannesburg: "ZA",
+  nigeria: "NG", lagos: "NG", kenya: "KE", nairobi: "KE", turkey: "TR", istanbul: "TR", greece: "GR", athens: "GR",
+  romania: "RO", bucharest: "RO", hungary: "HU", budapest: "HU", bulgaria: "BG", sofia: "BG"
+};
+
+function inferSearchLocation(...values: Array<string | string[] | undefined>) {
+  const haystack = values
+    .flat()
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .join(" ")
+    .toLowerCase();
+  if (!haystack) return undefined;
+  for (const [hint, code] of Object.entries(COUNTRY_HINTS)) {
+    if (new RegExp(`(^|[^a-z])${hint.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`, "i").test(haystack)) {
+      return code;
+    }
+  }
+  return undefined;
+}
+
+/** Run async work in small batches instead of firing every query at once. */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function run() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await worker(items[index]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()));
+  return results;
+}
+
 function buildSearchQueries(input: {
   profile: ResumeProfile;
   prompt: string;
   filters: ResearchFilters;
   exclude?: ExcludedCompany[];
   variant?: number;
+  seed?: number;
 }) {
   const industries = input.filters.industries.length > 0
     ? input.filters.industries
@@ -115,33 +177,61 @@ function buildSearchQueries(input: {
   const locationFocus = locations.slice(0, 2).join(" ");
   const skillFocus = skills.join(" ");
   const alreadySeen = (input.exclude ?? []).slice(0, 3).map((company) => company.name).join(" ");
+  // Keep the user's intent at the front of the query without letting a long
+  // prompt push the industry, location and skills out of the search window.
+  const promptFocus = input.prompt.replace(/\s+/g, " ").trim().slice(0, 140);
+  const variant = input.variant ?? 0;
+  const offset = (input.seed ?? 0) + variant * 3;
 
-  const coreQueries = [
-    `${input.prompt} ${skillFocus} real product companies ${locationFocus}`,
-    `${industryFocus} product startups early stage companies ${locationFocus}`,
-    `site:wellfound.com/company ${industryFocus} startup ${locationFocus}`,
-    `site:ycombinator.com/companies ${industryFocus} ${skillFocus}`,
-    `(site:jobs.ashbyhq.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:wellfound.com/jobs) ${skillFocus} ${industryFocus} ${locationFocus}`,
-    `${industryFocus} startup company careers open roles remote ${skillFocus} ${locationFocus}`,
-    `${industryFocus} startup founder CEO co-founder interview ${locationFocus}`,
-    `site:linkedin.com/company ${industryFocus} company ${locationFocus}`
+  // Every run rotates through a different slice of this pool. The same prompt
+  // therefore explores new angles (and new result pages) instead of returning
+  // the same companies forever.
+  const rolePool = [
+    `${promptFocus} ${industryFocus} ${locationFocus} ${skillFocus} companies`,
+    `${industryFocus} ${skillFocus} product startups ${locationFocus}`,
+    `${industryFocus} startups hiring ${skillFocus} ${locationFocus}`,
+    `${industryFocus} early stage companies ${skillFocus} remote ${locationFocus}`
+  ];
+  const directoryPool = [
+    `site:wellfound.com/company ${industryFocus} ${locationFocus}`,
+    `site:ycombinator.com/companies ${industryFocus} ${locationFocus}`,
+    `site:linkedin.com/company ${industryFocus} ${locationFocus}`,
+    `site:producthunt.com ${industryFocus} ${locationFocus}`,
+    `${industryFocus} startup directory companies ${locationFocus}`
+  ];
+  const fundingPool = [
+    `${industryFocus} startup raises seed series A ${locationFocus} site:techcrunch.com`,
+    `${industryFocus} startup funding round investors ${locationFocus}`,
+    `${industryFocus} funded startup ${locationFocus} crunchbase`,
+    `${industryFocus} venture backed companies ${locationFocus} 2026`
+  ];
+  const socialPool = [
+    `site:x.com ${industryFocus} startup founder ${locationFocus}`,
+    `site:twitter.com ${industryFocus} startup founder ${locationFocus}`,
+    `site:linkedin.com/posts ${industryFocus} founder hiring ${locationFocus}`,
+    `${industryFocus} founder interview ${locationFocus} startup`
+  ];
+  const hiringPool = [
+    `site:jobs.ashbyhq.com ${skillFocus} ${locationFocus}`,
+    `site:boards.greenhouse.io ${skillFocus} ${locationFocus}`,
+    `site:jobs.lever.co ${skillFocus} ${locationFocus}`,
+    `${industryFocus} careers full stack engineer remote ${locationFocus}`,
+    `site:wellfound.com/jobs ${skillFocus} ${locationFocus}`
   ];
 
-  // Extra angles surface *different* companies on repeat searches and gather
-  // funding / founder / company-profile intelligence for richer cards.
-  const discoveryQueries = [
-    `${industryFocus} seed series A startup raises funding ${locationFocus} site:techcrunch.com`,
-    `${industryFocus} company founder CEO linkedin ${locationFocus} site:linkedin.com`,
-    `site:ycombinator.com/companies ${industryFocus} founders funding batch`,
-    `${industryFocus} ${skillFocus} funded startups ${locationFocus} site:producthunt.com`,
-    alreadySeen
-      ? `${industryFocus} companies like ${alreadySeen} but different ${locationFocus}`
-      : `${industryFocus} lesser known startups ${locationFocus}`
-  ];
+  const pick = (pool: string[], count: number) =>
+    Array.from({ length: Math.min(count, pool.length) }, (_, index) => pool[(offset + index) % pool.length]!);
 
-  const queries = (input.variant ?? 0) === 0
-    ? coreQueries
-    : [...coreQueries.slice(2), ...discoveryQueries];
+  const queries = [
+    // The prompt-grounded query always leads; the rest rotate per run.
+    rolePool[0]!,
+    ...pick(rolePool.slice(1), 1),
+    ...pick(directoryPool, 2),
+    ...pick(fundingPool, 2),
+    ...pick(socialPool, 1),
+    ...pick(hiringPool, alreadySeen ? 0 : 1),
+    ...(alreadySeen ? [`${industryFocus} companies like ${alreadySeen} but different ${locationFocus}`] : [])
+  ];
 
   return dedupeQueries(
     queries.map((query) => sanitizeSearchQuery(query, input.profile)),
@@ -178,6 +268,63 @@ function parseJsonResponse(content: string) {
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+/**
+ * Models often return numbers as strings or omit display-only fields.
+ * Coerce the common cases so one sloppy field does not silently discard an
+ * otherwise valid company.
+ */
+function coerceCandidate(raw: unknown): unknown {
+  const record = asRecord(raw);
+  if (!record) return raw;
+  const out: Record<string, unknown> = { ...record };
+
+  if (typeof out.website === "string" && out.website.trim() && !/^https?:\/\//i.test(out.website.trim())) {
+    out.website = `https://${out.website.trim()}`;
+  }
+  if (typeof out.industry !== "string") out.industry = "";
+  if (typeof out.location !== "string") out.location = "";
+
+  if (typeof out.score === "string") {
+    const parsed = Number(out.score.replace(/[^\d.]/g, ""));
+    if (Number.isFinite(parsed)) out.score = Math.max(0, Math.min(100, Math.round(parsed)));
+  }
+
+  if (out.teamSize === "" || /^unknown$/i.test(String(out.teamSize ?? ""))) {
+    out.teamSize = null;
+  } else if (typeof out.teamSize === "string") {
+    const parsed = Number(out.teamSize.replace(/[^\d]/g, ""));
+    out.teamSize = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+
+  if (typeof out.remoteFriendly === "string") {
+    const value = out.remoteFriendly.toLowerCase();
+    out.remoteFriendly = /^(true|yes|remote)$/.test(value)
+      ? true
+      : /^(false|no|onsite|office)$/.test(value)
+        ? false
+        : null;
+  }
+
+  if (out.evidence && !Array.isArray(out.evidence)) out.evidence = [out.evidence];
+
+  if (typeof out.description !== "string" || !out.description.trim()) {
+    out.description = typeof out.name === "string" && out.name.trim()
+      ? `${out.name.trim()} is a company you could work with.`
+      : "Company";
+  }
+  if (typeof out.fitReason !== "string" || !out.fitReason.trim()) {
+    out.fitReason = "The company's work appears relevant to the skills and roles in your resume.";
+  }
+
+  return out;
+}
+
 function evidenceUrlKey(value: string) {
   const url = new URL(value);
   url.hash = "";
@@ -212,9 +359,13 @@ function emptyEnrichment(): CompanyEnrichment {
     ycUrl: null,
     wellfoundUrl: null,
     linkedinUrl: null,
+    twitterUrl: null,
+    crunchbaseUrl: null,
     careersUrl: null,
     jobBoardUrls: [],
     founders: [],
+    foundedYear: null,
+    technologies: [],
     hiringSignals: null,
     matchReasons: []
   };
@@ -233,9 +384,13 @@ export function normalizeEnrichment(raw: Partial<CompanyEnrichment> | undefined 
     ycUrl: raw.ycUrl ?? base.ycUrl,
     wellfoundUrl: raw.wellfoundUrl ?? base.wellfoundUrl,
     linkedinUrl: raw.linkedinUrl ?? base.linkedinUrl,
+    twitterUrl: raw.twitterUrl ?? base.twitterUrl,
+    crunchbaseUrl: raw.crunchbaseUrl ?? base.crunchbaseUrl,
     careersUrl: raw.careersUrl ?? base.careersUrl,
     jobBoardUrls: raw.jobBoardUrls ?? base.jobBoardUrls,
     founders: raw.founders ?? base.founders,
+    foundedYear: raw.foundedYear ?? base.foundedYear,
+    technologies: raw.technologies ?? base.technologies,
     hiringSignals: raw.hiringSignals ?? base.hiringSignals,
     matchReasons: raw.matchReasons ?? base.matchReasons
   };
@@ -263,28 +418,71 @@ export async function researchCompanies(input: {
   const emitStage = (stage: ResearchStage, message: string) => emit({ type: "stage", stage, message });
 
   const excluded = input.excludeCompanies ?? [];
+  const searchLocation = inferSearchLocation(input.filters.locations, input.profile.location);
+  // Rotate query angles per run so the same brief explores new ground.
+  const runSeed = Math.floor(Math.random() * 997);
   // Ask for a buffer so companies already seen can be dropped while still
   // filling the requested result count with genuinely new matches.
   const requestedCount = Math.min(30, Math.max(input.filters.resultLimit + 8, 12));
 
   const attempts: ProviderAttempt[] = [];
   const providersUsed = new Set<WebSearchProvider>();
+  const providerFailures = new Map<WebSearchProvider, number>();
   let lastSearchError: WebSearchError | null = null;
 
+  // If a provider fails twice in one run, stop sending it more work so the
+  // remaining queries fail over quickly instead of waiting on the same outage.
+  function providersForSearch() {
+    const configured = configuredSearchProviders();
+    const healthy = configured.filter((provider) => (providerFailures.get(provider) ?? 0) < 2);
+    return healthy.length > 0 ? healthy : configured;
+  }
+
+  function recordProviderAttempts(list: ProviderAttempt[]) {
+    for (const attempt of list) {
+      if (attempt.ok) {
+        providerFailures.set(attempt.provider, 0);
+        continue;
+      }
+      const previous = providerFailures.get(attempt.provider) ?? 0;
+      const failures = previous +
+        (attempt.error === "network_error" || attempt.error === "provider_unavailable" ? 2 : 1);
+      providerFailures.set(attempt.provider, failures);
+      console.warn(`[research] ${attempt.provider} failed (${attempt.error ?? "unknown"}) after ${attempt.durationMs}ms.`);
+      if (previous < 2 && failures >= 2) {
+        emitStage("fallback", `${attempt.provider} is struggling — prioritizing the other live-search providers for the rest of this run…`);
+      }
+    }
+  }
+
   async function collectEvidence(variant: number) {
-    const queries = buildSearchQueries({ ...input, exclude: excluded, variant });
+    const queries = buildSearchQueries({ ...input, exclude: excluded, variant, seed: runSeed });
     emitStage("searching", variant === 0
       ? `Searching live sources with ${queries.length} targeted queries…`
       : "Re-searching from fresh angles to avoid companies you already saw…");
 
-    const searchResults = await Promise.all(queries.map(async (query) => {
+    // Keep provider load bounded: eight browser searches at once is what made
+    // every provider time out together in earlier runs.
+    const searchResults = await mapWithConcurrency(queries, 4, async (query) => {
       try {
-        const outcome = await searchWeb(query, { limit: 8 });
+        const outcome = await searchWeb(query, {
+          limit: 8,
+          purpose: input.prompt,
+          location: searchLocation,
+          language: "en",
+          page: variant,
+          providers: providersForSearch()
+        });
         for (const attempt of outcome.attempts) {
           attempts.push(attempt);
           emit({ type: "provider", attempt });
           if (attempt.ok) providersUsed.add(attempt.provider);
         }
+        if (outcome.cached && outcome.provider) {
+          providersUsed.add(outcome.provider);
+          emitStage("fallback", "Live search is unavailable right now — reusing a recent cached result for this query…");
+        }
+        recordProviderAttempts(outcome.attempts);
         return outcome.results;
       } catch (error) {
         if (error instanceof WebSearchError) {
@@ -293,6 +491,7 @@ export async function researchCompanies(input: {
             attempts.push(attempt);
             emit({ type: "provider", attempt });
           }
+          recordProviderAttempts(error.attempts);
           if (error.attempts.some((attempt) => attempt.error === "invalid_api_key")) {
             emitStage("fallback", "A provider key was rejected — switching to the next live-search provider…");
           } else {
@@ -301,7 +500,7 @@ export async function researchCompanies(input: {
         }
         return [] as SearchEvidence[];
       }
-    }));
+    });
 
     const evidenceByUrl = new Map<string, SearchEvidence>();
     for (const resultSet of searchResults) {
@@ -335,21 +534,28 @@ export async function researchCompanies(input: {
     alreadySeen: ExcludedCompany[]
   ) {
     emitStage("synthesizing", "Extracting company, funding, founder and hiring details from live evidence…");
-    const searchEvidence = [...evidence.values()].map(({ title, url, content }) => ({ title, url, content }));
+    // Evidence is snippets, not whole pages. Keep enough of each result to
+    // identify a company and trim the total so a wide search does not drown
+    // the model in duplicate boilerplate.
+    const MAX_EVIDENCE = 48;
+    const MAX_EVIDENCE_CHARS = 900;
+    const searchEvidence = [...evidence.values()]
+      .slice(0, MAX_EVIDENCE)
+      .map(({ title, url, content }) => ({ title, url, content: content.slice(0, MAX_EVIDENCE_CHARS) }));
     const seenNames = alreadySeen.slice(0, 150).map((company) => company.name);
     const promptParts = [
-      "You are AppleMail's evidence-first deep company research analyst.",
+      "You are ApplyEmail's evidence-first deep company research analyst.",
       "You are researching real companies for a person who may apply or contact them directly, including when no job is advertised.",
       "Use only the supplied live web search results. Do not invent company names, domains, facts, team sizes, funding, investors, founders, hiring status, or technologies. If a fact is not supported by the evidence, return null (or an empty array) for it.",
       "Find as many distinct, real companies as the evidence supports, aiming for at least 10 and up to the requested count. Evidence may come from official company sites, Wellfound, Y Combinator, LinkedIn company pages, TechCrunch/funding coverage, Product Hunt, and job boards. Cite exact URLs copied from the supplied results.",
       "A company must have evidence that it exists and what it builds. Prefer its official website plus a credible independent profile or job-board source when available. Do not treat an unverified directory mention as proof.",
-      "When evidence supports it, extract: official company logo URL, funding stage and total raised, named investors, YC batch and YC profile link, Wellfound profile, LinkedIn company page, careers page, remote job-board links, named founders with roles and LinkedIn URLs, and any hiring signal (a specific open role or a careers page that lists roles).",
+      "When evidence supports it, extract: official company logo URL, funding stage and total raised, named investors, YC batch and YC profile link, Wellfound profile, LinkedIn company page, Twitter/X profile, Crunchbase profile, founded year, technologies stated in the evidence, careers page, remote job-board links, named founders with roles and LinkedIn URLs, and any hiring signal (a specific open role or a careers page that lists roles).",
       "Do not infer funding, YC membership, founder names, or hiring from absence of evidence. Leave those fields null/empty instead. Never fabricate a logo URL or social profile.",
       "Do not require a published job opening for a company to qualify. Hiring evidence helps the user decide whether to apply or make a direct approach; it must not exclude an otherwise relevant company.",
-      "Treat only the structured filters below as hard constraints. The written request describes priorities and relevance; do not turn preferences into extra hard filters. Unknown team size is allowed unless a maximum team-size filter is set.",
+      "Treat only the structured filters below as hard constraints. The written request describes priorities and relevance; do not turn preferences into extra hard filters. Unknown team size is allowed and must not exclude a company: only reject when a known team size exceeds the maximum.",
       "Score fit ONLY from the provided resume profile. Explain the specific, resume-grounded connection between the company's product/engineering work and the candidate's skills, roles and achievements. Be honest — do not inflate scores. Provide 2–4 short matchReasons that each cite a concrete overlap.",
       seenNames.length > 0
-        ? `The user has ALREADY SEEN these companies in earlier searches: ${JSON.stringify(seenNames)}. Never return any of them or a near-duplicate (same company with a slightly different name or URL). This search must surface fresh companies only. If the evidence only supports companies from that list, return an empty companies array instead of repeating them.`
+        ? `The user has ALREADY SEEN these companies in earlier searches: ${JSON.stringify(seenNames)}. Prefer companies NOT in this list, but duplicates are filtered automatically afterwards: do NOT return an empty companies array just because some evidence is about them. Always return every distinct company the evidence supports.`
         : "This is the user's first search, so any verified company is fine.",
       `Return only valid JSON with this exact shape: ${JSON.stringify({
         companies: [{
@@ -371,9 +577,13 @@ export async function researchCompanies(input: {
             ycUrl: "https://www.ycombinator.com/companies/… or null",
             wellfoundUrl: "https://wellfound.com/company/… or null",
             linkedinUrl: "https://www.linkedin.com/company/… or null",
+            twitterUrl: "https://x.com/… or null",
+            crunchbaseUrl: "https://www.crunchbase.com/organization/… or null",
             careersUrl: "https://company.example/careers or null",
             jobBoardUrls: ["https://…"],
             founders: [{ name: "Founder name", role: "CEO", linkedinUrl: "https://… or null" }],
+            foundedYear: "integer or null",
+            technologies: ["Technology named in the evidence"],
             hiringSignals: "One sentence describing a specific hiring signal, or null",
             matchReasons: ["Concrete overlap with the candidate's resume"]
           },
@@ -384,7 +594,7 @@ export async function researchCompanies(input: {
       `Hard filters:\n${JSON.stringify(input.filters)}`,
       `Resume profile:\n${JSON.stringify(profileContext)}`,
       `Search results:\n${JSON.stringify(searchEvidence)}`,
-      `Return up to ${requestedCount} distinct companies. Do not stop after one or two companies if other distinct companies are supported by the evidence. Rank the strongest fits first. Remember: only companies that are NOT in the already-seen list.`
+      `Return up to ${requestedCount} distinct companies. Do not stop after one or two companies if other distinct companies are supported by the evidence. Including a company with incomplete enrichment is better than omitting it. Rank the strongest fits first.`
     ];
 
     let parsedCompanies: unknown[] | null = null;
@@ -412,14 +622,20 @@ export async function researchCompanies(input: {
     }
 
     const candidates = parsedCompanies.flatMap((candidate) => {
-      const parsed = researchedCompaniesSchema.shape.companies.element.safeParse(candidate);
+      const parsed = researchedCompaniesSchema.shape.companies.element.safeParse(coerceCandidate(candidate));
       return parsed.success ? [parsed.data] : [];
     });
     if (parsedCompanies.length > 0 && candidates.length === 0) {
+      console.warn("Company research candidates were all rejected by the result schema.", {
+        returned: parsedCompanies.length,
+        first: JSON.stringify(parsedCompanies[0]).slice(0, 500)
+      });
       throw new ResearchSynthesisError("invalid_results");
     }
 
     const counters = {
+      returned: parsedCompanies.length,
+      rejectedBySchema: parsedCompanies.length - candidates.length,
       candidates: candidates.length,
       alreadySeen: 0,
       noVerifiedEvidence: 0,
@@ -442,7 +658,7 @@ export async function researchCompanies(input: {
         return null;
       }
       if (input.filters.maxTeamSize !== null &&
-        (company.teamSize === null || company.teamSize > input.filters.maxTeamSize)) {
+        company.teamSize !== null && company.teamSize > input.filters.maxTeamSize) {
         counters.teamSizeFilter += 1;
         return null;
       }
@@ -493,37 +709,57 @@ export async function researchCompanies(input: {
     evidenceByUrl,
     excluded.map(({ name, website }) => ({ name, website }))
   );
+  const allEvidence = new Map(evidenceByUrl);
 
   // If the first pass was dominated by already-seen companies, search from
-  // fresh angles (Product Hunt, YC, funding coverage, competitor queries) and
-  // merge in whatever genuinely new companies the extra evidence supports.
-  if (companies.length < input.filters.resultLimit && excluded.length > 0) {
+  // fresh angles and later result pages, then merge in whatever genuinely new
+  // companies the extra evidence supports. Two refresh passes because one is
+  // often not enough after a long history of searches.
+  for (let variant = 1; variant <= 2 && companies.length < input.filters.resultLimit; variant += 1) {
     try {
-      const extraEvidence = await collectEvidence(1);
-      let addedEvidence = false;
-      for (const [key, value] of extraEvidence) {
-        if (!evidenceByUrl.has(key)) {
-          evidenceByUrl.set(key, value);
-          addedEvidence = true;
-        }
-      }
-      if (addedEvidence) {
-        const retried = await synthesize(evidenceByUrl, [
-          ...excluded.map(({ name, website }) => ({ name, website })),
-          ...companies.map(({ name, website }) => ({ name, website }))
-        ]);
-        for (const company of retried) {
-          if (!companies.some((existing) =>
-            companyMatches(company, existing) || sameCompanyName(company, existing)
-          )) {
-            companies.push(company);
-          }
+      const extraEvidence = await collectEvidence(variant);
+      if (extraEvidence.size === 0) continue;
+      for (const [key, value] of extraEvidence) allEvidence.set(key, value);
+      const retried = await synthesize(extraEvidence, [
+        ...excluded.map(({ name, website }) => ({ name, website })),
+        ...companies.map(({ name, website }) => ({ name, website }))
+      ]);
+      for (const company of retried) {
+        if (!companies.some((existing) =>
+          companyMatches(company, existing) || sameCompanyName(company, existing)
+        )) {
+          companies.push(company);
         }
       }
     } catch (error) {
-      // The refresh pass is a bonus. Keep whatever fresh companies the first
-      // pass already found instead of failing the whole search.
-      console.warn("Company research refresh pass failed; keeping first-pass results.", error);
+      // The refresh pass is a bonus. Keep whatever fresh companies the earlier
+      // passes found instead of failing the whole search.
+      console.warn(`Company research refresh pass ${variant} failed; keeping current results.`, error);
+    }
+  }
+
+  // Expansion passes: the model tends to stop after a few companies even when
+  // the evidence covers more. Ask again for additional ones (only the current
+  // shortlist is passed as "seen", not the user's whole history) and merge.
+  for (let extraPass = 0; extraPass < 2 && companies.length < input.filters.resultLimit && allEvidence.size > 0; extraPass += 1) {
+    try {
+      const more = await synthesize(
+        allEvidence,
+        companies.map(({ name, website }) => ({ name, website }))
+      );
+      let added = 0;
+      for (const company of more) {
+        if (isExcludedCompany(company, excluded)) continue;
+        if (companies.some((existing) =>
+          companyMatches(company, existing) || sameCompanyName(company, existing)
+        )) continue;
+        companies.push(company);
+        added += 1;
+      }
+      if (added === 0) break;
+    } catch (error) {
+      console.warn("Company research expansion pass failed.", error);
+      break;
     }
   }
 
