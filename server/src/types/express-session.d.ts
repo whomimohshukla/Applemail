@@ -12,6 +12,8 @@ declare module "express-session" {
       state: string;
       nonce: string;
       codeVerifier: string;
+      returnTo?: string;
+      linkUserId?: string;
     };
   }
 }

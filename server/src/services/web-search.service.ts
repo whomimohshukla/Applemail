@@ -35,6 +35,24 @@ export type WebSearchOutcome = {
   /** Provider that produced the results (null when every provider failed). */
   provider: WebSearchProvider | null;
   attempts: ProviderAttempt[];
+  /** True when live providers failed and a recent cached result was reused. */
+  cached?: boolean;
+};
+
+export type WebSearchOptions = {
+  limit?: number;
+  providers?: WebSearchProvider[];
+  timeoutMs?: number;
+  /** Why the search is being run. TinyFish uses this to rank results. */
+  purpose?: string;
+  /** ISO country code (e.g. "DE") for localized results. */
+  location?: string;
+  /** ISO language code (e.g. "en"). */
+  language?: string;
+  /** Result page (0-based). Lets repeat searches reach fresh results. */
+  page?: number;
+  includeDomains?: string[];
+  excludeDomains?: string[];
 };
 
 export type WebSearchErrorCategory =
@@ -57,14 +75,38 @@ export class WebSearchError extends Error {
 
 const SEARCH_ENGINE_HOSTS = new Set([
   "bing.com",
-  "www.bing.com",
   "duckduckgo.com",
-  "html.duckduckgo.com",
-  "www.google.com",
   "google.com",
   "search.yahoo.com",
   "yandex.com"
 ]);
+
+// A short-lived cache lets a retried run survive a provider outage without
+// showing stale results during normal operation: it is only read after every
+// live provider has failed.
+const SEARCH_CACHE_TTL_MS = 30 * 60 * 1_000;
+const SEARCH_CACHE_MAX = 200;
+const searchCache = new Map<string, { expiresAt: number; results: WebSearchResult[]; provider: WebSearchProvider }>();
+
+function cacheKeyFor(query: string, limit: number) {
+  return `${limit}|${query.trim().toLowerCase()}`;
+}
+
+function rememberSearch(key: string, results: WebSearchResult[], provider: WebSearchProvider) {
+  if (searchCache.size >= SEARCH_CACHE_MAX) {
+    const oldest = searchCache.keys().next().value;
+    if (oldest !== undefined) searchCache.delete(oldest);
+  }
+  searchCache.set(key, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, results, provider });
+}
+
+function isSearchEngineHost(hostname: string) {
+  const host = hostname.replace(/^www\./, "");
+  for (const engine of SEARCH_ENGINE_HOSTS) {
+    if (host === engine || host.endsWith(`.${engine}`)) return true;
+  }
+  return false;
+}
 
 function resultLimit(value: string | null, fallback = 8) {
   const parsed = Number(value);
@@ -74,19 +116,32 @@ function resultLimit(value: string | null, fallback = 8) {
 
 function normalizeUrl(raw: string): string | null {
   if (!raw) return null;
-  let value = raw.trim();
+  // Scraped HTML and markdown carry escaped ampersands (&amp; / &#38;), which
+  // would otherwise become bogus query keys like "amp;u" and hide redirects.
+  let value = raw.trim()
+    .replace(/&amp;/gi, "&")
+    .replace(/&#38;/g, "&")
+    .replace(/&quot;/gi, '"');
   // Unwrap common redirect wrappers (Bing / DuckDuckGo).
   try {
     const parsed = new URL(value, "https://example.com");
     const redirect = parsed.searchParams.get("url") ?? parsed.searchParams.get("uddg");
     if (redirect && /^https?:/i.test(redirect)) value = redirect;
+    // Bing wraps organic results as bing.com/ck/a?…&u=a1<base64url>.
+    const bingTarget = parsed.searchParams.get("u");
+    if (bingTarget) {
+      const decoded = bingTarget.startsWith("a1")
+        ? Buffer.from(bingTarget.slice(2), "base64url").toString("utf8")
+        : decodeURIComponent(bingTarget);
+      if (/^https?:/i.test(decoded)) value = decoded;
+    }
   } catch {
     // keep original
   }
   try {
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (SEARCH_ENGINE_HOSTS.has(url.hostname.replace(/^www\./, ""))) return null;
+    if (isSearchEngineHost(url.hostname)) return null;
     url.hash = "";
     for (const key of [...url.searchParams.keys()]) {
       if (/^(utm_.+|ref|source|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
@@ -177,82 +232,101 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs = 14_000) {
 /* TinyFish                                                                    */
 /* -------------------------------------------------------------------------- */
 
-async function tinyfishSearch(query: string, limit: number): Promise<WebSearchResult[]> {
+async function tinyfishSearch(
+  query: string,
+  limit: number,
+  options: WebSearchOptions
+): Promise<WebSearchResult[]> {
   const key = env.TINYFISH_API_KEY!;
-  const authHeaders = {
-    Authorization: `Bearer ${key}`,
-    "X-API-Key": key,
-    Accept: "application/json"
-  };
+  const url = new URL("https://api.search.tinyfish.ai");
+  url.searchParams.set("query", query);
+  // `purpose` is TinyFish's intent signal: the terse query stays keyword-like
+  // while the model still knows what the results are for.
+  if (options.purpose) url.searchParams.set("purpose", options.purpose.slice(0, 2000));
+  if (options.location) url.searchParams.set("location", options.location);
+  if (options.language) url.searchParams.set("language", options.language);
+  if (options.page && options.page > 0) url.searchParams.set("page", String(Math.min(10, options.page)));
+  if (options.includeDomains?.length) url.searchParams.set("include_domains", options.includeDomains.join(","));
+  if (options.excludeDomains?.length) url.searchParams.set("exclude_domains", options.excludeDomains.join(","));
 
-  // The search endpoint exposes both a GET form and a JSON POST form across
-  // TinyFish builds; try GET first, then POST before giving up.
-  const getUrl = new URL("https://api.search.tinyfish.ai");
-  getUrl.searchParams.set("query", query);
-  getUrl.searchParams.set("q", query);
-  getUrl.searchParams.set("limit", String(limit));
-
-  let lastDetail = "TinyFish returned no usable results.";
+  let response: Response;
   try {
-    const response = await fetchJson(getUrl.href, { method: "GET", headers: authHeaders });
-    if (response.ok) {
-      const payload = await response.json().catch(() => null);
-      const results = collectFromPayload(payload, limit);
-      if (results.length > 0) return results;
-      lastDetail = "TinyFish search returned an empty result set.";
-    } else {
-      lastDetail = `TinyFish search responded ${response.status}.`;
-      if (response.status === 401 || response.status === 403) throw new WebSearchError("invalid_api_key");
-      if (response.status === 429) throw new WebSearchError("rate_limited");
-    }
-  } catch (error) {
-    if (error instanceof WebSearchError) throw error;
-    lastDetail = `TinyFish search unreachable: ${error instanceof Error ? error.message : "network error"}.`;
-  }
-
-  try {
-    const response = await fetchJson("https://api.search.tinyfish.ai", {
-      method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, limit, max_results: limit })
+    response = await fetchJson(url.href, {
+      method: "GET",
+      headers: {
+        "X-API-Key": key,
+        Authorization: `Bearer ${key}`,
+        Accept: "application/json"
+      }
     });
-    if (response.ok) {
-      const payload = await response.json().catch(() => null);
-      const results = collectFromPayload(payload, limit);
-      if (results.length > 0) return results;
-      throw new WebSearchError("invalid_response");
-    }
-    if (response.status === 401 || response.status === 403) throw new WebSearchError("invalid_api_key");
-    if (response.status === 429) throw new WebSearchError("rate_limited");
-    throw new WebSearchError("provider_unavailable");
-  } catch (error) {
-    if (error instanceof WebSearchError) throw error;
+  } catch {
     throw new WebSearchError("network_error");
   }
+
+  if (response.status === 401 || response.status === 403) throw new WebSearchError("invalid_api_key");
+  if (response.status === 429) throw new WebSearchError("rate_limited");
+  if (response.status >= 500) throw new WebSearchError("provider_unavailable");
+  if (!response.ok) throw new WebSearchError("invalid_response");
+
+  const payload = await response.json().catch(() => null);
+  const results = collectFromPayload(payload, limit);
+  if (results.length === 0) throw new WebSearchError("invalid_response");
+  return results;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Steel.dev                                                                   */
 /* -------------------------------------------------------------------------- */
 
-function extractLinksFromHtml(html: string, limit: number): WebSearchResult[] {
+function extractBingResults(html: string, limit: number): WebSearchResult[] {
   const results: WebSearchResult[] = [];
-  // Bing result blocks: <li class="b_algo">…<h2><a href="…">Title</a></h2>…<p>…</p>
-  const blockRegex = /<li[^>]*class="[^"]*\bb_algo\b[^"]*"[\s\S]*?<\/li>/gi;
-  const blocks = html.match(blockRegex) ?? [];
-  for (const block of blocks) {
-    const anchor = /<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+  // Split on the organic-result opener instead of matching a whole <li>:
+  // Bing nests lists inside each result, so a non-greedy </li> match cuts the
+  // block before the title. Everything after the opener belongs to the result
+  // until the next opener.
+  const segments = html.split(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>/i).slice(1);
+  for (const segment of segments) {
+    const head = segment.slice(0, 8_000);
+    const anchor = /<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(head);
     if (!anchor) continue;
-    const url = normalizeUrl(anchor[1]);
+    const href = /href\s*=\s*["']([^"']+)["']/i.exec(anchor[1])?.[1];
+    const url = href ? normalizeUrl(href) : null;
     if (!url) continue;
-    const title = stripHtml(anchor[2]).slice(0, 300);
-    const snippet = /<p[^>]*>([\s\S]*?)<\/p>/i.exec(block)?.[1] ?? "";
-    results.push({ title: title || url, url, content: stripHtml(snippet).slice(0, 2_400) });
+    const snippet = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(head)?.[1] ?? "";
+    results.push({
+      title: stripHtml(anchor[2]).slice(0, 300) || url,
+      url,
+      content: stripHtml(snippet).slice(0, 2_400)
+    });
     if (results.length >= limit) break;
   }
-  if (results.length > 0) return dedupeResults(results, limit);
+  return results;
+}
 
-  // DuckDuckGo HTML: <a class="result__a" href="…">Title</a> … <a class="result__snippet">…</a>
+function extractDuckDuckGoLite(html: string, limit: number): WebSearchResult[] {
+  const results: WebSearchResult[] = [];
+  const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = anchorRegex.exec(html)) !== null) {
+    if (!/result-link/i.test(match[1])) continue;
+    const href = /href\s*=\s*["']([^"']+)["']/i.exec(match[1])?.[1];
+    const url = href ? normalizeUrl(href) : null;
+    if (!url) continue;
+    const tail = html.slice(anchorRegex.lastIndex, anchorRegex.lastIndex + 2_500);
+    const snippet = /<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail)?.[1] ?? "";
+    results.push({
+      title: stripHtml(match[2]).slice(0, 300) || url,
+      url,
+      content: stripHtml(snippet).slice(0, 2_400)
+    });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+function extractDuckDuckGoHtml(html: string, limit: number): WebSearchResult[] {
+  const results: WebSearchResult[] = [];
+  // <a class="result__a" href="…">Title</a> … <a class="result__snippet">…</a>
   const ddgRegex = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=<a[^>]*class="[^"]*result__a|$)/gi;
   let match: RegExpExecArray | null;
   while ((match = ddgRegex.exec(html)) !== null) {
@@ -263,7 +337,15 @@ function extractLinksFromHtml(html: string, limit: number): WebSearchResult[] {
     results.push({ title: title || url, url, content: stripHtml(snippet).slice(0, 2_400) });
     if (results.length >= limit) break;
   }
-  return dedupeResults(results, limit);
+  return results;
+}
+
+function extractLinksFromHtml(html: string, limit: number): WebSearchResult[] {
+  for (const parse of [extractDuckDuckGoLite, extractBingResults, extractDuckDuckGoHtml]) {
+    const results = parse(html, limit);
+    if (results.length > 0) return dedupeResults(results, limit);
+  }
+  return [];
 }
 
 function extractLinksFromText(text: string, limit: number): WebSearchResult[] {
@@ -301,7 +383,7 @@ async function steelScrape(url: string): Promise<{ html: string; text: string }>
       "steel-api-key": key
     },
     body: JSON.stringify({ url, format: ["markdown", "html"], delay: 0 })
-  }, 20_000);
+  }, 12_000);
 
   if (response.status === 401 || response.status === 403) throw new WebSearchError("invalid_api_key");
   if (response.status === 429) throw new WebSearchError("rate_limited");
@@ -320,17 +402,35 @@ async function steelScrape(url: string): Promise<{ html: string; text: string }>
   return { html, text };
 }
 
-async function steelSearch(query: string, limit: number): Promise<WebSearchResult[]> {
-  const searchUrls = [
-    `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=${limit}`,
-    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`
+async function steelSearch(
+  query: string,
+  limit: number,
+  options: WebSearchOptions
+): Promise<WebSearchResult[]> {
+  const language = options.language ?? "en";
+  const encoded = encodeURIComponent(query);
+  const first = (options.page ?? 0) * 10 + 1;
+  // Bing is the most reliable server-rendered target. DuckDuckGo Lite is the
+  // clean backup; the classic DDG HTML endpoint is usually a bot challenge.
+  // Avoid Bing's `cc` parameter: it can switch the page to an empty layout.
+  const targets = [
+    { url: `https://www.bing.com/search?q=${encoded}&count=20&setlang=${language}&first=${first}`, textFallback: false },
+    { url: `https://lite.duckduckgo.com/lite/?q=${encoded}`, textFallback: true }
   ];
   let lastError: WebSearchError | null = null;
-  for (const searchUrl of searchUrls) {
+  for (const target of targets) {
     try {
-      const { html, text } = await steelScrape(searchUrl);
+      const { html, text } = await steelScrape(target.url);
       const htmlResults = html ? extractLinksFromHtml(html, limit) : [];
-      const results = htmlResults.length > 0 ? htmlResults : extractLinksFromText(text, limit);
+      const textResults = target.textFallback && htmlResults.length === 0
+        ? extractLinksFromText(text, limit)
+        : [];
+      // A lone logo/nav link is not a search result; require a plausible set.
+      const results = htmlResults.length > 0
+        ? htmlResults
+        : textResults.length >= 3
+          ? textResults
+          : [];
       if (results.length > 0) return results;
       lastError = new WebSearchError("invalid_response");
     } catch (error) {
@@ -392,7 +492,7 @@ export function isWebSearchConfigured() {
 
 type SearchProviderConfig = {
   provider: WebSearchProvider;
-  run: (query: string, limit: number) => Promise<WebSearchResult[]>;
+  run: (query: string, limit: number, options: WebSearchOptions) => Promise<WebSearchResult[]>;
   /** Providers that should never be retried once they fail hard. */
   fatal: WebSearchErrorCategory[];
 };
@@ -410,7 +510,7 @@ const PROVIDERS: Record<WebSearchProvider, SearchProviderConfig> = {
  */
 export async function searchWeb(
   query: string,
-  options: { limit?: number; providers?: WebSearchProvider[]; timeoutMs?: number } = {}
+  options: WebSearchOptions = {}
 ): Promise<WebSearchOutcome> {
   const limit = Math.min(12, Math.max(3, options.limit ?? 8));
   const providers = (options.providers ?? configuredSearchProviders())
@@ -421,29 +521,53 @@ export async function searchWeb(
 
   const attempts: ProviderAttempt[] = [];
   const failed = new Set<WebSearchProvider>();
+  const key = cacheKeyFor(query, limit);
+  const cached = searchCache.get(key);
+  const freshCache = cached && cached.expiresAt > Date.now() ? cached : null;
 
   for (const provider of providers) {
     if (failed.has(provider)) continue;
     const config = PROVIDERS[provider];
-    const startedAt = Date.now();
-    try {
-      const results = await config.run(query, limit);
-      attempts.push({ provider, ok: true, results: results.length, durationMs: Date.now() - startedAt });
-      if (results.length > 0) {
-        return { results, provider, attempts };
+
+    // One quick retry for fast transient failures (connection reset, DNS
+    // blip). A timeout already burned its budget, so it rolls over instead.
+    for (let providerAttempt = 0; providerAttempt < 2; providerAttempt += 1) {
+      const startedAt = Date.now();
+      try {
+        const results = await config.run(query, limit, options);
+        const durationMs = Date.now() - startedAt;
+        attempts.push({ provider, ok: true, results: results.length, durationMs });
+        if (results.length > 0) {
+          rememberSearch(key, results, provider);
+          return { results, provider, attempts };
+        }
+        attempts.push({ provider, ok: false, results: 0, durationMs, error: "empty_results" });
+        break;
+      } catch (error) {
+        const durationMs = Date.now() - startedAt;
+        const category = error instanceof WebSearchError ? error.category : "network_error";
+        attempts.push({ provider, ok: false, results: 0, durationMs, error: category });
+        if (config.fatal.includes(category)) {
+          failed.add(provider);
+          break;
+        }
+        const retryable =
+          providerAttempt === 0 &&
+          durationMs < 5_000 &&
+          (category === "network_error" || category === "provider_unavailable");
+        if (!retryable) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      attempts.push({ provider, ok: false, results: 0, durationMs: Date.now() - startedAt, error: "empty_results" });
-    } catch (error) {
-      const category = error instanceof WebSearchError ? error.category : "network_error";
-      attempts.push({
-        provider,
-        ok: false,
-        results: 0,
-        durationMs: Date.now() - startedAt,
-        error: category
-      });
-      if (config.fatal.includes(category)) failed.add(provider);
     }
+  }
+
+  if (freshCache) {
+    return {
+      results: freshCache.results,
+      provider: freshCache.provider,
+      attempts,
+      cached: true
+    };
   }
 
   const categories = new Set(attempts.map((attempt) => attempt.error));
@@ -469,7 +593,7 @@ export function getWebSearchErrorMessage(error: WebSearchError) {
     case "rate_limited":
       return `Live search is rate-limited on every configured provider. Try again shortly.${tried}`;
     case "network_error":
-      return `AppleMail could not reach a live-search provider. Check your connection and try again.${tried}`;
+      return `ApplyEmail could not reach a live-search provider. Check your connection and try again.${tried}`;
     case "provider_unavailable":
       return `Live search is temporarily unavailable.${tried || " Try again in a moment."}`;
     case "invalid_response":
