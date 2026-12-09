@@ -23,6 +23,7 @@ import {
 } from "./gmail.service.js";
 import { readResumeAttachment } from "./resume-storage.service.js";
 import { buildCoverLetterPdf } from "./cover-letter.service.js";
+import { renderProfessionalEmail, resumeSignatureLinks } from "./email-template.service.js";
 import { hasPremiumAccess } from "./subscription.service.js";
 
 const discoveredPeopleSchema = z.object({
@@ -346,6 +347,10 @@ export async function saveDiscoveredContacts(input: {
     }
 
     const email = resultEmail ?? existing?.email ?? null;
+    const existingSourceData =
+      existing?.sourceData && typeof existing.sourceData === "object" && !Array.isArray(existing.sourceData)
+        ? existing.sourceData as Record<string, unknown>
+        : {};
     const data = {
       companyLeadId: input.leadId,
       firstName: result?.firstName || firstName,
@@ -360,9 +365,11 @@ export async function saveDiscoveredContacts(input: {
       confidence: result?.confidence ?? existing?.confidence ?? null,
       sourceProvider: result ? "contactout" : existing?.sourceProvider ?? "web-search",
       sourceData: {
-        evidenceUrl: person.evidenceUrl,
-        reason: person.reason,
-        contactOut: result
+        ...existingSourceData,
+        evidenceUrl: person.evidenceUrl ?? existingSourceData.evidenceUrl ?? null,
+        reason: person.reason || existingSourceData.reason || null,
+        // Never replace a previously enriched profile with null.
+        ...(result ? { contactOut: result } : {})
       } as unknown as Prisma.InputJsonValue,
       apiCreditsUsed: result?.creditsUsed ?? 0
     };
@@ -509,7 +516,7 @@ function normalizeLink(value: string | null | undefined) {
   }
 }
 
-function extractResumeLinks(profile: ResumeProfile, chunks: unknown): ResumeLinks {
+export function extractResumeLinks(profile: ResumeProfile, chunks: unknown): ResumeLinks {
   const links: ResumeLinks = { ...emptyLinks, ...(profile.links ?? {}) };
   const rawText = [
     ...(Array.isArray(chunks) ? chunks.filter((chunk): chunk is string => typeof chunk === "string") : []),
@@ -777,10 +784,20 @@ export async function sendOutreachEmail(input: {
   );
 
   const credentials = await getFreshGmailCredentials(account);
+  const rendered = renderProfessionalEmail({
+    body: input.body,
+    signature: {
+      name: profile?.fullName || contact.user.name,
+      role: profile?.headline || profile?.roles?.[0] || null,
+      email: account.email,
+      links: profile ? resumeSignatureLinks(extractResumeLinks(profile, resume?.chunks)) : []
+    }
+  });
   const result = await sendGmailMessage(credentials, {
     to: contact.email,
     subject: input.subject,
-    body: input.body,
+    body: rendered.text,
+    html: rendered.html,
     replyTo: account.email,
     attachments: attachments.length > 0 ? attachments : undefined
   });
