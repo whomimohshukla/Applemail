@@ -6,6 +6,24 @@ import type { User } from "../types/user.js";
 
 type AuthMode = "login" | "signup";
 
+const oauthErrorMessages: Record<string, string> = {
+  linkedin_signin_failed: "LinkedIn rejected the app credentials. Update LINKEDIN_CLIENT_SECRET in server/.env with the secret from your LinkedIn developer app, then try again.",
+  linkedin_cancelled: "LinkedIn sign-in was cancelled.",
+  linkedin_email_unavailable: "LinkedIn did not share a verified email address. Add an email to your LinkedIn account and try again.",
+  linkedin_not_configured: "LinkedIn sign-in is not configured on this server yet.",
+  linkedin_missing_claims: "LinkedIn did not return the details we need. Please try again.",
+  google_signin_failed: "Google could not finish signing you in. Please try again.",
+  google_cancelled: "Google sign-in was cancelled.",
+  google_email_unavailable: "Google did not share a verified email address. Try another account.",
+  google_not_configured: "Google sign-in is not configured on this server yet.",
+  google_missing_claims: "Google did not return the details we need. Please try again.",
+  signin_expired: "That sign-in attempt expired. Please start again."
+};
+
+function oauthErrorMessage(code: string) {
+  return oauthErrorMessages[code] ?? "Sign-in could not be completed. Please try again.";
+}
+
 function LoadingSpinner() {
   return (
     <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -36,6 +54,23 @@ export function AuthPage({
   const [formError, setFormError] = useState("");
   const [status, setStatus] = useState("");
   const [resendIn, setResendIn] = useState(0);
+  const [oauthError, setOauthError] = useState("");
+  const [providers, setProviders] = useState<{ google: boolean; linkedin: boolean } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("error");
+    if (code) {
+      setOauthError(oauthErrorMessage(code));
+      params.delete("error");
+      params.delete("provider");
+      const query = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    }
+    void request<{ providers: { google: boolean; linkedin: boolean } }>("/auth/providers")
+      .then((result) => setProviders(result.providers))
+      .catch(() => setProviders(null));
+  }, []);
 
   useEffect(() => {
     if (resendIn === 0) return;
@@ -111,17 +146,24 @@ export function AuthPage({
             <>
               <div className="grid gap-3">
                 <a
-                  href={authUrl("google")}
-                  className="btn-ghost w-full !justify-center !rounded-xl"
+                  href={providers?.google === false ? undefined : authUrl("google")}
+                  aria-disabled={providers?.google === false}
+                  title={providers?.google === false ? "Google sign-in is not configured on this server yet." : undefined}
+                  className={`btn-ghost w-full !justify-center !rounded-xl ${providers?.google === false ? "pointer-events-none opacity-50" : ""}`}
                 >
                   <GoogleIcon /> Continue with Google
                 </a>
                 <a
-                  href={authUrl("linkedin")}
-                  className="btn-ghost w-full !justify-center !rounded-xl"
+                  href={providers?.linkedin === false ? undefined : authUrl("linkedin")}
+                  aria-disabled={providers?.linkedin === false}
+                  title={providers?.linkedin === false ? "LinkedIn sign-in is not configured on this server yet." : undefined}
+                  className={`btn-ghost w-full !justify-center !rounded-xl ${providers?.linkedin === false ? "pointer-events-none opacity-50" : ""}`}
                 >
                   <LinkedInIcon /> Continue with LinkedIn
                 </a>
+                {providers?.linkedin === false && (
+                  <p className="text-center text-[11px] leading-5 text-neutral-500">LinkedIn sign-in is not configured on this server yet.</p>
+                )}
               </div>
 
               <div className="my-6 flex items-center gap-3 text-[10px] font-medium tracking-[.12em] text-neutral-400">
@@ -223,7 +265,7 @@ export function AuthPage({
             </form>
           )}
 
-          {(formError || error) && <p className="alert alert-error mt-4" role="alert">{formError || error}</p>}
+          {(formError || oauthError || error) && <p className="alert alert-error mt-4" role="alert">{formError || oauthError || error}</p>}
           {status && step === "code" && <p className="sr-only" role="status">{status}</p>}
 
           {step === "details" && (
