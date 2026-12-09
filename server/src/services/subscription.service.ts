@@ -103,7 +103,7 @@ export async function createRazorpayOrder(userId: string, paymentType: "one_time
     body: JSON.stringify({
       amount,
       currency: "INR",
-      receipt: `applemail_${userId}_${Date.now()}`,
+      receipt: `applyemail_${userId}_${Date.now()}`,
       payment_capture: 1
     })
   });

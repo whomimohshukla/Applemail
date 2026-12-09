@@ -215,11 +215,9 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
   ]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
-  const [unread, setUnread] = useState(1);
-  const autoOpens = useRef(0);
+  const [unread, setUnread] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
-  const hasDemoOpened = useRef(false);
 
   const slides = useMemo(() => DEMO_SLIDES, []);
 
@@ -230,36 +228,9 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
       setTab("chat");
       setUnread(0);
     };
-    window.addEventListener("applemail:open-chat", openChat);
-    return () => window.removeEventListener("applemail:open-chat", openChat);
+    window.addEventListener("applyemail:open-chat", openChat);
+    return () => window.removeEventListener("applyemail:open-chat", openChat);
   }, []);
-
-  // First visit: pop the demo open like an intro video.
-  useEffect(() => {
-    const first = window.setTimeout(() => {
-      if (!hasDemoOpened.current) {
-        hasDemoOpened.current = true;
-        autoOpens.current += 1;
-        setOpen(true);
-        setTab("demo");
-        setUnread(0);
-      }
-    }, 6000);
-    return () => window.clearTimeout(first);
-  }, []);
-
-  // Re-open a couple of times if the visitor keeps browsing.
-  useEffect(() => {
-    if (open) return;
-    if (autoOpens.current >= 3) return;
-    const again = window.setTimeout(() => {
-      autoOpens.current += 1;
-      setOpen(true);
-      setTab("demo");
-      setUnread(0);
-    }, 60000);
-    return () => window.clearTimeout(again);
-  }, [open]);
 
   // Auto-advance the demo carousel like a short video.
   useEffect(() => {
@@ -285,17 +256,35 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
     setOpen(false);
   }
 
-  function send(text: string) {
+  async function send(text: string) {
     const value = text.trim();
-    if (!value) return;
+    if (!value || typing) return;
     const id = nextId.current++;
-    setMessages((current) => [...current, { id, from: "user", text: value }]);
+    const nextMessages: Message[] = [...messages, { id, from: "user", text: value }];
+    setMessages(nextMessages);
     setInput("");
     setTyping(true);
-    window.setTimeout(() => {
+    try {
+      const response = await fetch("/api/v1/assistant/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: nextMessages.slice(-10).map((message) => ({
+            role: message.from === "user" ? "user" : "assistant",
+            content: message.text
+          }))
+        })
+      });
+      const data = await response.json().catch(() => null) as { reply?: string } | null;
+      if (!response.ok || !data?.reply) throw new Error("offline");
+      setMessages((current) => [...current, { id: nextId.current++, from: "bot", text: data.reply! }]);
+    } catch {
+      // Keep the guide useful even when the AI endpoint is unreachable.
       setMessages((current) => [...current, { id: nextId.current++, from: "bot", text: answerFor(value) }]);
+    } finally {
       setTyping(false);
-    }, 620);
+    }
   }
 
   const current = slides[slide];
@@ -313,7 +302,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold leading-tight">Ava · ApplyEmail guide</p>
                 <p className="flex items-center gap-1.5 text-[11px] text-white/55">
-                  <span className="size-1.5 rounded-full bg-emerald-400" /> Online · replies instantly
+                  <span className="size-1.5 rounded-full bg-[#a4b885]" /> AI guide · ready to help
                 </p>
               </div>
               <button
@@ -397,7 +386,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div ref={scrollRef} className="flex min-h-[180px] flex-1 flex-col gap-2.5 overflow-y-auto p-3.5">
+              <div ref={scrollRef} aria-live="polite" className="flex min-h-[180px] flex-1 flex-col gap-2.5 overflow-y-auto p-3.5">
                 {messages.map((message) => (
                   <div key={message.id} className={`chat-bubble ${message.from === "bot" ? "chat-bubble-bot" : "chat-bubble-user"}`}>
                     {message.text}
@@ -455,7 +444,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
 
       <button
         type="button"
-        onClick={() => (open ? closePanel() : openPanel("demo"))}
+        onClick={() => (open ? closePanel() : openPanel("chat"))}
         className="chat-launcher"
         aria-label={open ? "Close assistant" : "Open ApplyEmail assistant"}
         aria-expanded={open}

@@ -1,13 +1,13 @@
 services:
-  applemail-redis:
+  applyemail-redis:
     image: redis:7-alpine
-    container_name: applemail-redis
+    container_name: applyemail-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:6382:6379"
     volumes:
-      - applemail-redis-data:/data
+      - applyemail-redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -15,4 +15,4 @@ services:
       retries: 10
 
 volumes:
-  applemail-redis-data:
+  applyemail-redis-data:

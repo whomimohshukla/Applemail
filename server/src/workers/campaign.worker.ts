@@ -11,7 +11,7 @@ import { processScheduledEmails, processFollowUps } from "../services/campaign.s
  * - Campaign status updates
  */
 
-const CAMPAIGN_QUEUE_NAME = "applemail-campaigns";
+const CAMPAIGN_QUEUE_NAME = "applyemail-campaigns";
 
 // Lazy-initialized queue and worker
 let campaignQueue: Queue | null = null;

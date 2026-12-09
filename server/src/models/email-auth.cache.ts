@@ -125,9 +125,9 @@ export const emailAuthCache = {
 
 function getKeys(email: string): [string, string] {
   const digest = createHash("sha256").update(email).digest("hex");
-  return [`applemail:email-otp:${digest}`, `applemail:email-otp-cooldown:${digest}`];
+  return [`applyemail:email-otp:${digest}`, `applyemail:email-otp-cooldown:${digest}`];
 }
 
 function getDeliveryCodeKey(deliveryId: string) {
-  return `applemail:verification-email:${deliveryId}`;
+  return `applyemail:verification-email:${deliveryId}`;
 }

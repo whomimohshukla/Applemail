@@ -32,7 +32,7 @@ export const deleteAccount: RequestHandler = async (req, res, next) => {
         next(error);
         return;
       }
-      res.clearCookie("applemail.sid");
+      res.clearCookie("applyemail.sid");
       res.status(204).end();
     });
   } catch (error) {

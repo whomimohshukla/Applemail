@@ -15,7 +15,7 @@ export function FlowShowcase({
   open,
   onClose,
   active = 0,
-  eyebrow = "THE APPLEMAIL FLOW",
+  eyebrow = "THE APPLYEMAIL FLOW",
   title = "Five steps from resume to reply",
   subtitle = "Everything runs in one workspace: research, people, personal email, and a follow-up that takes care of itself.",
   onContinue,

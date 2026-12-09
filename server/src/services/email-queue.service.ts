@@ -13,7 +13,7 @@ type EmailJob =
   | { type: "welcome"; email: string; name: string };
 
 const queueName = "email";
-const prefix = "applemail";
+const prefix = "applyemail";
 const queueConnection = redis.duplicate();
 
 const emailQueue = new Queue<EmailJob>(queueName, {
@@ -62,7 +62,7 @@ export async function queueWelcomeEmail(email: string, name: string) {
 
 async function deliver(job: Job<EmailJob>) {
   if (job.data.type === "verification") {
-    const codeKey = `applemail:verification-email:${job.data.deliveryId}`;
+    const codeKey = `applyemail:verification-email:${job.data.deliveryId}`;
     const code = await redis.get(codeKey);
     if (!code) {
       throw new Error("The queued verification code has expired.");
@@ -94,7 +94,7 @@ export async function startEmailWorker() {
   worker.on("failed", (job, error) => {
     console.error(`ApplyEmail email job ${job?.id ?? "unknown"} failed.`, error);
     if (job?.data.type === "verification" && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      void redis.del(`applemail:verification-email:${job.data.deliveryId}`).catch((cleanupError: unknown) => {
+      void redis.del(`applyemail:verification-email:${job.data.deliveryId}`).catch((cleanupError: unknown) => {
         console.error("Could not remove expired ApplyEmail verification delivery data.", cleanupError);
       });
     }

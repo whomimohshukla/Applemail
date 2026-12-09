@@ -76,7 +76,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
   function askAva() {
     setMenuOpen(false);
     setMobileOpen(false);
-    window.dispatchEvent(new CustomEvent("applemail:open-chat"));
+    window.dispatchEvent(new CustomEvent("applyemail:open-chat"));
   }
 
   // Floating bar: keep the surface lifted and drive the tiny sage scroll cue.

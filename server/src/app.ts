@@ -13,6 +13,7 @@ import { contactsRouter } from "./routes/contacts.routes.js";
 import { campaignsRouter } from "./routes/campaigns.routes.js";
 import { integrationsRouter } from "./routes/integrations.routes.js";
 import { billingRouter } from "./routes/billing.routes.js";
+import { assistantRouter } from "./routes/assistant.routes.js";
 
 const app = express();
 const PgSession = connectPgSimple(session);
@@ -51,7 +52,7 @@ app.use(
 app.use(express.json({ limit: "16kb" }));
 app.use(
   session({
-    name: "applemail.sid",
+    name: "applyemail.sid",
     store: new PgSession({
       pool: sessionPool,
       createTableIfMissing: true,
@@ -79,6 +80,7 @@ app.use("/api/v1/contacts", contactsRouter);
 app.use("/api/v1/campaigns", campaignsRouter);
 app.use("/api/v1/integrations", integrationsRouter);
 app.use("/api/v1/billing", billingRouter);
+app.use("/api/v1/assistant", assistantRouter);
 app.use((_req, res) => {
   res.status(404).json({ error: "Route not found" });
 });

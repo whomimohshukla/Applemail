@@ -1,10 +1,10 @@
-# AppleMail
+# ApplyEmail
 
 **AI-powered company discovery and professional outreach intelligence.**
 
 ## Implemented now
 
-AppleMail includes a React + TypeScript client styled with Tailwind CSS and an
+ApplyEmail includes a React + TypeScript client styled with Tailwind CSS and an
 Express + TypeScript API. Accounts use Google or LinkedIn OpenID Connect or
 passwordless email verification. Signed-in users can upload a PDF or DOCX
 resume, review and correct its extracted profile, save default research
@@ -80,12 +80,12 @@ navigation, and settings are kept separate rather than combined in `App.tsx`.
 
 1. Install Node.js 20+ and run `npm install` from the repository root.
 2. Start local Redis with `npm run redis:up` or
-   `docker compose up -d applemail-redis`. BullMQ uses this Redis instance for
+   `docker compose up -d applyemail-redis`. BullMQ uses this Redis instance for
    email jobs, while OTP challenges and rate-limit counters use expiring Redis
    keys; OTP resend throttling is also enforced there. The worker runs with the
    API, so no separate BullMQ container is needed. Stop Redis with
    `npm run redis:down`.
-3. Create a PostgreSQL database named `applemail`.
+3. Create a PostgreSQL database named `applyemail`.
 4. Copy `server/.env.example` to `server/.env`, set `DATABASE_URL` and a
    random `SESSION_SECRET` of at least 32 characters. Add
    `OPENAI_API_KEY` and/or `GEMINI_API_KEY` for resume analysis. Add
@@ -120,7 +120,7 @@ to sign in with a verified email. Both screens also offer Google and LinkedIn.
 After signing in, use `/workspace` to upload a resume and run company research;
 `/settings` manages account details.
 
-AppleMail currently helps people discover companies worth researching and
+ApplyEmail currently helps people discover companies worth researching and
 understand why those companies may be relevant to their experience. Contact
 discovery and outreach management are planned extensions.
 
@@ -131,7 +131,7 @@ opportunities---even when a company has not published a vacancy.
 ## Product direction
 
 A user provides an existing resume, reviews their saved search defaults, and
-describes the kinds of companies they want to reach. AppleMail researches
+describes the kinds of companies they want to reach. ApplyEmail researches
 matching companies, gathers evidence about them, and presents an explainable
 shortlist. Additional capabilities below are product direction unless listed
 under "Implemented now."
@@ -172,7 +172,7 @@ approve it, and manage the resulting conversation and follow-up.
 
 ## Main user journey
 
-1.  **Add a resume.** The user uploads an existing resume. AppleMail
+1.  **Add a resume.** The user uploads an existing resume. ApplyEmail
     extracts relevant experience, skills, projects, and technologies
     into structured information that can be reviewed and corrected.
 2.  **Describe the search.** The user writes a natural-language request,
@@ -180,14 +180,14 @@ approve it, and manage the resulting conversation and follow-up.
     *"Find early-stage healthcare and AI companies in the USA with small
     teams. I prefer remote-friendly companies and want to approach
     founders or technical leaders. They do not need to be hiring."*
-3.  **Apply preferences.** AppleMail combines the current request with
+3.  **Apply preferences.** ApplyEmail combines the current request with
     saved defaults such as preferred countries, work mode, company size,
     industries, and exclusions. Search-specific instructions can
     override defaults.
 4.  **Review the search interpretation.** The user sees the structured
-    criteria AppleMail understood and can edit them before research
+    criteria ApplyEmail understood and can edit them before research
     starts.
-5.  **Research companies.** AppleMail discovers candidate companies,
+5.  **Research companies.** ApplyEmail discovers candidate companies,
     checks their official websites and other relevant sources, and
     collects company, team, hiring, and contact information.
 6.  **Verify and rank.** Results are deduplicated, checked against hard
@@ -195,7 +195,7 @@ approve it, and manage the resulting conversation and follow-up.
     to the user's resume and preferences.
 7.  **Explore results.** The user reviews company profiles, match
     explanations, sources, job findings, and potential contacts.
-8.  **Prepare outreach.** AppleMail generates a contextual draft using
+8.  **Prepare outreach.** ApplyEmail generates a contextual draft using
     relevant resume experience and verified company information.
 9.  **Approve and manage communication.** The user reviews and approves
     messages, connects supported email accounts, and tracks sent
@@ -205,14 +205,14 @@ approve it, and manage the resulting conversation and follow-up.
 
 ## Architecture overview
 
-AppleMail is organized as a modular application with a user-facing
+ApplyEmail is organized as a modular application with a user-facing
 workspace, an application layer, background research processing,
 persistent data storage, and external information providers.
 
 ``` mermaid
 flowchart TB
     USER[User]
-    UI[AppleMail Workspace]
+    UI[ApplyEmail Workspace]
     API[Application API]
     AUTH[Identity and Access]
     RESUME[Resume Intelligence]
@@ -341,7 +341,7 @@ flowchart TD
 
 ## Evidence and verification model
 
-AppleMail should not treat every extracted statement as a confirmed
+ApplyEmail should not treat every extracted statement as a confirmed
 fact. Each important claim should be represented with:
 
 -   The subject it describes, such as a company, job, or contact.
@@ -366,7 +366,7 @@ hiring."
 
 ## Matching and ranking
 
-AppleMail should combine deterministic filtering with explainable
+ApplyEmail should combine deterministic filtering with explainable
 relevance scoring.
 
 -   **Hard constraints** remove results that violate explicit
@@ -388,7 +388,7 @@ important claims. Scores should not be presented as objective truth.
 
 ## Data and memory boundaries
 
-AppleMail keeps durable records in its application data rather than
+ApplyEmail keeps durable records in its application data rather than
 relying on an LLM's conversational memory.
 
 -   Resume information belongs to the user's resume record.
@@ -423,7 +423,7 @@ auditability, and future monitoring.
 
 ## Product boundary
 
-AppleMail is a research and outreach assistant. It is not intended to:
+ApplyEmail is a research and outreach assistant. It is not intended to:
 
 -   Guarantee employment or interview outcomes.
 -   Claim that every discovered email is deliverable or that every

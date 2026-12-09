@@ -28,7 +28,7 @@ function createRateLimiter(
     standardHeaders: "draft-7",
     legacyHeaders: false,
     store: new RedisStore({
-      prefix: `applemail:rate-limit:${prefix}:`,
+      prefix: `applyemail:rate-limit:${prefix}:`,
       sendCommand: async (...args) => {
         const reply: unknown = await redis.call(args[0]!, args.slice(1));
         if (!isRedisReply(reply)) {
@@ -93,4 +93,11 @@ export const outreachRateLimiter = createRateLimiter(
   15 * 60 * 1000,
   30,
   "Too many outreach actions. Please wait a moment and try again."
+);
+
+export const assistantRateLimiter = createRateLimiter(
+  "assistant",
+  15 * 60 * 1000,
+  40,
+  "Too many assistant messages. Please wait a moment and try again."
 );

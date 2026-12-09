@@ -627,7 +627,7 @@
 }
 
 /* ============================================================
-   AppleMail design system
+   ApplyEmail design system
    Palette: sage #A4B885 · ink #15130F · orange #F4976C · gold #FBE8A6
             white — solid surfaces only, no blue, no gradients
    Glass surfaces, hairline cards, soft motion
@@ -1522,6 +1522,8 @@ select.field-input {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(17, 16, 9, 0.58);
   animation: fade-in 180ms ease both;
 }
