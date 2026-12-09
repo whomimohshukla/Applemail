@@ -6,7 +6,9 @@ import {
   type EmailMessage,
   GmailError 
 } from "./gmail.service.js";
-import { getFreshGmailCredentials } from "./outreach.service.js";
+import { getFreshGmailCredentials, extractResumeLinks } from "./outreach.service.js";
+import { renderProfessionalEmail, resumeSignatureLinks } from "./email-template.service.js";
+import type { ResumeProfile } from "./research.schemas.js";
 import fs from "fs/promises";
 
 /**
@@ -332,11 +334,25 @@ export async function sendOutreachMessage(messageId: string) {
   // Prepare Gmail credentials, refreshing the access token when needed
   const credentials: GmailCredentials = await getFreshGmailCredentials(emailAccount);
 
+  const profile = message.contact.user.resume?.profile as ResumeProfile | null | undefined;
+  const rendered = renderProfessionalEmail({
+    body: message.body,
+    signature: {
+      name: profile?.fullName ?? message.contact.user.name,
+      role: profile?.headline ?? profile?.roles?.[0] ?? null,
+      email: emailAccount.email,
+      links: profile
+        ? resumeSignatureLinks(extractResumeLinks(profile, message.contact.user.resume?.chunks))
+        : []
+    }
+  });
+
   // Prepare email message
   const emailMessage: EmailMessage = {
     to: message.contact.email,
     subject: message.subject,
-    body: message.body,
+    body: rendered.text,
+    html: rendered.html,
     replyTo: emailAccount.email,
   };
 
@@ -538,6 +554,7 @@ export async function processFollowUps() {
               user: {
                 include: {
                   emailAccount: true,
+                  resume: true,
                 },
               },
             },
@@ -594,10 +611,24 @@ export async function processFollowUps() {
         continue;
       }
 
+      const profile = followUp.message.contact.user.resume?.profile as ResumeProfile | null | undefined;
+      const rendered = renderProfessionalEmail({
+        body: followUp.body || "",
+        signature: {
+          name: profile?.fullName ?? followUp.message.contact.user.name,
+          role: profile?.headline ?? profile?.roles?.[0] ?? null,
+          email: emailAccount.email,
+          links: profile
+            ? resumeSignatureLinks(extractResumeLinks(profile, followUp.message.contact.user.resume?.chunks))
+            : []
+        }
+      });
+
       const emailMessage: EmailMessage = {
         to: followUp.message.contact.email,
         subject: followUp.subject || `Re: ${followUp.message.subject}`,
-        body: followUp.body || "",
+        body: rendered.text,
+        html: rendered.html,
         threadId: followUp.message.threadId || undefined,
         replyTo: emailAccount.email,
       };
