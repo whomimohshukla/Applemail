@@ -61,9 +61,13 @@ export type CompanyEnrichment = {
   ycUrl: string | null;
   wellfoundUrl: string | null;
   linkedinUrl: string | null;
+  twitterUrl: string | null;
+  crunchbaseUrl: string | null;
   careersUrl: string | null;
   jobBoardUrls: string[];
   founders: CompanyFounder[];
+  foundedYear: number | null;
+  technologies: string[];
   hiringSignals: string | null;
   matchReasons: string[];
 };
