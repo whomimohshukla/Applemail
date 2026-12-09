@@ -316,7 +316,16 @@ export function PersonModal({
               </p>
               {emails.length > 0 ? (
                 <>
-                  <p className="mt-1 break-all text-sm font-medium text-neutral-900">{emails[0]}</p>
+                  <ul className="mt-1 grid gap-0.5">
+                    {emails.map((address) => (
+                      <li key={address} className="flex flex-wrap items-center gap-1.5">
+                        <span className="break-all text-sm font-medium text-neutral-900">{address}</span>
+                        {address === contact.email && (
+                          <span className="rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                   <p className="mt-0.5 text-[10px] text-neutral-500">
                     {contact.emailSource === "manual" ? "Manual entry" : sourceLabel(contact.emailSource)}
                     {contact.emailVerified ? " · verified" : ""}
