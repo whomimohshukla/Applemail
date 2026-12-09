@@ -4,6 +4,7 @@ import { z } from "zod";
 import { 
   getGmailAuthUrl, 
   getGmailTokens, 
+  getGmailRedirectUri,
   refreshGmailToken,
   GmailError 
 } from "../services/gmail.service.js";
@@ -88,8 +89,9 @@ export const completeGmailConnection: RequestHandler = async (req, res) => {
     }
 
     if (error) {
+      const reason = typeof error === "string" ? error : "unknown";
       await clearGmailSession(req);
-      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_auth_failed`);
+      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_auth_failed&reason=${encodeURIComponent(reason)}`);
       return;
     }
 
@@ -189,8 +191,16 @@ export const getEmailAccount: RequestHandler = async (req, res, next) => {
       },
     });
 
+    // The OAuth client and redirect URI are public identifiers, not secrets.
+    // Showing them in Settings makes it easy to compare the app with the
+    // Google Cloud project that owns the test-user list.
+    const oauth = {
+      clientId: env.GOOGLE_CLIENT_ID ?? null,
+      redirectUri: getGmailRedirectUri()
+    };
+
     if (!emailAccount) {
-      res.json({ connected: false });
+      res.json({ connected: false, oauth });
       return;
     }
 
@@ -205,6 +215,7 @@ export const getEmailAccount: RequestHandler = async (req, res, next) => {
         ...emailAccount,
         needsRefresh: isExpired,
       },
+      oauth,
     });
   } catch (error) {
     next(error);
