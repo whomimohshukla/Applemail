@@ -877,6 +877,8 @@ export function ResearchPage({
                           { label: "LinkedIn", url: intel?.linkedinUrl ?? null, tone: "linkedin" as const },
                           { label: "Wellfound", url: intel?.wellfoundUrl ?? null, tone: "sage" as const },
                           { label: intel?.ycBatch ? `YC ${intel.ycBatch}` : "YC", url: intel?.ycUrl ?? null, tone: "orange" as const },
+                          { label: "X", url: intel?.twitterUrl ?? null, tone: "ink" as const },
+                          { label: "Crunchbase", url: intel?.crunchbaseUrl ?? null, tone: "ink" as const },
                           { label: "Careers", url: intel?.careersUrl ?? null, tone: "ink" as const },
                           ...(intel?.jobBoardUrls ?? []).slice(0, 2).map((url) => ({ label: "Open role", url, tone: "sage" as const }))
                         ].filter((link) => Boolean(link.url));
@@ -893,6 +895,7 @@ export function ResearchPage({
                                   {intel?.ycBatch && <span className="inline-flex items-center gap-1 rounded-full bg-[#f26625] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"><YCombinatorIcon className="size-3 rounded-[2px]" /> YC {intel.ycBatch}</span>}
                                   {company.remoteFriendly === true && <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Remote</span>}
                                   {intel?.fundingStage && <span className="rounded-full border border-[#e9d9a6] bg-[#fdf6e3] px-2 py-0.5 text-[9px] font-semibold text-[#7a6423]">{intel.fundingStage}{intel.fundingTotal ? ` · ${intel.fundingTotal}` : ""}</span>}
+                                  {intel?.foundedYear && <span className="rounded-full border border-neutral-200 bg-white px-2 py-0.5 text-[9px] font-semibold text-neutral-600">Founded {intel.foundedYear}</span>}
                                 </div>
                                 <p className="mt-1 truncate text-xs text-neutral-500">{[company.industry, company.location, company.teamSize ? `~${company.teamSize} people` : "", host].filter(Boolean).join(" · ") || "Company details are still being verified"}</p>
                               </div>
@@ -906,6 +909,15 @@ export function ResearchPage({
                               <div className="mt-2.5 flex flex-wrap gap-1.5">
                                 {intel.matchReasons.slice(0, 4).map((reason) => (
                                   <span key={reason} className="rounded-md bg-[#f2f4ec] px-2 py-1 text-[10px] font-medium text-[#55613f]">{reason}</span>
+                                ))}
+                              </div>
+                            )}
+
+                            {(intel?.technologies?.length ?? 0) > 0 && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <span className="text-[9px] font-semibold uppercase tracking-wide text-neutral-400">Stack</span>
+                                {intel?.technologies?.slice(0, 6).map((technology) => (
+                                  <span key={technology} className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 text-[9px] font-medium text-neutral-600">{technology}</span>
                                 ))}
                               </div>
                             )}

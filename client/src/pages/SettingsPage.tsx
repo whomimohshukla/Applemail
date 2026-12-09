@@ -5,6 +5,8 @@ import { ArrowUpRight, Check, Fingerprint, FlaskConical, KeyRound, Mail, Trash2,
 import { GmailConnectButton } from "../components/GmailConnectButton.js";
 import { ContactOutLab } from "../components/ContactOutLab.js";
 import { getEmailAccount, getApiKey, getGmailAuthUrl, disconnectEmail, setApiKey } from "../lib/integrations-api.js";
+import { GoogleIcon, LinkedInIcon } from "../components/Icons.js";
+import { linkAuthUrl, request } from "../lib/api.js";
 import type { User } from "../types/user.js";
 
 function providerName(provider: string) {
@@ -12,6 +14,26 @@ function providerName(provider: string) {
   if (provider === "linkedin") return "LinkedIn";
   return "Email";
 }
+
+function ProviderIcon({ provider }: { provider: string }) {
+  if (provider === "google") return <GoogleIcon />;
+  if (provider === "linkedin") return <LinkedInIcon />;
+  return <Glyph icon={Mail} size={16} />;
+}
+
+function initialsOf(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "A";
+}
+
+const accountErrorMessages: Record<string, string> = {
+  linkedin_already_linked: "That LinkedIn account is already connected to a different ApplyEmail account.",
+  google_already_linked: "That Google account is already connected to a different ApplyEmail account.",
+  linkedin_signin_failed: "LinkedIn rejected the app credentials. Update LINKEDIN_CLIENT_SECRET in server/.env with the secret from your LinkedIn developer app, then try again.",
+  google_signin_failed: "Google could not be connected. Please try again.",
+  linkedin_not_configured: "LinkedIn is not configured on this server yet.",
+  google_not_configured: "Google is not configured on this server yet.",
+  signin_expired: "That connection attempt expired. Please start again."
+};
 
 export function SettingsPage({
   user,
@@ -40,20 +62,44 @@ export function SettingsPage({
   const [gmailEmail, setGmailEmail] = useState("");
   const [loadingGmail, setLoadingGmail] = useState(true);
   const [gmailNotice, setGmailNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [gmailOauth, setGmailOauth] = useState<{ clientId: string | null; redirectUri: string } | null>(null);
 
   const [contactOutKey, setContactOutKey] = useState("");
   const [savingContactOut, setSavingContactOut] = useState(false);
   const [contactOutMessage, setContactOutMessage] = useState("");
   const [contactOutTone, setContactOutTone] = useState<"success" | "warning" | "error">("success");
 
+  const [providersAvailable, setProvidersAvailable] = useState<{ google: boolean; linkedin: boolean } | null>(null);
+  const [accountNotice, setAccountNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+
   useEffect(() => {
     loadIntegrations();
+    void request<{ providers: { google: boolean; linkedin: boolean } }>("/auth/providers")
+      .then((result) => setProvidersAvailable(result.providers))
+      .catch(() => setProvidersAvailable(null));
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get("linked");
+    const err = params.get("error");
+    if (linked) {
+      setAccountNotice({ tone: "success", text: `${providerName(linked)} is now connected to your account.` });
+    } else if (err) {
+      setAccountNotice({ tone: "error", text: accountErrorMessages[err] ?? "That sign-in method could not be connected. Please try again." });
+    }
+    if (linked || err) {
+      window.history.replaceState({}, "", "/settings");
+    }
   }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const success = params.get("success");
     const err = params.get("error");
+    const reason = params.get("reason");
     if (success === "gmail_connected") {
       setGmailNotice({ tone: "success", text: "Gmail connected. You can now send outreach from your own account." });
     } else if (err) {
@@ -64,10 +110,11 @@ export function SettingsPage({
         gmail_state_mismatch: "The Gmail connection request expired. Start the connection again.",
         gmail_connection_failed: "We could not finish connecting Gmail. Check the server log and try again."
       };
-      setGmailNotice({
-        tone: "error",
-        text: messages[err] ?? "Gmail could not be connected. Please try again."
-      });
+      let text = messages[err] ?? "Gmail could not be connected. Please try again.";
+      if (err === "gmail_auth_failed" && reason === "access_denied") {
+        text = "Google blocked the sign-in (access_denied). The Google account you chose is not an approved test user for this OAuth client. Add it in Google Cloud → Google Auth Platform → Audience → Test users, in the same project as the client below, or choose an account that is already a tester.";
+      }
+      setGmailNotice({ tone: "error", text });
     }
     if (success || err) {
       window.history.replaceState({}, "", "/settings");
@@ -92,6 +139,7 @@ export function SettingsPage({
 
       setGmailConnected(emailResult.connected);
       setGmailEmail(emailResult.account?.email || "");
+      setGmailOauth(emailResult.oauth ?? null);
       setContactOutKey(apiKeyResult.apiKey || "");
     } catch (error) {
       console.error("Failed to load integrations:", error);
@@ -164,6 +212,15 @@ export function SettingsPage({
       description: "Your name is shown across your ApplyEmail workspace.",
       render: (
         <form onSubmit={onSave}>
+          <div className="mb-5 flex items-center gap-3 rounded-xl border border-neutral-200 bg-[#fbfaf6] px-4 py-3">
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-neutral-900 text-sm font-semibold text-white ring-2 ring-[#a4b885]/45">
+              {initialsOf(user.name)}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-neutral-900">{user.name}</p>
+              <p className="truncate text-xs text-neutral-500">{user.email}</p>
+            </div>
+          </div>
           <label className="mb-2 block text-xs font-medium text-neutral-600" htmlFor="name">Name</label>
           <input
             id="name"
@@ -199,14 +256,47 @@ export function SettingsPage({
         <Glyph icon={Fingerprint} size={20} />
       ),
       title: "Sign-in method",
-      description: `Your account is connected with ${user.providers.map(providerName).join(" and ")}.`,
+      description: "These providers can sign you into this account.",
       render: (
         <>
-          <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-4 text-sm shadow-sm">
-            <span className="grid size-8 place-items-center rounded-full bg-indigo-600 text-white shadow-sm"><Glyph icon={Check} size={15} strokeWidth={2.8} /></span>
-            <span className="text-neutral-800">{user.providers.map(providerName).join(" · ")}</span>
-            <span className="ml-auto text-[10px] text-neutral-500">Connected</span>
-          </div>
+          {accountNotice && (
+            <div
+              className={`mb-3 rounded-xl border px-4 py-3 text-sm shadow-sm ${
+                accountNotice.tone === "success"
+                  ? "border-emerald-100 bg-emerald-50 text-emerald-900"
+                  : "border-rose-100 bg-rose-50 text-rose-900"
+              }`}
+              role={accountNotice.tone === "error" ? "alert" : "status"}
+            >
+              {accountNotice.text}
+            </div>
+          )}
+          <ul className="grid gap-2">
+            {user.providers.map((provider) => (
+              <li key={provider} className="flex min-h-11 items-center gap-3 rounded-xl border border-neutral-200 bg-[#f8f6f1] px-4 text-sm shadow-sm">
+                <span className="grid size-8 place-items-center rounded-full bg-white ring-1 ring-neutral-200"><ProviderIcon provider={provider} /></span>
+                <span className="font-medium text-neutral-800">{providerName(provider)}</span>
+                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-semibold text-[#4f5f3c]"><Glyph icon={Check} size={12} strokeWidth={2.8} /> Connected</span>
+              </li>
+            ))}
+          </ul>
+          {(["google", "linkedin"] as const).filter((provider) => !user.providers.includes(provider)).map((provider) => (
+            providersAvailable?.[provider] === false ? (
+              <p key={provider} className="mt-3 rounded-xl border border-dashed border-neutral-300 bg-[#fffdf9] px-4 py-3 text-xs leading-5 text-neutral-500">
+                {providerName(provider)} sign-in is not configured on this server yet.
+              </p>
+            ) : (
+              <a
+                key={provider}
+                href={linkAuthUrl(provider)}
+                className="mt-3 flex min-h-11 w-full items-center gap-3 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 shadow-sm transition hover:border-[#b9c9a1] hover:bg-[#f4f6ee]"
+              >
+                <span className="grid size-8 place-items-center rounded-full bg-white ring-1 ring-neutral-200"><ProviderIcon provider={provider} /></span>
+                Connect {providerName(provider)}
+                <ArrowUpRight className="ml-auto size-3.5 text-neutral-400" />
+              </a>
+            )
+          ))}
           <button
             type="button"
             onClick={onSignOut}
@@ -247,7 +337,7 @@ export function SettingsPage({
           ) : gmailConnected ? (
             <div className="space-y-3">
               <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-4 shadow-sm">
-                <span className="grid size-8 place-items-center rounded-full bg-indigo-600 text-white shadow-sm"><Glyph icon={Check} size={15} strokeWidth={2.8} /></span>
+                <span className="grid size-8 place-items-center rounded-full bg-[#5f7247] text-white shadow-sm"><Glyph icon={Check} size={15} strokeWidth={2.8} /></span>
                 <span className="text-neutral-800">{gmailEmail}</span>
                 <span className="ml-auto text-[10px] text-neutral-500">Connected</span>
               </div>
@@ -273,6 +363,27 @@ export function SettingsPage({
             <div className="space-y-3">
               <p className="text-sm text-neutral-600">No Gmail account connected. Connect one to start sending campaigns.</p>
               <GmailConnectButton />
+            </div>
+          )}
+
+          {gmailOauth && (
+            <div className="mt-4 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3 text-[10px] leading-5 text-neutral-500">
+              <p className="font-semibold uppercase tracking-wide text-neutral-500">OAuth diagnostic</p>
+              <p className="mt-1 break-all">Client: <span className="font-mono text-neutral-700">{gmailOauth.clientId ?? "not configured"}</span></p>
+              <p className="break-all">Redirect: <span className="font-mono text-neutral-700">{gmailOauth.redirectUri}</span></p>
+              {window.location.hostname === "127.0.0.1" && (
+                <p className="mt-1 font-medium text-amber-800">
+                  You are on 127.0.0.1. Open http://localhost:5173 while connecting Gmail so the OAuth session cookie is preserved.
+                </p>
+              )}
+              <div className="mt-1.5 flex flex-wrap gap-3">
+                <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#4f5f3c] underline underline-offset-2">
+                  Audience / test users <Glyph icon={ArrowUpRight} size={10} />
+                </a>
+                <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#4f5f3c] underline underline-offset-2">
+                  OAuth clients <Glyph icon={ArrowUpRight} size={10} />
+                </a>
+              </div>
             </div>
           )}
         </>
@@ -361,11 +472,47 @@ export function SettingsPage({
         <Glyph icon={Trash2} size={20} />
       ),
       title: "Delete account",
-      description: "Permanently remove your account and its connected sign-in records.",
-      render: (
+      description: "Permanently remove your account, resume, contacts, campaigns, and connected sign-in records.",
+      render: deleteOpen ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+          <p className="text-sm font-semibold text-rose-900">This cannot be undone.</p>
+          <p className="mt-1 text-xs leading-5 text-rose-900/80">
+            Type <span className="font-mono font-semibold">DELETE</span> to permanently remove {user.email} and all of its workspace data.
+          </p>
+          <label className="mt-3 grid gap-1.5 text-xs font-medium text-rose-900" htmlFor="delete-confirm">
+            Confirm deletion
+            <input
+              id="delete-confirm"
+              value={deleteConfirmText}
+              onChange={(event) => setDeleteConfirmText(event.target.value)}
+              autoComplete="off"
+              placeholder="DELETE"
+              className="field-input !border-rose-200 focus:!border-rose-400 focus:!ring-rose-200/40"
+            />
+          </label>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => { setDeleteOpen(false); setDeleteConfirmText(""); }}
+              disabled={busy}
+              className="inline-flex min-h-10 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={busy || deleteConfirmText !== "DELETE"}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busy ? "Deleting…" : "Delete account forever"}
+            </button>
+          </div>
+        </div>
+      ) : (
         <button
           type="button"
-          onClick={onDelete}
+          onClick={() => setDeleteOpen(true)}
           disabled={busy}
           className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-sm font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-300 disabled:opacity-50"
         >
