@@ -3,12 +3,14 @@ import { redis } from "../config/redis.js";
 import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
 import {
   deliverEmailVerificationCode,
-  deliverLoginNotification
+  deliverLoginNotification,
+  deliverWelcomeEmail
 } from "./email.service.js";
 
 type EmailJob =
   | { type: "verification"; email: string; name: string; deliveryId: string }
-  | { type: "login-notification"; email: string; name: string; method: string };
+  | { type: "login-notification"; email: string; name: string; method: string }
+  | { type: "welcome"; email: string; name: string };
 
 const queueName = "email";
 const prefix = "applemail";
@@ -28,7 +30,7 @@ const emailQueue = new Queue<EmailJob>(queueName, {
 let worker: Worker<EmailJob> | undefined;
 
 emailQueue.on("error", (error) => {
-  console.error("AppleMail email queue error.", error);
+  console.error("ApplyEmail email queue error.", error);
 });
 
 export async function queueVerificationEmail(email: string, name: string, deliveryId: string) {
@@ -50,6 +52,14 @@ export async function queueLoginNotification(email: string, name: string, method
   });
 }
 
+export async function queueWelcomeEmail(email: string, name: string) {
+  await emailQueue.add("welcome", {
+    type: "welcome",
+    email,
+    name
+  });
+}
+
 async function deliver(job: Job<EmailJob>) {
   if (job.data.type === "verification") {
     const codeKey = `applemail:verification-email:${job.data.deliveryId}`;
@@ -65,6 +75,10 @@ async function deliver(job: Job<EmailJob>) {
     await redis.del(codeKey);
     return;
   }
+  if (job.data.type === "welcome") {
+    await deliverWelcomeEmail(job.data.email, job.data.name);
+    return;
+  }
   await deliverLoginNotification(job.data.email, job.data.name, job.data.method);
 }
 
@@ -78,15 +92,15 @@ export async function startEmailWorker() {
     concurrency: 5
   });
   worker.on("failed", (job, error) => {
-    console.error(`AppleMail email job ${job?.id ?? "unknown"} failed.`, error);
+    console.error(`ApplyEmail email job ${job?.id ?? "unknown"} failed.`, error);
     if (job?.data.type === "verification" && job.attemptsMade >= (job.opts.attempts ?? 1)) {
       void redis.del(`applemail:verification-email:${job.data.deliveryId}`).catch((cleanupError: unknown) => {
-        console.error("Could not remove expired AppleMail verification delivery data.", cleanupError);
+        console.error("Could not remove expired ApplyEmail verification delivery data.", cleanupError);
       });
     }
   });
   worker.on("error", (error) => {
-    console.error("AppleMail email worker error.", error);
+    console.error("ApplyEmail email worker error.", error);
   });
   await worker.waitUntilReady();
 }
