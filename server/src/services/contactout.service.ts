@@ -47,6 +47,8 @@ export interface ContactResult {
   creditsRemaining: number;
   verified: boolean;
   source: string;
+  /** Everything else ContactOut returned for this person. */
+  details: ContactOutProfileDetails | null;
 }
 
 export class ContactOutError extends Error {
@@ -170,11 +172,7 @@ function collectEmailCandidates(
 }
 
 function extractEmails(response: JsonObject): EmailCandidate[] {
-  const profile = isJsonObject(response.profile) ? response.profile : null;
   const data = isJsonObject(response.data) ? response.data : null;
-  const contactInfo = profile && isJsonObject(profile.contact_info) ? profile.contact_info : null;
-  const workEmailStatus = profile && isJsonObject(profile.work_email_status) ? profile.work_email_status : null;
-
   const candidates: EmailCandidate[] = [];
   const seen = new Set<string>();
 
@@ -189,24 +187,33 @@ function extractEmails(response: JsonObject): EmailCandidate[] {
     }
   };
 
-  // Work emails first, then generic/profile emails, then personal emails.
-  push(profile?.work_email, true);
-  push(profile?.workEmail, true);
-  push(profile?.work_emails, true);
-  push(contactInfo?.work_emails, true);
-  push(workEmailStatus ? Object.keys(workEmailStatus) : null, true);
+  for (const profile of profileCandidates(response)) {
+    const contactInfo = isJsonObject(profile.contact_info) ? profile.contact_info : null;
+    const workEmailStatus = isJsonObject(contactInfo?.work_email_status)
+      ? contactInfo.work_email_status
+      : isJsonObject(profile.work_email_status)
+        ? profile.work_email_status
+        : null;
 
-  push(profile?.emails, false);
-  push(profile?.email, false);
+    // Work emails first, then generic/profile emails, then personal emails.
+    push(profile.work_email, true);
+    push(profile.workEmail, true);
+    push(profile.work_emails, true);
+    push(contactInfo?.work_emails, true);
+    push(workEmailStatus ? Object.keys(workEmailStatus) : null, true);
+
+    push(profile.emails, false);
+    push(profile.email, false);
+    push(profile.personal_email, false);
+    push(profile.personalEmail, false);
+    push(contactInfo?.emails, false);
+    push(contactInfo?.personal_emails, false);
+  }
+
   push(data?.emails, false);
   push(data?.email, false);
   push(response.emails, false);
   push(response.email, false);
-
-  push(profile?.personal_email, false);
-  push(profile?.personalEmail, false);
-  push(contactInfo?.emails, false);
-  push(contactInfo?.personal_emails, false);
 
   return candidates.sort((a, b) => {
     if (a.work !== b.work) return a.work ? -1 : 1;
@@ -232,20 +239,25 @@ function phoneFromValue(value: unknown): string | null {
 }
 
 function extractPhone(response: JsonObject): string | null {
-  const profile = isJsonObject(response.profile) ? response.profile : null;
   const data = isJsonObject(response.data) ? response.data : null;
-  const contactInfo = profile && isJsonObject(profile.contact_info) ? profile.contact_info : null;
 
-  return (
+  const direct =
     phoneFromValue(response.phone) ??
     phoneFromValue(response.phones) ??
     phoneFromValue(response.phoneNumbers) ??
-    phoneFromValue(profile?.phone) ??
-    phoneFromValue(profile?.phones) ??
-    phoneFromValue(contactInfo?.phones) ??
     phoneFromValue(data?.phone) ??
-    phoneFromValue(data?.phoneNumbers)
-  );
+    phoneFromValue(data?.phoneNumbers);
+  if (direct) return direct;
+
+  for (const profile of profileCandidates(response)) {
+    const contactInfo = isJsonObject(profile.contact_info) ? profile.contact_info : null;
+    const phone =
+      phoneFromValue(profile.phone) ??
+      phoneFromValue(profile.phones) ??
+      phoneFromValue(contactInfo?.phones);
+    if (phone) return phone;
+  }
+  return null;
 }
 
 function extractCompany(value: unknown): string | null {
@@ -274,92 +286,73 @@ function firstUrl(...values: unknown[]): string | null {
 }
 
 function extractLocation(response: JsonObject): string | null {
-  const profile = isJsonObject(response.profile) ? response.profile : null;
   const data = isJsonObject(response.data) ? response.data : null;
 
-  const direct = firstString(
-    profile?.location,
-    profile?.location_name,
-    profile?.city,
-    data?.location,
-    data?.location_name,
-    data?.city,
-    response.location
-  );
-  if (direct) return direct;
+  for (const profile of profileCandidates(response)) {
+    const direct = firstString(profile.location, profile.location_name, profile.city);
+    if (direct) return direct;
+
+    const parts = [
+      firstString(profile.city),
+      firstString(profile.state),
+      firstString(profile.country)
+    ].filter((part): part is string => Boolean(part));
+    if (parts.length > 0) return [...new Set(parts)].join(", ");
+  }
+
+  const fallback = firstString(data?.location, data?.location_name, data?.city, response.location);
+  if (fallback) return fallback;
 
   const parts = [
-    firstString(profile?.city, data?.city),
-    firstString(profile?.state, data?.state),
-    firstString(profile?.country, data?.country)
+    firstString(data?.city),
+    firstString(data?.state),
+    firstString(data?.country)
   ].filter((part): part is string => Boolean(part));
-
   return parts.length > 0 ? [...new Set(parts)].join(", ") : null;
 }
 
 function extractPhotoUrl(response: JsonObject): string | null {
-  const profile = isJsonObject(response.profile) ? response.profile : null;
   const data = isJsonObject(response.data) ? response.data : null;
 
-  return firstUrl(
-    profile?.profile_picture,
-    profile?.profilePicture,
-    profile?.profile_pic,
-    profile?.photo,
-    profile?.photo_url,
-    profile?.photoUrl,
-    profile?.image,
-    profile?.image_url,
-    profile?.avatar,
-    profile?.picture,
-    data?.profile_picture,
-    data?.photo,
-    data?.image,
-    data?.avatar,
-    response.photo,
-    response.avatar
-  );
+  for (const profile of profileCandidates(response)) {
+    const photo = firstUrl(
+      profile.profile_picture_url,
+      profile.profile_picture,
+      profile.profilePicture,
+      profile.profile_pic,
+      profile.photo,
+      profile.photo_url,
+      profile.photoUrl,
+      profile.image,
+      profile.image_url,
+      profile.avatar,
+      profile.picture
+    );
+    if (photo) return photo;
+  }
+
+  return firstUrl(data?.profile_picture, data?.photo, data?.image, data?.avatar, response.photo, response.avatar);
 }
 
 function extractSocialUrls(response: JsonObject) {
-  const profile = isJsonObject(response.profile) ? response.profile : null;
   const data = isJsonObject(response.data) ? response.data : null;
-  const social = profile && isJsonObject(profile.social) ? profile.social : null;
+  let githubUrl: string | null = null;
+  let twitterUrl: string | null = null;
+  let facebookUrl: string | null = null;
+  let websiteUrl: string | null = null;
 
-  const githubUrl = firstUrl(
-    profile?.github,
-    profile?.github_url,
-    profile?.githubUrl,
-    social?.github,
-    data?.github,
-    data?.github_url
-  );
-  const twitterUrl = firstUrl(
-    profile?.twitter,
-    profile?.twitter_url,
-    profile?.twitterUrl,
-    profile?.x,
-    social?.twitter,
-    data?.twitter,
-    data?.twitter_url
-  );
-  const facebookUrl = firstUrl(
-    profile?.facebook,
-    profile?.facebook_url,
-    profile?.facebookUrl,
-    social?.facebook,
-    data?.facebook,
-    data?.facebook_url
-  );
-  const websiteUrl = firstUrl(
-    profile?.website,
-    profile?.website_url,
-    profile?.blog,
-    profile?.portfolio,
-    social?.website,
-    data?.website,
-    data?.website_url
-  );
+  for (const profile of profileCandidates(response)) {
+    const social = isJsonObject(profile.social) ? profile.social : null;
+    githubUrl = githubUrl ?? firstUrl(profile.github, profile.github_url, profile.githubUrl, social?.github);
+    twitterUrl = twitterUrl ?? firstUrl(profile.twitter, profile.twitter_url, profile.twitterUrl, profile.x, social?.twitter);
+    facebookUrl = facebookUrl ?? firstUrl(profile.facebook, profile.facebook_url, profile.facebookUrl, social?.facebook);
+    websiteUrl = websiteUrl ?? firstUrl(profile.website, profile.website_url, profile.blog, profile.portfolio, social?.website);
+  }
+
+  githubUrl = githubUrl ?? firstUrl(data?.github, data?.github_url);
+  twitterUrl = twitterUrl ?? firstUrl(data?.twitter, data?.twitter_url);
+  facebookUrl = facebookUrl ?? firstUrl(data?.facebook, data?.facebook_url);
+  websiteUrl = websiteUrl ?? firstUrl(data?.website, data?.website_url);
 
   return { githubUrl, twitterUrl, facebookUrl, websiteUrl };
 }
@@ -567,8 +560,16 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     );
   }
 
-  const profile = isJsonObject(json.profile) ? json.profile : null;
+  const profileEntries = isJsonObject(json.profiles)
+    ? Object.entries(json.profiles).filter((entry): entry is [string, JsonObject] => isJsonObject(entry[1]))
+    : [];
+  const profileEntry =
+    profileEntries.find(([, value]) => isJsonObject(value.contact_info) && Object.keys(value.contact_info).length > 0) ??
+    profileEntries[0] ??
+    null;
+  const profile = isJsonObject(json.profile) ? json.profile : profileEntry?.[1] ?? null;
   const data = isJsonObject(json.data) ? json.data : null;
+  const details = profile ? parseProfileDetails(profile) : null;
   const emails = extractEmails(json);
   const email = emails[0] ?? null;
   const phoneNumber = extractPhone(json);
@@ -577,6 +578,7 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     profile?.full_name,
     profile?.fullName,
     profile?.name,
+    details?.fullName,
     data?.fullName,
     data?.full_name,
     json.fullName,
@@ -595,6 +597,7 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     profile?.headline,
     profile?.position,
     profile?.title,
+    details?.headline,
     data?.position,
     data?.headline,
     data?.title,
@@ -604,14 +607,17 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
 
   const company =
     extractCompany(profile?.company) ??
+    details?.company?.name ??
     extractCompany(data?.company) ??
     extractCompany(json.company);
 
+  const profileKeyUrl = profileEntry && /^https?:\/\//i.test(profileEntry[0]) ? profileEntry[0] : null;
   const linkedinUrl = firstString(
     profile?.linkedinUrl,
     profile?.linkedin_url,
     profile?.url,
     profile?.linkedin,
+    profileKeyUrl,
     data?.linkedinUrl,
     data?.linkedin_url,
     json.linkedinUrl,
@@ -623,10 +629,13 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
   );
   const confidence = email?.confidence || profileConfidence;
 
-  const workEmailStatus =
-    profile && isJsonObject(profile.work_email_status) ? profile.work_email_status : null;
+  const workEmailStatus = details && Object.keys(details.workEmailStatus).length > 0
+    ? details.workEmailStatus
+    : profile && isJsonObject(profile.work_email_status)
+      ? profile.work_email_status
+      : null;
   const statusForEmail = workEmailStatus && email ? asString(workEmailStatus[email.email]) : null;
-  const verifiedStatus = statusForEmail ? /^verified$/i.test(statusForEmail) : false;
+  const verifiedStatus = statusForEmail ? /^(verified|valid|deliverable)/i.test(statusForEmail) : false;
   const verified =
     verifiedStatus ||
     json.emailVerified === true ||
@@ -638,7 +647,9 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
       : confidence;
 
   const hasProfile = Boolean(
-    (profile && Object.keys(profile).length > 0) || (data && Object.keys(data).length > 0)
+    (profile && Object.keys(profile).length > 0) ||
+    profileEntries.length > 0 ||
+    (data && Object.keys(data).length > 0)
   );
 
   if (!email && !phoneNumber && !hasProfile) {
@@ -681,7 +692,8 @@ function parseContactResponse(json: unknown, httpStatus: number, creditsUsed: nu
     creditsUsed,
     creditsRemaining,
     verified,
-    source: "contactout"
+    source: "contactout",
+    details
   };
 }
 
@@ -976,33 +988,266 @@ export interface ContactOutEducation {
 function mapExperience(value: unknown): ContactOutExperience[] {
   if (!Array.isArray(value)) return [];
   return value
-    .filter(isJsonObject)
-    .map((item) => ({
-      title: firstString(item.title),
-      company: firstString(item.company_name, item.companyName),
-      location: firstString(item.locality, item.location),
-      startDate: firstString(item.start_date),
-      endDate: firstString(item.end_date),
-      current: item.is_current === true,
-      description: firstString(item.summary, item.description),
-      linkedinUrl: firstString(item.linkedin_url),
-      domain: firstString(item.domain)
-    }))
+    .flatMap((item): ContactOutExperience[] => {
+      if (typeof item === "string") {
+        const text = item.trim();
+        return text ? [{ title: text, company: null, location: null, startDate: null, endDate: null, current: false, description: null, linkedinUrl: null, domain: null }] : [];
+      }
+      if (!isJsonObject(item)) return [];
+      return [{
+        title: firstString(item.title),
+        company: firstString(item.company_name, item.companyName),
+        location: firstString(item.locality, item.location),
+        startDate: firstString(item.start_date),
+        endDate: firstString(item.end_date),
+        current: item.is_current === true,
+        description: firstString(item.summary, item.description),
+        linkedinUrl: firstString(item.linkedin_url),
+        domain: firstString(item.domain)
+      }];
+    })
     .filter((item) => item.title || item.company);
 }
 
 function mapEducation(value: unknown): ContactOutEducation[] {
   if (!Array.isArray(value)) return [];
   return value
-    .filter(isJsonObject)
-    .map((item) => ({
-      school: firstString(item.school_name, item.school),
-      degree: firstString(item.degree),
-      field: firstString(item.field_of_study),
-      startYear: firstString(item.start_date_year),
-      endYear: firstString(item.end_date_year)
-    }))
+    .flatMap((item): ContactOutEducation[] => {
+      if (typeof item === "string") {
+        const text = item.trim();
+        return text ? [{ school: text, degree: null, field: null, startYear: null, endYear: null }] : [];
+      }
+      if (!isJsonObject(item)) return [];
+      return [{
+        school: firstString(item.school_name, item.school),
+        degree: firstString(item.degree),
+        field: firstString(item.field_of_study),
+        startYear: firstString(item.start_date_year),
+        endYear: firstString(item.end_date_year)
+      }];
+    })
     .filter((item) => item.school || item.degree);
+}
+
+export interface ContactOutCompanyDetails {
+  name: string | null;
+  url: string | null;
+  domain: string | null;
+  emailDomain: string | null;
+  overview: string | null;
+  type: string | null;
+  size: number | null;
+  country: string | null;
+  revenue: number | null;
+  foundedAt: number | null;
+  industry: string | null;
+  headquarter: string | null;
+  website: string | null;
+  logoUrl: string | null;
+  specialties: string[];
+  locations: string[];
+}
+
+export interface ContactOutLanguage {
+  name: string | null;
+  proficiency: string | null;
+}
+
+export interface ContactOutCertification {
+  name: string | null;
+  authority: string | null;
+  license: string | null;
+  startYear: number | null;
+  endYear: number | null;
+}
+
+export interface ContactOutProject {
+  title: string | null;
+  description: string | null;
+  startYear: number | null;
+  endYear: number | null;
+}
+
+export interface ContactOutPublication {
+  title: string | null;
+  url: string | null;
+  description: string | null;
+  publisher: string | null;
+  authors: string[];
+  year: number | null;
+}
+
+export interface ContactOutVolunteering {
+  role: string | null;
+  companyName: string | null;
+  companyUrl: string | null;
+  cause: string | null;
+  startYear: number | null;
+  endYear: number | null;
+}
+
+export interface ContactOutProfileDetails {
+  fullName: string | null;
+  headline: string | null;
+  summary: string | null;
+  location: string | null;
+  country: string | null;
+  industry: string | null;
+  jobFunction: string | null;
+  seniority: string | null;
+  workStatus: string | null;
+  followers: number | null;
+  updatedAt: string | null;
+  photoUrl: string | null;
+  company: ContactOutCompanyDetails | null;
+  skills: string[];
+  languages: ContactOutLanguage[];
+  certifications: ContactOutCertification[];
+  projects: ContactOutProject[];
+  publications: ContactOutPublication[];
+  volunteering: ContactOutVolunteering[];
+  experience: ContactOutExperience[];
+  education: ContactOutEducation[];
+  emails: string[];
+  workEmails: string[];
+  personalEmails: string[];
+  phones: string[];
+  workEmailStatus: Record<string, string>;
+  contactAvailability: {
+    personalEmail: boolean | null;
+    workEmail: boolean | null;
+    phone: boolean | null;
+  };
+}
+
+function boolOrNull(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function parseCompanyDetails(company: JsonObject | null): ContactOutCompanyDetails | null {
+  if (!company || Object.keys(company).length === 0) return null;
+  return {
+    name: firstString(company.name),
+    url: firstString(company.url),
+    domain: firstString(company.domain),
+    emailDomain: firstString(company.email_domain),
+    overview: firstString(company.overview, company.description),
+    type: firstString(company.type),
+    size: asNumber(company.size),
+    country: firstString(company.country),
+    revenue: asNumber(company.revenue),
+    foundedAt: asNumber(company.founded_at),
+    industry: firstString(company.industry),
+    headquarter: firstString(company.headquarter, company.headquarters),
+    website: firstString(company.website),
+    logoUrl: firstString(company.logo_url),
+    specialties: asStringArray(company.specialties),
+    locations: asStringArray(company.locations)
+  };
+}
+
+/** Normalise every profile field ContactOut returns, not just the email. */
+function parseProfileDetails(profile: JsonObject): ContactOutProfileDetails {
+  const contact = isJsonObject(profile.contact_info) ? profile.contact_info : null;
+  const company = isJsonObject(profile.company) ? profile.company : null;
+  const availability = isJsonObject(profile.contact_availability) ? profile.contact_availability : null;
+  const workEmailStatus = contact && isJsonObject(contact.work_email_status)
+    ? contact.work_email_status
+    : isJsonObject(profile.work_email_status)
+      ? profile.work_email_status
+      : null;
+  const phones = Array.isArray(contact?.phones)
+    ? contact.phones.map((item) => phoneFromValue(item)).filter((item): item is string => Boolean(item))
+    : [];
+
+  return {
+    fullName: firstString(profile.full_name, profile.fullName, profile.name),
+    headline: firstString(profile.headline, profile.title),
+    summary: firstString(profile.summary),
+    location: firstString(profile.location),
+    country: firstString(profile.country),
+    industry: firstString(profile.industry),
+    jobFunction: firstString(profile.job_function),
+    seniority: firstString(profile.seniority),
+    workStatus: firstString(profile.work_status),
+    followers: asNumber(profile.followers),
+    updatedAt: firstString(profile.updated_at),
+    photoUrl: firstString(profile.profile_picture_url, profile.profile_picture, profile.photo_url, profile.photoUrl),
+    company: parseCompanyDetails(company),
+    skills: asStringArray(profile.skills),
+    languages: Array.isArray(profile.languages)
+      ? profile.languages.filter(isJsonObject).map((item) => ({
+          name: firstString(item.name),
+          proficiency: firstString(item.proficiency)
+        }))
+      : [],
+    certifications: Array.isArray(profile.certifications)
+      ? profile.certifications.filter(isJsonObject).map((item) => ({
+          name: firstString(item.name),
+          authority: firstString(item.authority),
+          license: firstString(item.license),
+          startYear: asNumber(item.start_date_year),
+          endYear: asNumber(item.end_date_year)
+        }))
+      : [],
+    projects: Array.isArray(profile.projects)
+      ? profile.projects.filter(isJsonObject).map((item) => ({
+          title: firstString(item.title),
+          description: firstString(item.description),
+          startYear: asNumber(item.start_date_year),
+          endYear: asNumber(item.end_date_year)
+        }))
+      : [],
+    publications: Array.isArray(profile.publications)
+      ? profile.publications.filter(isJsonObject).map((item) => ({
+          title: firstString(item.title),
+          url: firstString(item.url),
+          description: firstString(item.description),
+          publisher: firstString(item.publisher),
+          authors: asStringArray(item.authors),
+          year: asNumber(item.published_on_year)
+        }))
+      : [],
+    volunteering: Array.isArray(profile.volunteering_experiences)
+      ? profile.volunteering_experiences.filter(isJsonObject).map((item) => ({
+          role: firstString(item.role),
+          companyName: firstString(item.company_name),
+          companyUrl: firstString(item.company_url),
+          cause: firstString(item.cause),
+          startYear: asNumber(item.start_date_year),
+          endYear: asNumber(item.end_date_year)
+        }))
+      : [],
+    experience: mapExperience(profile.experience),
+    education: mapEducation(profile.education),
+    emails: asStringArray(contact?.emails),
+    workEmails: asStringArray(contact?.work_emails),
+    personalEmails: asStringArray(contact?.personal_emails),
+    phones,
+    workEmailStatus: workEmailStatus
+      ? Object.fromEntries(Object.entries(workEmailStatus).flatMap(([email, status]) => {
+          const text = asString(status);
+          return text ? [[email, text]] : [];
+        }))
+      : {},
+    contactAvailability: {
+      personalEmail: boolOrNull(availability?.personal_email),
+      workEmail: boolOrNull(availability?.work_email),
+      phone: boolOrNull(availability?.phone)
+    }
+  };
+}
+
+/** ContactOut can nest the person under `profile` or a `profiles` map. */
+function profileCandidates(response: JsonObject): JsonObject[] {
+  const candidates: JsonObject[] = [];
+  if (isJsonObject(response.profile)) candidates.push(response.profile);
+  if (isJsonObject(response.profiles)) {
+    for (const value of Object.values(response.profiles)) {
+      if (isJsonObject(value)) candidates.push(value);
+    }
+  }
+  return candidates;
 }
 
 export interface ContactOutCompanyProfile {
@@ -1166,6 +1411,7 @@ export interface ContactOutPerson {
   verified: boolean;
   skills: string[];
   experience: ContactOutExperience[];
+  details: ContactOutProfileDetails | null;
 }
 
 function parsePeopleProfiles(json: JsonObject): ContactOutPerson[] {
@@ -1185,7 +1431,7 @@ function parsePeopleProfiles(json: JsonObject): ContactOutPerson[] {
     const statusMap =
       contact && isJsonObject(contact.work_email_status) ? contact.work_email_status : null;
     const status = statusMap && email ? asString(statusMap[email]) : null;
-    const verified = status ? /^verified$/i.test(status) : false;
+    const verified = status ? /^(verified|valid|deliverable)/i.test(status) : false;
     const vanity = firstString(value.li_vanity);
     const linkedinUrl = /^https?:\/\//i.test(key)
       ? key
@@ -1209,7 +1455,8 @@ function parsePeopleProfiles(json: JsonObject): ContactOutPerson[] {
       confidence: verified ? 90 : email ? 60 : 0,
       verified,
       skills: asStringArray(value.skills),
-      experience: mapExperience(value.experience)
+      experience: mapExperience(value.experience),
+      details: parseProfileDetails(value)
     });
   }
   return people;
@@ -1561,7 +1808,8 @@ function contactPreviewFromResponse(json: unknown): ContactResult | null {
     creditsUsed: 0,
     creditsRemaining: 0,
     verified: best ? best.confidence >= 80 && !best.guessed : false,
-    source: "contactout"
+    source: "contactout",
+    details: profileCandidates(json)[0] ? parseProfileDetails(profileCandidates(json)[0]!) : null
   };
 }
 
