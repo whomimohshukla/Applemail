@@ -347,6 +347,14 @@ export async function saveDiscoveredContacts(input: {
     }
 
     const email = resultEmail ?? existing?.email ?? null;
+    const foundEmails = result
+      ? [...new Set([
+          result.email,
+          ...(result.details?.workEmails ?? []),
+          ...(result.details?.personalEmails ?? []),
+          ...(result.details?.emails ?? [])
+        ].filter((value): value is string => Boolean(value)))]
+      : [];
     const existingSourceData =
       existing?.sourceData && typeof existing.sourceData === "object" && !Array.isArray(existing.sourceData)
         ? existing.sourceData as Record<string, unknown>
@@ -357,6 +365,7 @@ export async function saveDiscoveredContacts(input: {
       lastName: result?.lastName || lastName,
       fullName,
       email,
+      emails: [...new Set([...(existing?.emails ?? []), ...(email ? [email] : []), ...foundEmails])],
       emailVerified: result?.verified ?? existing?.emailVerified ?? false,
       emailSource: result ? "contactout" : existing?.emailSource ?? "public-profile",
       position: result?.position || person.position || existing?.position || null,
@@ -447,10 +456,18 @@ export async function findEmailForContact(userId: string, contactId: string) {
       ? (contact.sourceData as Record<string, unknown>)
       : {};
 
+  const foundEmails = [...new Set([
+    result.email,
+    ...(result.details?.workEmails ?? []),
+    ...(result.details?.personalEmails ?? []),
+    ...(result.details?.emails ?? [])
+  ].filter((value): value is string => Boolean(value)))];
+
   return prisma.contact.update({
     where: { id: contact.id },
     data: {
       email: result.email,
+      emails: [...new Set([...(contact.emails ?? []), ...foundEmails])],
       emailVerified: result.verified,
       emailSource: "contactout",
       position: result.position || contact.position,
@@ -471,29 +488,45 @@ export async function saveContactEmail(input: {
   userId: string;
   leadId: string;
   contactId: string;
-  email: string;
+  emails: string[];
+  primary?: string;
 }) {
   const contact = await prisma.contact.findFirst({
     where: { id: input.contactId, userId: input.userId, companyLeadId: input.leadId },
-    select: { id: true }
+    select: { id: true, email: true, emails: true }
   });
   if (!contact) throw new Error("Contact not found for this company.");
 
-  const email = input.email.trim().toLowerCase();
+  const incoming = [...new Set(input.emails.map((email) => email.trim().toLowerCase()).filter(Boolean))];
+  const merged = [...new Set([
+    ...(contact.emails ?? []),
+    ...(contact.email ? [contact.email] : []),
+    ...incoming
+  ])];
+  if (merged.length === 0) throw new Error("Enter at least one email address.");
+
+  const primary = (input.primary ?? contact.email ?? incoming[0] ?? merged[0]!).toLowerCase();
+  if (!merged.includes(primary)) throw new Error("That email is not saved on this contact yet.");
+
   const duplicate = await prisma.contact.findFirst({
-    where: { userId: input.userId, email, id: { not: contact.id } },
-    select: { id: true }
+    where: {
+      userId: input.userId,
+      email: { in: [...new Set([...incoming, primary])] },
+      id: { not: contact.id }
+    },
+    select: { email: true }
   });
   if (duplicate) {
-    throw new Error("That email is already saved on another contact.");
+    throw new Error(`That email is already saved on another contact${duplicate.email ? ` (${duplicate.email})` : ""}.`);
   }
 
+  const primaryChanged = primary !== contact.email;
   return prisma.contact.update({
     where: { id: contact.id },
     data: {
-      email,
-      emailVerified: false,
-      emailSource: "manual"
+      email: primary,
+      emails: merged,
+      ...(primaryChanged ? { emailVerified: false, emailSource: "manual" } : {})
     }
   });
 }
@@ -629,16 +662,19 @@ export async function generateOutreachEmail(input: {
     "",
     "EMAIL BODY — plain text, no markdown formatting, no placeholders:",
     "- Begin with `Hi {first name},` using the recipient's first name.",
-    "- Opening paragraph (2-3 sentences): a specific, researched observation about what the company builds and why it genuinely caught the candidate's attention. Use the evidence, not empty flattery.",
-    "- If the company evidence names a specific open role, reference that exact role title naturally; otherwise keep the role generic.",
-    "- Second paragraph (2-3 sentences): who the candidate is now, their current/most recent role, and their core stack, written naturally. Do not repeat the same job title twice in one sentence.",
-    "- Then 4-5 bullet points, each starting with `- `, with concrete resume achievements or projects that map to this company's work. Quantify only when the resume quantifies. Keep each bullet to 1-2 short lines.",
-    "- A short paragraph connecting the candidate's experience to this company's specific product or engineering challenge and why they want to work on it.",
-    "- One clear, low-pressure ask: a quick conversation, or guidance to the right person. Mention remote/relocation only if the profile supports it.",
-    "- Include the candidate's links exactly as supplied, one per line in the form `Portfolio: ...`, `GitHub: ...`, `LinkedIn: ...`. Omit any missing link.",
-    "- One natural sentence saying the resume and a cover letter are attached.",
+    "- Opening (2-3 sentences): name the company, show you understood what they build, and name one specific thing about their approach that genuinely caught your attention. Use the evidence, never empty flattery.",
+    "- Second paragraph (2-3 sentences): who the candidate is now, current/most recent role and company, what that company does, and the breadth of their work (frontend, backend, databases, production).",
+    "- Then the line `My experience includes:` followed by 5-6 bullet points starting with `- `. Each bullet is one concrete capability backed by the resume: full-stack apps, APIs and databases, AI integrations, automation/reporting, auth/caching/performance, cloud/deployment. Quantify only when the resume quantifies.",
+    "- One short paragraph on what ownership at the current company taught the candidate across the product lifecycle.",
+    "- One company-specific paragraph: the engineering challenge that is interesting there (APIs, structured data, validation, security, developer tooling, AI reliability). Assert only what the evidence supports.",
+    "- If the company evidence names a specific open role, reference that exact role naturally; otherwise keep it generic.",
+    "- One low-pressure ask: explore contributing as an early-stage full-stack/backend engineer, or a short conversation.",
+    "- If the profile location is known and differs from the company location, add one sentence asking whether they would consider remote talent from that location. Omit when unknown or the same.",
+    "- Then the candidate's links, one per line: `Portfolio: ...`, `GitHub: ...`, `LinkedIn: ...`. Omit missing links.",
+    "- One natural sentence saying the resume and cover letter are attached.",
+    "- `Thanks for your time, {first name}.`",
     "- Sign off with `Best regards,` then the candidate's full name and headline on separate lines.",
-    "Aim for 200-300 words in the body. Never exceed 330 words. No emojis, no markdown headings, no bold, no tables.",
+    "Aim for 280-400 words in the body. Never exceed 450 words. No emojis, no markdown headings, no bold, no tables.",
     "",
     "SUBJECT: under 9 words, specific to the company or person, no clickbait.",
     "",
@@ -699,6 +735,80 @@ export async function generateOutreachEmail(input: {
     coverLetter: draft.coverLetter?.trim() || draft.body,
     followUpSubject: draft.followUpSubject ?? "",
     followUpBody: draft.followUpBody ?? ""
+  };
+}
+
+export type PolishTone = "warm" | "professional" | "concise" | "direct";
+export type PolishLength = "keep" | "shorter" | "much-shorter";
+
+const polishToneInstructions: Record<PolishTone, string> = {
+  warm: "Warm and friendly: human, appreciative, lightly conversational. Keep it professional, never chummy or overly familiar.",
+  professional: "Professional and polished: measured, credible, formal enough for a first email to a senior leader. No slang, no hype.",
+  concise: "Concise and direct: short sentences, no filler, every line earns its place. Respectful but efficient with the reader's time.",
+  direct: "Founder-direct: plainspoken and confident, leads with relevance and a clear ask. Still polite — no pressure tactics."
+};
+
+const polishLengthInstructions: Record<PolishLength, string> = {
+  keep: "Keep roughly the same length as the original (within about 10%).",
+  shorter: "Make it noticeably shorter — about 25% fewer words — by cutting filler while keeping every concrete fact and link.",
+  "much-shorter": "Make it much shorter — about 40% fewer words, ideally under 180 words — keeping only the strongest proof points, the company hook, the links and the ask."
+};
+
+/**
+ * Polish (not regenerate) an existing draft the user may have hand-edited.
+ * Preservation is the point: facts, links, sign-off and personalisation from
+ * the supplied copy are kept verbatim in substance; only wording, flow and
+ * the requested tone/length change. The client keeps a snapshot so the user
+ * can undo if they prefer their own version.
+ */
+export async function polishOutreachEmail(input: {
+  userId: string;
+  leadId: string;
+  contactId: string;
+  modelId: string;
+  subject: string;
+  body: string;
+  followUpSubject?: string;
+  followUpBody?: string;
+  tone: PolishTone;
+  length: PolishLength;
+}): Promise<{ subject: string; body: string; followUpSubject: string; followUpBody: string }> {
+  const [lead, contact] = await Promise.all([
+    prisma.companyLead.findFirst({ where: { id: input.leadId, userId: input.userId } }),
+    prisma.contact.findFirst({ where: { id: input.contactId, userId: input.userId, companyLeadId: input.leadId } })
+  ]);
+  if (!lead) throw new Error("Company not found.");
+  if (!contact) throw new Error("Contact not found for this company.");
+
+  const model = getWritingChatModel(input.modelId).withStructuredOutput(emailDraftSchema);
+  const draft = await model.invoke([
+    "You are polishing a cold outreach email the candidate has already reviewed and possibly hand-edited. Polish it — do not rewrite it from scratch and do not replace its substance.",
+    "",
+    "PRESERVE EXACTLY (never drop, move to attachments, or reword into a summary):",
+    "- Every fact, employer, title, metric, technology and date in the original.",
+    "- Every link line (Portfolio/GitHub/LinkedIn URLs) character-for-character.",
+    "- The greeting with the recipient's first name and the full sign-off (name + headline).",
+    "- The company-specific hook and the closing ask.",
+    "Never invent new employers, metrics, mutual connections or company facts. If the original has no metric, do not add one.",
+    "",
+    `TONE: ${polishToneInstructions[input.tone]}`,
+    `LENGTH: ${polishLengthInstructions[input.length].replace("%", " percent")}`,
+    "Also fix grammar, awkward phrasing, repetition and overly long sentences. Keep plain text only: no markdown bold/headings in the body, bullets stay as `- ` lines. Keep the first-person voice.",
+    "Polish the follow-up in the same tone (keep it 2-4 sentences, polite, no guilt-trip phrasing). Improve the subject only if it is vague — keep it under 9 words and specific.",
+    "Return JSON with subject, body, followUpSubject and followUpBody. Leave coverLetter empty.",
+    "",
+    `Recipient: ${contact.fullName} (${contact.position ?? "senior team member"}) at ${lead.name}.`,
+    `Current subject: ${input.subject}`,
+    `Current body:\n${input.body}`,
+    `Current follow-up subject: ${input.followUpSubject ?? ""}`,
+    `Current follow-up body:\n${input.followUpBody ?? ""}`
+  ].join("\n\n"));
+
+  return {
+    subject: draft.subject.trim() || input.subject,
+    body: draft.body.trim() || input.body,
+    followUpSubject: draft.followUpSubject?.trim() || (input.followUpSubject ?? ""),
+    followUpBody: draft.followUpBody?.trim() || (input.followUpBody ?? "")
   };
 }
 

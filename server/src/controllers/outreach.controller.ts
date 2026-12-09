@@ -8,6 +8,7 @@ import {
   generateOutreachEmail,
   getCompanyOutreachDetail,
   getContactOutKey,
+  polishOutreachEmail,
   resolveOutreachModelId,
   saveContactEmail,
   saveDiscoveredContacts,
@@ -30,7 +31,19 @@ const draftSchema = z.object({
 }).strict();
 
 const emailSchema = z.object({
-  email: z.string().trim().email().max(320).optional()
+  email: z.string().trim().email().max(320).optional(),
+  emails: z.array(z.string().trim().email().max(320)).max(10).optional(),
+  primary: z.string().trim().email().max(320).optional()
+}).strict();
+
+const polishSchema = z.object({
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(10_000),
+  followUpSubject: z.string().trim().max(200).optional().default(""),
+  followUpBody: z.string().trim().max(4_000).optional().default(""),
+  tone: z.enum(["warm", "professional", "concise", "direct"]).default("warm"),
+  length: z.enum(["keep", "shorter", "much-shorter"]).default("keep"),
+  modelId: z.string().trim().min(1).max(120).optional()
 }).strict();
 
 const sendSchema = z.object({
@@ -148,8 +161,12 @@ export const findContactEmail: RequestHandler = async (req, res, next) => {
     const leadId = idSchema.safeParse(param(req.params.leadId));
     const contactId = idSchema.safeParse(param(req.params.contactId));
     const input = emailSchema.safeParse(req.body ?? {});
-    if (!leadId.success || !contactId.success || !input.success) {
-      res.status(400).json({ error: "Choose a valid contact and enter a valid email address." });
+    if (!leadId.success || !contactId.success) {
+      res.status(400).json({ error: "Choose a valid company and contact, then try again." });
+      return;
+    }
+    if (!input.success) {
+      res.status(400).json({ error: "Enter a valid email address, for example name@company.com. Separate several addresses with commas." });
       return;
     }
     const contact = await prisma.contact.findFirst({
@@ -162,12 +179,17 @@ export const findContactEmail: RequestHandler = async (req, res, next) => {
     }
 
     const userId = req.session.userId!;
-    const updated = input.data.email
+    const incoming = [
+      ...(input.data.emails ?? []),
+      ...(input.data.email ? [input.data.email] : [])
+    ];
+    const updated = incoming.length > 0 || input.data.primary
       ? await saveContactEmail({
           userId,
           leadId: leadId.data,
           contactId: contactId.data,
-          email: input.data.email
+          emails: incoming,
+          primary: input.data.primary
         })
       : await findEmailForContact(userId, contactId.data);
     const detail = await getCompanyOutreachDetail(userId, leadId.data);
@@ -212,6 +234,53 @@ export const draftContactEmail: RequestHandler = async (req, res, next) => {
   } catch (error) {
     res.status(502).json({
       error: error instanceof Error ? error.message : "Could not write an email for this contact."
+    });
+  }
+};
+
+export const polishContactEmail: RequestHandler = async (req, res, next) => {
+  try {
+    const leadId = idSchema.safeParse(param(req.params.leadId));
+    const contactId = idSchema.safeParse(param(req.params.contactId));
+    const input = polishSchema.safeParse(req.body ?? {});
+    if (!leadId.success || !contactId.success) {
+      res.status(400).json({ error: "Choose a valid company and contact, then try again." });
+      return;
+    }
+    if (!input.success) {
+      res.status(400).json({ error: "Add a subject and message before polishing." });
+      return;
+    }
+
+    const userId = req.session.userId!;
+    const detail = await getCompanyOutreachDetail(userId, leadId.data);
+    if (!detail) {
+      res.status(404).json({ error: "Company not found." });
+      return;
+    }
+    const contact = detail.contacts.find((item) => item.id === contactId.data);
+    if (!contact) {
+      res.status(404).json({ error: "Contact not found for this company." });
+      return;
+    }
+
+    const modelId = await resolveOutreachModelId(userId, leadId.data, input.data.modelId ?? detail.modelId);
+    const draft = await polishOutreachEmail({
+      userId,
+      leadId: leadId.data,
+      contactId: contactId.data,
+      modelId,
+      subject: input.data.subject,
+      body: input.data.body,
+      followUpSubject: input.data.followUpSubject,
+      followUpBody: input.data.followUpBody,
+      tone: input.data.tone,
+      length: input.data.length
+    });
+    res.json({ draft, modelId });
+  } catch (error) {
+    res.status(502).json({
+      error: error instanceof Error ? error.message : "Could not polish this email. Your draft is unchanged — try again."
     });
   }
 };

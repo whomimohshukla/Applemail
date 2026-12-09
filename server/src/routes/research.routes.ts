@@ -16,6 +16,7 @@ import {
   draftContactEmail,
   findContactEmail,
   getCompanyDetail,
+  polishContactEmail,
   sendContactEmail
 } from "../controllers/outreach.controller.js";
 import { requireAuth } from "../middleware/require-auth.js";
@@ -51,4 +52,5 @@ researchRouter.get("/leads/:leadId", getCompanyDetail);
 researchRouter.post("/leads/:leadId/discover", outreachRateLimiter, discoverContacts);
 researchRouter.post("/leads/:leadId/contacts/:contactId/email", outreachRateLimiter, requirePremium, findContactEmail);
 researchRouter.post("/leads/:leadId/contacts/:contactId/draft", outreachRateLimiter, requirePremium, draftContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/polish", outreachRateLimiter, requirePremium, polishContactEmail);
 researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, requirePremium, sendContactEmail);

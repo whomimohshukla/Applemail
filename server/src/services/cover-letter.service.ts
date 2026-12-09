@@ -57,11 +57,11 @@ export async function buildCoverLetterPdf(input: CoverLetterInput): Promise<{
   const pageLeft = 64;
   const pageRight = doc.page.width - 64;
 
-  doc.font("Helvetica-Bold").fontSize(19).fillColor("#303C6C").text(input.fullName || "Candidate");
+  doc.font("Helvetica-Bold").fontSize(19).fillColor("#15130F").text(input.fullName || "Candidate");
   const subtitle = [input.headline, input.location].filter(Boolean).join("  ·  ");
   if (subtitle) {
     doc.moveDown(0.15);
-    doc.font("Helvetica").fontSize(10).fillColor("#535D78").text(subtitle);
+    doc.font("Helvetica").fontSize(10).fillColor("#575349").text(subtitle);
   }
 
   const links = linkLine(input.links);
@@ -71,10 +71,10 @@ export async function buildCoverLetterPdf(input: CoverLetterInput): Promise<{
   }
 
   doc.moveDown(0.8);
-  doc.strokeColor("#E4E8F2").lineWidth(1).moveTo(pageLeft, doc.y).lineTo(pageRight, doc.y).stroke();
+  doc.strokeColor("#E4E1D8").lineWidth(1).moveTo(pageLeft, doc.y).lineTo(pageRight, doc.y).stroke();
   doc.moveDown(1);
 
-  doc.font("Helvetica").fontSize(11).fillColor("#20263A");
+  doc.font("Helvetica").fontSize(11).fillColor("#24211C");
   doc.text(input.body.trim(), {
     align: "left",
     lineGap: 3,

@@ -124,6 +124,36 @@ const COUNTRY_HINTS: Record<string, string> = {
   romania: "RO", bucharest: "RO", hungary: "HU", budapest: "HU", bulgaria: "BG", sofia: "BG"
 };
 
+const COUNTRY_CODES = new Set(Object.values(COUNTRY_HINTS));
+
+function countryCodeFromText(value: string) {
+  const trimmed = value.trim();
+  if (/^[a-z]{2}$/i.test(trimmed)) {
+    const code = trimmed.toUpperCase();
+    if (COUNTRY_CODES.has(code)) return code;
+  }
+  return inferSearchLocation(trimmed);
+}
+
+/**
+ * Pull country intent out of free text such as "US startups".
+ * Only uppercase two-letter codes are treated as countries so the English
+ * pronoun "us" or the preposition "in" never becomes USA or India.
+ */
+function inferCountriesFromPrompt(prompt: string) {
+  const codes = new Set<string>();
+  for (const token of prompt.match(/\b[A-Z]{2}\b/g) ?? []) {
+    if (COUNTRY_CODES.has(token)) codes.add(token);
+  }
+  const text = prompt.toLowerCase();
+  for (const [hint, code] of Object.entries(COUNTRY_HINTS)) {
+    if (new RegExp(`(^|[^a-z])${hint.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`, "i").test(text)) {
+      codes.add(code);
+    }
+  }
+  return [...codes];
+}
+
 function inferSearchLocation(...values: Array<string | string[] | undefined>) {
   const haystack = values
     .flat()
@@ -137,6 +167,22 @@ function inferSearchLocation(...values: Array<string | string[] | undefined>) {
     }
   }
   return undefined;
+}
+
+/**
+ * "US" must match "San Francisco, CA" and "United States", not only the
+ * literal string. Compare country codes inferred from both sides first, then
+ * fall back to a direct substring either way.
+ */
+function locationMatches(companyLocation: string, filterLocation: string) {
+  const company = companyLocation.trim().toLowerCase();
+  const wanted = filterLocation.trim().toLowerCase();
+  if (!wanted) return true;
+  if (!company) return false;
+  if (company.includes(wanted) || wanted.includes(company)) return true;
+  const companyCode = countryCodeFromText(company);
+  const wantedCode = countryCodeFromText(wanted);
+  return Boolean(companyCode && wantedCode && companyCode === wantedCode);
 }
 
 /** Run async work in small batches instead of firing every query at once. */
@@ -203,7 +249,10 @@ function buildSearchQueries(input: {
     `${industryFocus} startup raises seed series A ${locationFocus} site:techcrunch.com`,
     `${industryFocus} startup funding round investors ${locationFocus}`,
     `${industryFocus} funded startup ${locationFocus} crunchbase`,
-    `${industryFocus} venture backed companies ${locationFocus} 2026`
+    `${industryFocus} venture backed companies ${locationFocus} 2026`,
+    `site:finsmes.com ${industryFocus} ${locationFocus} seed`,
+    `site:finsmes.com ${industryFocus} raises`,
+    `${industryFocus} startup raised seed ${locationFocus} 2026`
   ];
   const socialPool = [
     `site:x.com ${industryFocus} startup founder ${locationFocus}`,
@@ -418,12 +467,20 @@ export async function researchCompanies(input: {
   const emitStage = (stage: ResearchStage, message: string) => emit({ type: "stage", stage, message });
 
   const excluded = input.excludeCompanies ?? [];
-  const searchLocation = inferSearchLocation(input.filters.locations, input.profile.location);
+  // The prompt often names a country ("US startups") without the user setting
+  // the location filter. Treat that as a hard location constraint too.
+  const promptCountries = input.filters.locations.length === 0
+    ? inferCountriesFromPrompt(input.prompt)
+    : [];
+  const effectiveFilters: ResearchFilters = promptCountries.length > 0
+    ? { ...input.filters, locations: promptCountries }
+    : input.filters;
+  const searchLocation = inferSearchLocation(effectiveFilters.locations, input.profile.location);
   // Rotate query angles per run so the same brief explores new ground.
   const runSeed = Math.floor(Math.random() * 997);
   // Ask for a buffer so companies already seen can be dropped while still
   // filling the requested result count with genuinely new matches.
-  const requestedCount = Math.min(30, Math.max(input.filters.resultLimit + 8, 12));
+  const requestedCount = Math.min(30, Math.max(effectiveFilters.resultLimit + 8, 12));
 
   const attempts: ProviderAttempt[] = [];
   const providersUsed = new Set<WebSearchProvider>();
@@ -456,7 +513,7 @@ export async function researchCompanies(input: {
   }
 
   async function collectEvidence(variant: number) {
-    const queries = buildSearchQueries({ ...input, exclude: excluded, variant, seed: runSeed });
+    const queries = buildSearchQueries({ ...input, filters: effectiveFilters, exclude: excluded, variant, seed: runSeed });
     emitStage("searching", variant === 0
       ? `Searching live sources with ${queries.length} targeted queries…`
       : "Re-searching from fresh angles to avoid companies you already saw…");
@@ -531,19 +588,25 @@ export async function researchCompanies(input: {
 
   async function synthesize(
     evidence: Map<string, SearchEvidence>,
-    alreadySeen: ExcludedCompany[]
+    alreadySeen: ExcludedCompany[],
+    breadth = false
   ) {
-    emitStage("synthesizing", "Extracting company, funding, founder and hiring details from live evidence…");
+    emitStage(
+      "synthesizing",
+      breadth
+        ? "Extracting every remaining company from the live evidence…"
+        : "Extracting company, funding, founder and hiring details from live evidence…"
+    );
     // Evidence is snippets, not whole pages. Keep enough of each result to
     // identify a company and trim the total so a wide search does not drown
     // the model in duplicate boilerplate.
-    const MAX_EVIDENCE = 48;
-    const MAX_EVIDENCE_CHARS = 900;
+    const MAX_EVIDENCE = breadth ? 120 : 48;
+    const MAX_EVIDENCE_CHARS = breadth ? 800 : 900;
     const searchEvidence = [...evidence.values()]
       .slice(0, MAX_EVIDENCE)
       .map(({ title, url, content }) => ({ title, url, content: content.slice(0, MAX_EVIDENCE_CHARS) }));
     const seenNames = alreadySeen.slice(0, 150).map((company) => company.name);
-    const promptParts = [
+    const fullPromptParts = [
       "You are ApplyEmail's evidence-first deep company research analyst.",
       "You are researching real companies for a person who may apply or contact them directly, including when no job is advertised.",
       "Use only the supplied live web search results. Do not invent company names, domains, facts, team sizes, funding, investors, founders, hiring status, or technologies. If a fact is not supported by the evidence, return null (or an empty array) for it.",
@@ -591,11 +654,50 @@ export async function researchCompanies(input: {
         }]
       })}`,
       `User's research request:\n${input.prompt}`,
-      `Hard filters:\n${JSON.stringify(input.filters)}`,
+      `Hard filters:\n${JSON.stringify(effectiveFilters)}`,
       `Resume profile:\n${JSON.stringify(profileContext)}`,
       `Search results:\n${JSON.stringify(searchEvidence)}`,
       `Return up to ${requestedCount} distinct companies. Do not stop after one or two companies if other distinct companies are supported by the evidence. Including a company with incomplete enrichment is better than omitting it. Rank the strongest fits first.`
     ];
+
+    // Breadth pass: all the filtering and validation below is shared, but the
+    // task is deliberately easier so the model lists companies it skipped
+    // while trying to fill every enrichment field.
+    const breadthPromptParts = [
+      "You extract real companies from live web search results. This is a breadth pass: list EVERY distinct real company the evidence supports, even if funding, team size or founders are unknown.",
+      "Use only the supplied results. Do not invent company names, domains or facts. Leave unknown details null or empty.",
+      "Include a company when the evidence shows it exists and what it builds. A credible profile or job board is enough when the official site is not in the results.",
+      "Score fit from the resume profile and write 1-3 short match reasons. Keep enrichment minimal: only what the evidence states.",
+      seenNames.length > 0
+        ? `Do not return these already-known companies: ${JSON.stringify(seenNames)}.`
+        : "",
+      `Return only valid JSON with this exact shape: ${JSON.stringify({
+        companies: [{
+          name: "Company name",
+          website: "https://company.example",
+          description: "What the company builds",
+          industry: "Industry",
+          location: "Location or empty string",
+          teamSize: "integer or null",
+          remoteFriendly: "boolean or null",
+          fitReason: "Short resume-grounded fit",
+          score: "integer from 0 to 100",
+          enrichment: {},
+          evidence: [{ title: "Source title", url: "Exact supplied URL", content: "Supporting excerpt" }]
+        }]
+      })}`,
+      `User's research request:\n${input.prompt}`,
+      `Hard filters:\n${JSON.stringify(effectiveFilters)}`,
+      `Resume profile:\n${JSON.stringify({
+        headline: profileContext.headline,
+        skills: profileContext.skills.slice(0, 12),
+        roles: profileContext.roles,
+        industries: profileContext.industries
+      })}`,
+      `Search results:\n${JSON.stringify(searchEvidence)}`,
+      `Return at least ${requestedCount} distinct companies when the evidence supports them.`
+    ].filter(Boolean);
+    const promptParts = breadth ? breadthPromptParts : fullPromptParts;
 
     let parsedCompanies: unknown[] | null = null;
     let lastError: unknown;
@@ -622,7 +724,19 @@ export async function researchCompanies(input: {
     }
 
     const candidates = parsedCompanies.flatMap((candidate) => {
-      const parsed = researchedCompaniesSchema.shape.companies.element.safeParse(coerceCandidate(candidate));
+      const record = asRecord(candidate) ?? {};
+      const prepared = breadth
+        ? coerceCandidate({
+            ...record,
+            score: typeof record.score === "number" ? record.score : 50,
+            fitReason: typeof record.fitReason === "string" && record.fitReason.trim()
+              ? record.fitReason
+              : "Matched from the live search results for your request.",
+            teamSize: record.teamSize ?? null,
+            remoteFriendly: record.remoteFriendly ?? null
+          })
+        : coerceCandidate(candidate);
+      const parsed = researchedCompaniesSchema.shape.companies.element.safeParse(prepared);
       return parsed.success ? [parsed.data] : [];
     });
     if (parsedCompanies.length > 0 && candidates.length === 0) {
@@ -657,23 +771,23 @@ export async function researchCompanies(input: {
         counters.noVerifiedEvidence += 1;
         return null;
       }
-      if (input.filters.maxTeamSize !== null &&
-        company.teamSize !== null && company.teamSize > input.filters.maxTeamSize) {
+      if (effectiveFilters.maxTeamSize !== null &&
+        company.teamSize !== null && company.teamSize > effectiveFilters.maxTeamSize) {
         counters.teamSizeFilter += 1;
         return null;
       }
-      if (input.filters.remoteFriendly && company.remoteFriendly !== true) {
+      if (effectiveFilters.remoteFriendly && company.remoteFriendly !== true) {
         counters.remoteFilter += 1;
         return null;
       }
-      if (input.filters.industries.length > 0 && !input.filters.industries.some((industry) =>
+      if (effectiveFilters.industries.length > 0 && !effectiveFilters.industries.some((industry) =>
         `${company.industry} ${company.description}`.toLowerCase().includes(industry.toLowerCase())
       )) {
         counters.industryFilter += 1;
         return null;
       }
-      if (input.filters.locations.length > 0 && !input.filters.locations.some((location) =>
-        company.location.toLowerCase().includes(location.toLowerCase())
+      if (effectiveFilters.locations.length > 0 && !effectiveFilters.locations.some((location) =>
+        locationMatches(company.location, location)
       )) {
         counters.locationFilter += 1;
         return null;
@@ -715,7 +829,7 @@ export async function researchCompanies(input: {
   // fresh angles and later result pages, then merge in whatever genuinely new
   // companies the extra evidence supports. Two refresh passes because one is
   // often not enough after a long history of searches.
-  for (let variant = 1; variant <= 2 && companies.length < input.filters.resultLimit; variant += 1) {
+  for (let variant = 1; variant <= 2 && companies.length < effectiveFilters.resultLimit; variant += 1) {
     try {
       const extraEvidence = await collectEvidence(variant);
       if (extraEvidence.size === 0) continue;
@@ -741,7 +855,7 @@ export async function researchCompanies(input: {
   // Expansion passes: the model tends to stop after a few companies even when
   // the evidence covers more. Ask again for additional ones (only the current
   // shortlist is passed as "seen", not the user's whole history) and merge.
-  for (let extraPass = 0; extraPass < 2 && companies.length < input.filters.resultLimit && allEvidence.size > 0; extraPass += 1) {
+  for (let extraPass = 0; extraPass < 2 && companies.length < effectiveFilters.resultLimit && allEvidence.size > 0; extraPass += 1) {
     try {
       const more = await synthesize(
         allEvidence,
@@ -763,6 +877,26 @@ export async function researchCompanies(input: {
     }
   }
 
+  // Breadth pass: fill the remaining slots with real companies the detailed
+  // passes skipped because their enrichment was incomplete.
+  if (companies.length < effectiveFilters.resultLimit && allEvidence.size > 0) {
+    try {
+      const breadth = await synthesize(
+        allEvidence,
+        [...excluded, ...companies].map(({ name, website }) => ({ name, website })),
+        true
+      );
+      for (const company of breadth) {
+        if (companies.some((existing) =>
+          companyMatches(company, existing) || sameCompanyName(company, existing)
+        )) continue;
+        companies.push(company);
+      }
+    } catch (error) {
+      console.warn("Company research breadth pass failed.", error);
+    }
+  }
+
   emitStage("enriching", "Calculating resume match scores and assembling company cards…");
   companies = companies.filter((company) => !isExcludedCompany(company, excluded));
   companies.sort((left, right) => right.score - left.score);
@@ -776,7 +910,7 @@ export async function researchCompanies(input: {
   emitStage("done", "Research complete.");
 
   return {
-    companies: companies.slice(0, input.filters.resultLimit),
+    companies: companies.slice(0, effectiveFilters.resultLimit),
     providersUsed: [...providersUsed],
     providerTrace: summarizeProviderTrace(attempts),
     attempts: attempts.length

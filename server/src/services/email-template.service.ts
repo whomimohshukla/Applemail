@@ -172,67 +172,44 @@ export function renderProfessionalEmail(input: {
   const fallback = input.signature ?? {};
   const name = parsed.name ?? fallback.name ?? null;
   const role = parsed.role ?? fallback.role ?? null;
-  const links = mergeLinks(parsed.links, fallback.links ?? []);
-  const email = fallback.email ?? null;
+  // Do not repeat links the body already contains (the examples put them
+  // before the sign-off, so they are not part of the parsed signature).
+  const links = mergeLinks(
+    parsed.links,
+    (fallback.links ?? []).filter((link) => !input.body.includes(link.url))
+  );
+  const email = fallback.email && !input.body.includes(fallback.email) ? fallback.email : null;
 
   const hasSignature = Boolean(name || role || links.length > 0);
   const closing = parsed.closing ?? (hasSignature ? "Best regards," : null);
 
   const signatureHtml = hasSignature
     ? `
-      <tr>
-        <td style="padding:0 34px 30px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #ece8df;">
-            <tr>
-              <td style="padding-top:18px;">
-                ${name ? `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;color:#15130f;">${escapeHtml(name)}</p>` : ""}
-                ${role ? `<p style="margin:3px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#6b655a;">${escapeHtml(role)}</p>` : ""}
-                ${email ? `<p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8a8272;"><a href="mailto:${escapeAttribute(email)}" style="color:#6b655a;text-decoration:none;">${escapeHtml(email)}</a></p>` : ""}
-                ${links.length > 0 ? `<p style="margin:12px 0 0;">${links.map((link) =>
-                  `<a href="${escapeAttribute(link.url)}" style="display:inline-block;margin:0 8px 8px 0;padding:7px 12px;border-radius:8px;background:#f1f3ea;color:#4f5f3c;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;text-decoration:none;">${escapeHtml(link.label)}</a>`
-                ).join("")}</p>` : ""}
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>`
+      <div style="margin-top:20px;font-family:inherit;font-size:14px;line-height:1.6;color:#1f1f1f;">
+        ${name ? `<strong>${escapeHtml(name)}</strong><br>` : ""}
+        ${role ? `${escapeHtml(role)}<br>` : ""}
+        ${email ? `<a href="mailto:${escapeAttribute(email)}" style="color:#1f1f1f;text-decoration:none;">${escapeHtml(email)}</a><br>` : ""}
+        ${links.map((link) =>
+          `<a href="${escapeAttribute(link.url)}" style="color:#1f1f1f;text-decoration:underline;">${escapeHtml(link.label)}</a>`
+        ).join(" &middot; ")}
+      </div>`
     : "";
 
+  // Deliberately plain: this is a personal email from the candidate, not a
+  // product announcement. No logo, no brand colors, no footer.
   const html = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>ApplyEmail</title>
   </head>
-  <body style="margin:0;padding:0;background:#f6f4ee;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f4ee;">
-      <tr>
-        <td align="center" style="padding:28px 12px;">
-          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e7e3da;border-radius:16px;overflow:hidden;">
-            <tr><td style="height:5px;background:#a4b885;font-size:0;line-height:0;">&nbsp;</td></tr>
-            <tr>
-              <td style="padding:28px 34px 6px;font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:2.2px;color:#8a8272;">
-                APPLYEMAIL
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:14px 34px 6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;color:#2c2922;">
-                ${contentToHtml(parsed.content)}
-                ${closing ? `<p style="margin:2px 0 18px;">${escapeHtml(closing)}</p>` : ""}
-                ${parsed.extras.length > 0 ? `<p style="margin:0 0 12px;font-size:13px;color:#8a8272;">${parsed.extras.map(escapeHtml).join("<br>")}</p>` : ""}
-              </td>
-            </tr>
-            ${signatureHtml}
-            <tr>
-              <td style="padding:0 34px 24px;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#a39c8d;">
-                Sent with ApplyEmail
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
+  <body style="margin:0;padding:0;background:#ffffff;color:#1f1f1f;">
+    <div style="max-width:600px;margin:0 auto;padding:24px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.65;">
+      ${contentToHtml(parsed.content)}
+      ${closing ? `<p style="margin:0 0 2px;">${escapeHtml(closing)}</p>` : ""}
+      ${signatureHtml}
+      ${parsed.extras.length > 0 ? `<p style="margin:10px 0 0;font-size:13px;color:#555555;">${parsed.extras.map(escapeHtml).join("<br>")}</p>` : ""}
+    </div>
   </body>
 </html>`;
 

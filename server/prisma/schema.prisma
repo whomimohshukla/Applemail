@@ -192,6 +192,7 @@ model Contact {
   lastName        String
   fullName        String
   email           String?
+  emails          String[]        @default([])
   emailVerified   Boolean         @default(false)
   emailSource     String          // 'contactout', 'manual', 'hunter', etc.
   position        String?

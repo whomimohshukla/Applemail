@@ -132,6 +132,7 @@ export type OutreachContact = {
   lastName: string;
   fullName: string;
   email: string | null;
+  emails?: string[];
   emailVerified: boolean;
   emailSource: string;
   position: string | null;
