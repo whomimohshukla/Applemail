@@ -8,5 +8,5 @@ export const redis = new Redis(env.REDIS_URL, {
 });
 
 redis.on("error", (error: Error) => {
-  console.error("AppleMail Redis connection error.", error);
+  console.error("ApplyEmail Redis connection error.", error);
 });
