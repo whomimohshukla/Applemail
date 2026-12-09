@@ -13,10 +13,12 @@ import {
   Calendar,
   Check,
   ChevronDown,
-  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Expand,
   ExternalLink,
+  Eye,
   FileText,
   Link2,
   Mail,
@@ -24,10 +26,14 @@ import {
   Paperclip,
   PenLine,
   Phone,
+  RotateCcw,
+  Search,
   Send,
+  ShieldCheck,
   Sparkles,
   User,
   Users,
+  Wand2,
   X
 } from "lucide-react";
 import {
@@ -51,6 +57,37 @@ import type {
 } from "../types/research.js";
 
 type StatusFilter = "ALL" | CompanyLeadStatus;
+
+/** Step 4 composer wizard: 1 recipient → 2 draft/polish → 3 review & send. */
+type ComposerStep = 1 | 2 | 3;
+type PolishTone = "warm" | "professional" | "concise" | "direct";
+type PolishLength = "keep" | "shorter" | "much-shorter";
+
+const polishToneOptions: { id: PolishTone; label: string; caption: string }[] = [
+  { id: "warm", label: "Warm", caption: "Friendly & human" },
+  { id: "professional", label: "Professional", caption: "Measured, credible" },
+  { id: "concise", label: "Concise", caption: "Short & respectful" },
+  { id: "direct", label: "Founder-direct", caption: "Plainspoken, clear ask" }
+];
+const polishLengthOptions: { id: PolishLength; label: string }[] = [
+  { id: "keep", label: "Keep length" },
+  { id: "shorter", label: "Shorter · −25%" },
+  { id: "much-shorter", label: "Much shorter · −40%" }
+];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function parseManualEmails(raw: string): { valid: string[]; invalid: string[] } {
+  const tokens = [...new Set(raw.split(/[\s,;]+/).map((value) => value.trim().toLowerCase()).filter(Boolean))];
+  return {
+    valid: tokens.filter((value) => EMAIL_PATTERN.test(value)),
+    invalid: tokens.filter((value) => !EMAIL_PATTERN.test(value))
+  };
+}
+
+function wordCount(text: string) {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
 const statuses: CompanyLeadStatus[] = ["NEW", "WATCHING", "CONTACTED", "DISMISSED"];
 const statusNames: Record<CompanyLeadStatus, string> = {
   NEW: "New",
@@ -237,7 +274,21 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
   const [sendNotice, setSendNotice] = useState("");
   const [findingEmailId, setFindingEmailId] = useState("");
   const [manualEmail, setManualEmail] = useState("");
+  const [manualEmailError, setManualEmailError] = useState("");
   const [savingManualEmail, setSavingManualEmail] = useState(false);
+  // Step 4 wizard + polish state
+  const [composerStep, setComposerStep] = useState<ComposerStep>(1);
+  const [draftView, setDraftView] = useState<"edit" | "preview">("edit");
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [polishTone, setPolishTone] = useState<PolishTone>("warm");
+  const [polishLength, setPolishLength] = useState<PolishLength>("keep");
+  const [polishing, setPolishing] = useState(false);
+  const [polishError, setPolishError] = useState("");
+  const [polishSnapshot, setPolishSnapshot] = useState<EmailDraft | null>(null);
+  const [polishNotice, setPolishNotice] = useState("");
+  const [draftStage, setDraftStage] = useState(0);
+  const [polishStage, setPolishStage] = useState(0);
+  const [findingStage, setFindingStage] = useState(0);
   const [copiedField, setCopiedField] = useState("");
   const [contactOutKey, setContactOutKey] = useState("");
   const [savingContactOutKey, setSavingContactOutKey] = useState(false);
@@ -273,6 +324,11 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     setComposerError("");
     setSendNotice("");
     setManualEmail("");
+    setManualEmailError("");
+    setComposerStep(1);
+    setPolishSnapshot(null);
+    setPolishError("");
+    setPolishNotice("");
     try {
       const result = await request<CompanyDetail>(`/research/leads/${encodeURIComponent(leadId)}`);
       if (activeLeadRef.current !== leadId) return;
@@ -320,6 +376,38 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     selectContact(contact);
   }, [detail]);
 
+  // Staged loading labels: cycle narrative steps while a request is in
+  // flight so a long AI/lookup call never looks frozen.
+  useEffect(() => {
+    if (!drafting) { setDraftStage(0); return; }
+    const timer = window.setInterval(() => setDraftStage((s) => Math.min(3, s + 1)), 1100);
+    return () => window.clearInterval(timer);
+  }, [drafting]);
+
+  useEffect(() => {
+    if (!polishing) { setPolishStage(0); return; }
+    const timer = window.setInterval(() => setPolishStage((s) => Math.min(2, s + 1)), 1200);
+    return () => window.clearInterval(timer);
+  }, [polishing]);
+
+  useEffect(() => {
+    if (!findingEmailId) { setFindingStage(0); return; }
+    const timer = window.setInterval(() => setFindingStage((s) => Math.min(2, s + 1)), 1400);
+    return () => window.clearInterval(timer);
+  }, [findingEmailId]);
+
+  function scrollToComposer() {
+    requestAnimationFrame(() => {
+      document.getElementById("outreach-composer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function scrollToPeople() {
+    requestAnimationFrame(() => {
+      document.getElementById("people-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   function closeDetail() {
     activeLeadRef.current = null;
     setSelectedLeadId(null);
@@ -328,6 +416,11 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     setSelectedContactId(null);
     setDraft(null);
     setManualEmail("");
+    setManualEmailError("");
+    setComposerStep(1);
+    setPolishSnapshot(null);
+    setPolishError("");
+    setPolishNotice("");
     window.history.replaceState({}, "", "/companies");
   }
 
@@ -391,6 +484,18 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
   const selectedContact = detail?.contacts.find((contact) => contact.id === selectedContactId) ?? null;
   const contactSourceData = getContactSourceData(selectedContact);
   const contactOutSource = contactSourceData?.contactOut ?? null;
+
+  // --- Composer wizard derived state -------------------------------------
+  const composerIndex = detail && selectedContact ? detail.contacts.findIndex((c) => c.id === selectedContact.id) : -1;
+  const composerHasEmail = Boolean(selectedContact?.email);
+  const composerHasDraft = Boolean(draft && draft.subject.trim() && draft.body.trim());
+  const manualParsed = parseManualEmails(manualEmail);
+  const draftWords = draft ? wordCount(draft.body) : 0;
+  const draftStepsDone: boolean[] = [
+    composerHasEmail,
+    composerHasDraft,
+    false // step 3 completes on send (contact is cleared then)
+  ];
   const personView = detail?.contacts.find((contact) => contact.id === personViewId) ?? null;
   const personViewSource = getContactSourceData(personView);
 
@@ -455,7 +560,12 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     const requestId = draftRequest.current + 1;
     draftRequest.current = requestId;
     setDrafting(true);
+    setComposerStep(2);
+    setDraftView("edit");
     setComposerError("");
+    setPolishError("");
+    setPolishNotice("");
+    setPolishSnapshot(null);
     setSendNotice("");
     try {
       const result = await request<{ draft: EmailDraft }>(
@@ -475,7 +585,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     }
   }
 
-  function selectContact(contact: OutreachContact) {
+  function selectContact(contact: OutreachContact, options: { scroll?: boolean } = {}) {
     draftRequest.current += 1;
     setSelectedContactId(contact.id);
     setDraft(null);
@@ -483,10 +593,90 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     setComposerError("");
     setSendNotice("");
     setManualEmail("");
+    setManualEmailError("");
+    setPolishSnapshot(null);
+    setPolishError("");
+    setPolishNotice("");
+    setFollowUpOpen(false);
+    setDraftView("edit");
+    setComposerStep(contact.email ? 2 : 1);
     if (contact.email) void writeDraft(contact);
+    if (options.scroll) scrollToComposer();
   }
 
-  async function findEmail(contact: OutreachContact, email?: string) {
+  /** Step navigation with guards: never land on a step whose input is missing. */
+  function goToStep(step: ComposerStep) {
+    if (step === 2 && !composerHasEmail) { setComposerStep(1); return; }
+    if (step === 3 && !composerHasDraft) { setComposerStep(composerHasEmail ? 2 : 1); return; }
+    setComposerStep(step);
+  }
+
+  function canGoToStep(step: ComposerStep) {
+    if (step === 1) return true;
+    if (step === 2) return composerHasEmail;
+    return composerHasDraft;
+  }
+
+  function selectSiblingContact(direction: 1 | -1) {
+    if (!detail || composerIndex < 0) return;
+    const next = detail.contacts[composerIndex + direction];
+    if (next) selectContact(next);
+  }
+
+  async function polishDraft() {
+    if (!selectedLeadId || !selectedContact || !draft) return;
+    if (!draft.subject.trim() || !draft.body.trim()) {
+      setPolishError("Write or generate a draft first, then polish it.");
+      return;
+    }
+    const snapshot = draft;
+    setPolishing(true);
+    setPolishError("");
+    setPolishNotice("");
+    try {
+      const result = await request<{ draft: { subject: string; body: string; followUpSubject: string; followUpBody: string } }>(
+        `/research/leads/${encodeURIComponent(selectedLeadId)}/contacts/${encodeURIComponent(selectedContact.id)}/polish`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: draft.subject,
+            body: draft.body,
+            followUpSubject: draft.followUpSubject,
+            followUpBody: draft.followUpBody,
+            tone: polishTone,
+            length: polishLength,
+            modelId: detail?.modelId ?? undefined
+          })
+        }
+      );
+      setPolishSnapshot(snapshot);
+      setDraft((current) => current ? {
+        ...current,
+        subject: result.draft.subject,
+        body: result.draft.body,
+        followUpSubject: result.draft.followUpSubject,
+        followUpBody: result.draft.followUpBody
+      } : current);
+      setPolishNotice(`Polished in a ${polishToneOptions.find((o) => o.id === polishTone)?.label.toLowerCase() ?? "warm"} tone. Your previous version is one click away if you prefer it.`);
+    } catch (polishErr) {
+      setPolishError(polishErr instanceof Error ? polishErr.message : "Could not polish this email. Your draft is unchanged — try again.");
+    } finally {
+      setPolishing(false);
+    }
+  }
+
+  function undoPolish() {
+    if (!polishSnapshot) return;
+    setDraft(polishSnapshot);
+    setPolishSnapshot(null);
+    setPolishNotice("Restored your pre-polish version.");
+    window.setTimeout(() => setPolishNotice(""), 4000);
+  }
+
+  async function findEmail(
+    contact: OutreachContact,
+    options: { emails?: string[]; primary?: string } = {}
+  ) {
     if (!selectedLeadId) return;
     // Invalidate any draft that belonged to a different person.
     draftRequest.current += 1;
@@ -495,6 +685,11 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     setSendNotice("");
     setFindingEmailId(contact.id);
     setSelectedContactId(contact.id);
+    scrollToComposer();
+    setComposerStep(1);
+    setPolishSnapshot(null);
+    setPolishError("");
+    setPolishNotice("");
     setComposerError("");
     setDiscoverNotice("");
     try {
@@ -502,15 +697,25 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
         `/research/leads/${encodeURIComponent(selectedLeadId)}/contacts/${encodeURIComponent(contact.id)}/email`,
         {
           method: "POST",
-          body: JSON.stringify(email ? { email } : {})
+          body: JSON.stringify({
+            ...(options.emails?.length ? { emails: options.emails } : {}),
+            ...(options.primary ? { primary: options.primary } : {})
+          })
         }
       );
       setDetail(result.detail);
-      setDiscoverNotice(email ? `Email saved for ${result.contact.fullName}.` : `Email found for ${result.contact.fullName}.`);
+      setDiscoverNotice(
+        options.emails?.length
+          ? `${options.emails.length} email${options.emails.length === 1 ? "" : "s"} saved for ${result.contact.fullName}.`
+          : options.primary
+            ? `${result.contact.fullName} will be emailed at ${options.primary}.`
+            : `Email found for ${result.contact.fullName}.`
+      );
       setSelectedContactId(result.contact.id);
       setDraft(null);
       setManualEmail("");
-      if (result.contact.email) void writeDraft(result.contact);
+      setManualEmailError("");
+      if (result.contact.email) void writeDraft(result.contact); else setComposerStep(1);
     } catch (emailError) {
       setComposerError(emailError instanceof Error ? emailError.message : "Could not find an email for this contact.");
     } finally {
@@ -530,13 +735,19 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
 
   async function saveManualEmail() {
     if (!selectedContact) return;
-    const value = manualEmail.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      setComposerError("Enter a valid email address, for example name@company.com.");
+    const { valid, invalid } = parseManualEmails(manualEmail);
+    if (invalid.length > 0) {
+      setManualEmailError(`"${invalid[0]}" doesn't look like an email address. Use the format name@company.com${invalid.length > 1 ? ` (${invalid.length} addresses to fix)` : ""}.`);
       return;
     }
+    if (valid.length === 0) {
+      setManualEmailError("Paste an email address first — for example pritam@conveyd.co.uk. You can add several, separated by commas.");
+      return;
+    }
+    setManualEmailError("");
+    setComposerError("");
     setSavingManualEmail(true);
-    await findEmail(selectedContact, value);
+    await findEmail(selectedContact, { emails: valid });
     setSavingManualEmail(false);
   }
 
@@ -591,6 +802,10 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
       setSendNotice(`Email sent to ${selectedContact.fullName}. A follow-up is scheduled automatically in 4 days unless they reply.`);
       setSelectedContactId(null);
       setDraft(null);
+      setComposerStep(1);
+      setPolishSnapshot(null);
+      setPolishNotice("");
+      setPolishError("");
     } catch (sendError) {
       setComposerError(sendError instanceof Error ? sendError.message : "Could not send this email.");
     } finally {
@@ -1015,7 +1230,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     </div>
                   </section>
 
-                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <section id="people-section" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">STEP 3</p>
@@ -1175,7 +1390,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => selectContact(contact)}
+                                    onClick={() => selectContact(contact, { scroll: true })}
                                     className="ml-auto rounded-lg bg-[#5f7247] px-2.5 py-1.5 text-[10px] font-semibold text-white transition hover:bg-[#4f5f3c]"
                                   >
                                     Send email
@@ -1190,33 +1405,92 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                   </section>
 
                   {selectedContact && (
-                    <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-                      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-[#fbfaf6] px-5 py-4">
-                        <div className="min-w-0">
-                          <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">STEP 4 · OUTREACH COMPOSER</p>
-                          <h3 className="mt-1 truncate text-base font-semibold text-neutral-900">Email {selectedContact.fullName}</h3>
-                          <p className="mt-0.5 truncate text-xs text-neutral-500">Personalized from your resume, this company, and {selectedContact.firstName}'s role.</p>
+                    <section id="outreach-composer" className="scroll-mt-24 overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-[0_24px_60px_-40px_rgba(26,24,19,.45)]">
+                      {/* Header */}
+                      <header className="border-b border-neutral-200 bg-[#fbfaf6] px-5 py-4 sm:px-6">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">STEP 4 · OUTREACH COMPOSER</p>
+                            <h3 className="mt-1 truncate text-lg font-semibold tracking-[-.02em] text-neutral-900">Email {selectedContact.fullName}</h3>
+                            <p className="mt-0.5 text-xs text-neutral-500">Personalized from your resume, this company, and {selectedContact.firstName}'s role.</p>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPersonViewId(selectedContact.id)}
+                              className="btn-secondary btn-xs"
+                            >
+                              <Glyph icon={User} size={13} /> Profile
+                            </button>
+                            <span className="inline-flex items-center gap-1" aria-label={`Person ${composerIndex + 1} of ${detail.contacts.length}`}>
+                              <button
+                                type="button"
+                                onClick={() => selectSiblingContact(-1)}
+                                disabled={composerIndex <= 0}
+                                className="icon-btn !size-8 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label="Previous person"
+                                title="Previous person"
+                              >
+                                <Glyph icon={ChevronLeft} size={15} />
+                              </button>
+                              <span className="min-w-12 text-center text-[11px] font-semibold tabular-nums text-neutral-500">{composerIndex + 1} of {detail.contacts.length}</span>
+                              <button
+                                type="button"
+                                onClick={() => selectSiblingContact(1)}
+                                disabled={composerIndex < 0 || composerIndex >= detail.contacts.length - 1}
+                                className="icon-btn !size-8 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label="Next person"
+                                title="Next person"
+                              >
+                                <Glyph icon={ChevronRight} size={15} />
+                              </button>
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setPersonViewId(selectedContact.id)}
-                            className="btn-secondary btn-xs"
-                          >
-                            <Glyph icon={User} size={13} /> Profile
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void writeDraft(selectedContact)}
-                            disabled={drafting}
-                            className="btn-primary btn-xs"
-                          >
-                            <Glyph icon={Sparkles} size={13} /> {drafting ? "Writing…" : draft ? "Rewrite" : "Write draft"}
-                          </button>
-                        </div>
+
+                        {/* Stepper: Recipient → Draft → Review & send */}
+                        <ol className="mt-4 grid grid-cols-3 items-start" aria-label="Outreach steps">
+                          {([
+                            { step: 1 as ComposerStep, label: "Recipient", caption: composerHasEmail ? selectedContact.email ?? "" : "Find or add email" },
+                            { step: 2 as ComposerStep, label: "Draft & polish", caption: drafting ? "Writing…" : composerHasDraft ? `${draftWords} words` : "AI writes for you" },
+                            { step: 3 as ComposerStep, label: "Review & send", caption: detail.emailAccount ? "Follow-up in 4 days" : "Connect Gmail to send" }
+                          ]).map((item, index) => {
+                            const isCurrent = composerStep === item.step;
+                            const isDone = draftStepsDone[index];
+                            const reachable = canGoToStep(item.step);
+                            return (
+                              <li key={item.step} className="relative flex flex-col items-center text-center">
+                                {index > 0 && (
+                                  <span aria-hidden="true" className={`absolute right-1/2 top-[15px] h-0.5 w-full -translate-y-1/2 ${draftStepsDone[index - 1] || isCurrent ? "bg-[#a4b885]" : "bg-neutral-200"}`} />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => goToStep(item.step)}
+                                  disabled={!reachable || drafting || polishing}
+                                  aria-current={isCurrent ? "step" : undefined}
+                                  aria-label={`Step ${item.step}: ${item.label}${isDone ? " (completed)" : ""}`}
+                                  className={`relative z-10 grid size-[31px] place-items-center rounded-full text-xs font-bold transition disabled:cursor-not-allowed ${
+                                    isDone && !isCurrent
+                                      ? "bg-[#5f7247] text-white shadow-sm"
+                                      : isCurrent
+                                        ? "bg-neutral-900 text-white shadow-md ring-4 ring-[#f4976c]/30"
+                                        : reachable
+                                          ? "border border-neutral-300 bg-white text-neutral-600 hover:border-[#a4b885] hover:text-[#4f5f3c]"
+                                          : "border border-neutral-200 bg-[#f1efe8] text-neutral-400"
+                                  }`}
+                                >
+                                  {isDone && !isCurrent ? <Glyph icon={Check} size={14} strokeWidth={3} /> : item.step}
+                                </button>
+                                <span className={`mt-1.5 text-[11px] font-semibold leading-tight ${isCurrent ? "text-neutral-900" : "text-neutral-500"}`}>{item.label}</span>
+                                <span className="mt-0.5 max-w-full truncate px-1 text-[10px] leading-tight text-neutral-400">{item.caption}</span>
+                              </li>
+                            );
+                          })}
+                        </ol>
                       </header>
 
                       <div className="grid lg:grid-cols-[268px_minmax(0,1fr)]">
+                        {/* Sidebar: who + where */}
                         <aside className="border-b border-neutral-200 bg-[#fbfaf6] p-4 lg:border-b-0 lg:border-r">
                           <div className="rounded-xl border border-neutral-200 bg-white p-3.5 shadow-sm">
                             <div className="flex items-start gap-3">
@@ -1224,9 +1498,16 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-semibold text-neutral-900">{selectedContact.fullName}</p>
                                 <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-neutral-600">{selectedContact.position || "Senior team member"}</p>
-                                <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#f1f3ea] px-2 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">
-                                  {sourceLabel(selectedContact.sourceProvider)}
-                                  {selectedContact.confidence !== null ? ` · ${selectedContact.confidence}%` : ""}
+                                <span className="mt-1.5 inline-flex flex-wrap items-center gap-1">
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#f1f3ea] px-2 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">
+                                    {sourceLabel(selectedContact.sourceProvider)}
+                                    {selectedContact.confidence !== null ? ` · ${selectedContact.confidence}%` : ""}
+                                  </span>
+                                  {selectedContact.emailVerified && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eaf0e0] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">
+                                      <Glyph icon={ShieldCheck} size={9} /> Verified
+                                    </span>
+                                  )}
                                 </span>
                               </div>
                             </div>
@@ -1235,15 +1516,25 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               <div className="flex items-start gap-2">
                                 <dt className="mt-0.5 text-neutral-400"><Glyph icon={Mail} size={13} /></dt>
                                 <dd className="min-w-0 flex-1">
-                                  {selectedContact.email ? (
-                                    <span className="flex items-center gap-1.5">
-                                      <span className="min-w-0 flex-1 truncate font-medium text-neutral-800">{selectedContact.email}</span>
-                                      <button type="button" onClick={() => void copyValue("email", selectedContact.email!)} className="shrink-0 text-neutral-400 hover:text-neutral-700" aria-label="Copy email">
-                                        <Glyph icon={copiedField === "email" ? Check : Copy} size={12} />
-                                      </button>
+                                  {composerHasEmail || (selectedContact.emails?.length ?? 0) > 0 ? (
+                                    <ul className="grid gap-1">
+                                      {[...new Set([selectedContact.email, ...(selectedContact.emails ?? [])].filter((value): value is string => Boolean(value)))].map((email) => (
+                                        <li key={email} className="flex items-center gap-1.5">
+                                          <span className="min-w-0 flex-1 truncate font-medium text-neutral-800">{email}</span>
+                                          {email === selectedContact.email && <span className="shrink-0 rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending to</span>}
+                                          <button type="button" onClick={() => void copyValue(`email:${email}`, email)} className="shrink-0 text-neutral-400 hover:text-neutral-700" aria-label={`Copy ${email}`}>
+                                            <Glyph icon={copiedField === `email:${email}` ? Check : Copy} size={12} />
+                                          </button>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : findingEmailId === selectedContact.id ? (
+                                    <span className="inline-flex items-center gap-1.5 font-medium text-[#4f5f3c]">
+                                      <span className="size-3 animate-spin rounded-full border-2 border-[#a4b885] border-t-transparent" />
+                                      {["Searching ContactOut…", "Verifying the address…", "Almost there…"][findingStage]}
                                     </span>
                                   ) : (
-                                    <span className="text-neutral-400">Email not found yet</span>
+                                    <span className="text-neutral-400">No work email yet</span>
                                   )}
                                 </dd>
                               </div>
@@ -1298,9 +1589,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           </div>
 
                           <div className="mt-3 rounded-xl border border-neutral-200 bg-white p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Company</p>
-                            </div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Company</p>
                             <div className="mt-2 flex items-center gap-2">
                               <CompanyLogo name={detail.lead.name} website={detail.lead.website} logoUrl={detail.lead.enrichment?.logoUrl ?? null} size="sm" />
                               <div className="min-w-0">
@@ -1324,167 +1613,515 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           </div>
                         </aside>
 
-                        <div className="min-w-0 p-4 sm:p-5">
-                          {!selectedContact.email ? (
-                            <div className="rounded-xl border border-[#e9d9a6] bg-[#fdf6e3] p-4">
-                              <p className="text-sm font-semibold text-[#6b5618]">No work email for {selectedContact.firstName} yet</p>
-                              <p className="mt-1 text-xs leading-5 text-[#7a6423]">Look it up with ContactOut, or paste an address you found on LinkedIn and we will draft the email immediately.</p>
-                              <div className="mt-3 flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => void findEmail(selectedContact)}
-                                  disabled={findingEmailId === selectedContact.id}
-                                  className="btn-primary btn-sm"
+                        {/* Main column: step content + forward/back footer */}
+                        <div className="flex min-w-0 flex-col p-4 sm:p-5">
+                          {composerError && (
+                            <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-[#e7b7a4] bg-[#fdeee6] px-3.5 py-2.5 text-xs font-medium text-[#8a3d24]" role="alert">
+                              <p>{composerError}</p>
+                              <button type="button" onClick={() => setComposerError("")} className="shrink-0 rounded px-1.5 py-0.5 font-semibold hover:bg-white/60" aria-label="Dismiss error">Dismiss</button>
+                            </div>
+                          )}
+
+                          {composerStep === 1 && (
+                            <div className="grid flex-1 content-start gap-3" aria-label="Step 1: recipient email">
+                              {composerHasEmail ? (
+                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cdd8bd] bg-[#f2f6ea] px-4 py-3.5">
+                                  <div className="flex min-w-0 items-center gap-3">
+                                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#5f7247] text-white"><Glyph icon={Check} size={16} strokeWidth={3} /></span>
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-semibold text-[#33411f]">Ready to email {selectedContact.firstName}</p>
+                                      <p className="truncate text-xs text-[#55613f]">Sending to <span className="font-semibold">{selectedContact.email}</span>{selectedContact.emailVerified ? " · verified" : ""}</p>
+                                    </div>
+                                  </div>
+                                  <button type="button" onClick={() => (draft ? goToStep(2) : void writeDraft(selectedContact))} disabled={drafting} className="btn-primary btn-sm shrink-0">
+                                    <Glyph icon={Sparkles} size={14} /> {drafting ? "Writing…" : draft ? "Continue to draft" : "Write the email"}
+                                  </button>
+                                </div>
+                              ) : (
+                                <div>
+                                  <h4 className="text-sm font-semibold text-neutral-900">Find {selectedContact.firstName}'s work email</h4>
+                                  <p className="mt-0.5 text-xs leading-5 text-neutral-500">Two ways in — look it up automatically, or paste an address you found on LinkedIn. Either way we draft the email immediately after.</p>
+                                </div>
+                              )}
+
+                              <div className="grid gap-3 md:grid-cols-2">
+                                {/* Option A: ContactOut lookup */}
+                                <div className={`relative rounded-2xl border p-4 ${findingEmailId === selectedContact.id ? "border-[#a4b885] bg-[#f7f9f2]" : "border-neutral-200 bg-white"}`}>
+                                  <span className="grid size-10 place-items-center rounded-xl bg-[#eef1e6] text-[#4f5f3c]"><Glyph icon={Search} size={18} /></span>
+                                  <p className="mt-3 text-sm font-semibold text-neutral-900">Look up with ContactOut</p>
+                                  <p className="mt-1 text-xs leading-5 text-neutral-500">We search verified work profiles for {selectedContact.fullName} at {detail.lead.name} and save the address for you.</p>
+                                  {findingEmailId === selectedContact.id ? (
+                                    <div className="mt-3" role="status" aria-live="polite">
+                                      <div className="workspace-progress h-1.5 rounded-full" aria-hidden="true" />
+                                      <p className="mt-2 text-xs font-medium text-[#4f5f3c]">{["Searching ContactOut profiles…", "Verifying the work email…", "Preparing your draft…"][findingStage]}</p>
+                                    </div>
+                                  ) : detail.contactOutConfigured ? (
+                                    <button type="button" onClick={() => void findEmail(selectedContact)} disabled={savingManualEmail} className="btn-primary btn-sm mt-3">
+                                      <Glyph icon={Search} size={14} /> Look up email
+                                    </button>
+                                  ) : (
+                                    <div className="mt-3">
+                                      <button type="button" onClick={scrollToPeople} className="btn-primary btn-sm">
+                                        Add my ContactOut key
+                                      </button>
+                                      <p className="mt-2 text-[11px] leading-4 text-neutral-500">Paste your key in the people section above <span className="text-neutral-400">(Step 3)</span> to enable lookups — no need to leave this company.</p>
+                                    </div>
+                                  )}
+                                  {detail.contactOutConfigured && detail.contactOutSandbox && (
+                                    <p className="mt-2 text-[11px] leading-4 text-amber-800">Demo/sandbox key connected — lookups return sample data.</p>
+                                  )}
+                                </div>
+
+                                {/* Option B: paste an email */}
+                                <form
+                                  className="rounded-2xl border border-neutral-200 bg-white p-4"
+                                  onSubmit={(event) => { event.preventDefault(); void saveManualEmail(); }}
+                                  noValidate
                                 >
-                                  {findingEmailId === selectedContact.id ? "Looking up…" : "Look up with ContactOut"}
-                                </button>
-                                {!detail.contactOutConfigured && (
-                                  <span className="text-[11px] leading-4 text-[#7a6423]">Add a ContactOut key in the people section above to enable lookups.</span>
+                                  <span className="grid size-10 place-items-center rounded-xl bg-[#fdf3e7] text-[#b74b22]"><Glyph icon={Mail} size={18} /></span>
+                                  <p className="mt-3 text-sm font-semibold text-neutral-900">{composerHasEmail ? "Use a different email" : "Paste an email you found"}</p>
+                                  <p className="mt-1 text-xs leading-5 text-neutral-500">From LinkedIn or elsewhere. Add several, separated by commas — the first becomes the sending address.</p>
+                                  <label className="mt-3 block text-[11px] font-semibold text-neutral-600" htmlFor="composer-manual-email">
+                                    Email address{composerHasEmail ? " (replaces current)" : ""}
+                                  </label>
+                                  <input
+                                    id="composer-manual-email"
+                                    type="text"
+                                    inputMode="email"
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    value={manualEmail}
+                                    onChange={(event) => { setManualEmail(event.target.value); if (manualEmailError) setManualEmailError(""); }}
+                                    placeholder="pritam@conveyd.co.uk"
+                                    aria-invalid={Boolean(manualEmailError)}
+                                    aria-describedby={manualEmailError ? "composer-manual-email-error" : "composer-manual-email-hint"}
+                                    className={`field-input mt-1.5 !h-11 ${manualEmailError ? "!border-[#d97a52] !ring-4 !ring-[#f4976c]/20" : ""}`}
+                                  />
+                                  <p id="composer-manual-email-hint" className="mt-1 text-[10px] text-neutral-400">We save it to this contact and draft straight away.</p>
+                                  {manualParsed.valid.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5" aria-live="polite">
+                                      {manualParsed.valid.map((email) => (
+                                        <span key={email} className="inline-flex items-center gap-1 rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#41502f]">
+                                          <Glyph icon={Check} size={10} strokeWidth={3} /> {email}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {manualParsed.invalid.length > 0 && !manualEmailError && (
+                                    <p className="mt-2 text-[11px] font-medium text-[#b54a24]" aria-live="polite">Check: “{manualParsed.invalid[0]}” isn't a complete email yet{manualParsed.invalid.length > 1 ? ` (+${manualParsed.invalid.length - 1} more)` : ""}.</p>
+                                  )}
+                                  {manualEmailError && (
+                                    <p id="composer-manual-email-error" className="mt-2 rounded-lg bg-[#fdeee6] px-2.5 py-1.5 text-[11px] font-medium text-[#8a3d24]" role="alert">{manualEmailError}</p>
+                                  )}
+                                  <button type="submit" disabled={savingManualEmail || findingEmailId === selectedContact.id || manualParsed.valid.length === 0} className="btn-primary btn-sm mt-3">
+                                    {savingManualEmail ? <><span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Saving & drafting…</> : composerHasEmail ? "Replace email" : "Save email & draft"}
+                                  </button>
+                                </form>
+                              </div>
+
+                              {/* Readiness checklist */}
+                              <div className="rounded-2xl border border-neutral-200 bg-[#fbfaf6] p-4">
+                                <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Before you can send</p>
+                                <ul className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                                  {[
+                                    { done: composerHasEmail, label: "Work email found" },
+                                    { done: Boolean(detail.resumeFileName), label: "Resume on file" },
+                                    { done: Boolean(detail.emailAccount), label: "Gmail connected" }
+                                  ].map((item) => (
+                                    <li key={item.label} className="flex items-center gap-2 text-xs font-medium text-neutral-700">
+                                      <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#5f7247] text-white" : "border border-neutral-300 bg-white text-transparent"}`}>
+                                        <Glyph icon={Check} size={11} strokeWidth={3} />
+                                      </span>
+                                      {item.label}
+                                    </li>
+                                  ))}
+                                </ul>
+                                {!detail.emailAccount && (
+                                  <p className="mt-2.5 text-[11px] leading-4 text-neutral-500">You can draft now and connect Gmail on the review step — sending unlocks automatically.</p>
                                 )}
                               </div>
-                              <form
-                                className="mt-3 flex flex-wrap items-center gap-2"
-                                onSubmit={(event) => {
-                                  event.preventDefault();
-                                  void saveManualEmail();
-                                }}
-                              >
-                                <input
-                                  type="email"
-                                  value={manualEmail}
-                                  onChange={(event) => setManualEmail(event.target.value)}
-                                  placeholder="name@company.com"
-                                  className="field min-w-0 flex-1"
-                                  autoComplete="off"
-                                />
-                                <button type="submit" disabled={savingManualEmail || !manualEmail.trim()} className="btn-secondary btn-sm">
-                                  {savingManualEmail ? "Saving…" : "Save email"}
-                                </button>
-                              </form>
-                              {composerError && <p className="mt-2 text-xs font-medium text-[#8a3d24]" role="alert">{composerError}</p>}
                             </div>
-                          ) : !detail.emailAccount ? (
-                            <div className="rounded-xl border border-[#e9d9a6] bg-[#fdf6e3] p-4">
-                              <p className="text-sm font-semibold text-[#6b5618]">Connect Gmail to send</p>
-                              <p className="mt-1 text-xs leading-5 text-[#7a6423]">ApplyEmail sends from your own Gmail account and schedules the follow-up automatically. You will come straight back to this person.</p>
-                              <div className="mt-3">
-                                <GmailConnectButton returnTo={`/companies?lead=${encodeURIComponent(detail.lead.id)}&contact=${encodeURIComponent(selectedContact.id)}`} />
-                              </div>
-                            </div>
-                          ) : null}
+                          )}
 
-                          {drafting ? (
-                            <div className="rounded-xl border border-[#dbe3d0] bg-[#f7f9f2] p-4" role="status">
-                              <div className="flex items-center gap-3">
-                                <span className="grid size-9 place-items-center rounded-lg bg-[#5f7247] text-white"><span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /></span>
-                                <div>
-                                  <p className="text-sm font-semibold text-neutral-900">Writing a personalized email</p>
-                                  <p className="text-xs text-neutral-500">Using your resume, this company, {selectedContact.firstName}'s role, and your search intent.</p>
-                                </div>
-                              </div>
-                              <div className="mt-4 grid gap-2">
-                                <div className="h-9 animate-pulse rounded-lg bg-white" />
-                                <div className="h-3 w-11/12 animate-pulse rounded bg-white" />
-                                <div className="h-3 w-full animate-pulse rounded bg-white" />
-                                <div className="h-3 w-9/12 animate-pulse rounded bg-white" />
-                              </div>
-                            </div>
-                          ) : draft ? (
-                            <div className="grid gap-3">
-                              <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Subject</p>
-                                  <span className="text-[10px] tabular-nums text-neutral-400">{draft.subject.length}/200</span>
-                                </div>
-                                <input
-                                  className="w-full border-0 bg-transparent px-4 py-3 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
-                                  value={draft.subject}
-                                  onChange={(event) => setDraft({ ...draft, subject: event.target.value })}
-                                  maxLength={200}
-                                  placeholder="Subject line"
-                                />
-                              </div>
-
-                              <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Message</p>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-[10px] tabular-nums text-neutral-400">{draft.body.length}/10,000</span>
-                                    <button type="button" onClick={() => setComposerEditor("body")} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2 py-1 text-[10px] font-medium text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]">
-                                      <Glyph icon={Expand} size={11} /> Full screen
-                                    </button>
-                                    <button type="button" onClick={() => void copyValue("body", draft.body)} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2 py-1 text-[10px] font-medium text-neutral-600 hover:bg-neutral-50">
-                                      <Glyph icon={copiedField === "body" ? Check : Copy} size={11} /> {copiedField === "body" ? "Copied" : "Copy"}
-                                    </button>
+                          {composerStep === 2 && (
+                            <div className="grid flex-1 content-start gap-3" aria-label="Step 2: draft and polish">
+                              {drafting ? (
+                                <div className="surface-shimmer rounded-2xl border border-[#dbe3d0] bg-[#f7f9f2] p-5" role="status" aria-live="polite">
+                                  <div className="flex items-center gap-3">
+                                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#5f7247] text-white">
+                                      <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                                    </span>
+                                    <div>
+                                      <p className="text-sm font-semibold text-neutral-900">Writing a personalized email for {selectedContact.firstName}</p>
+                                      <p className="text-xs text-neutral-500">This usually takes 10–20 seconds. Your resume does the talking.</p>
+                                    </div>
+                                  </div>
+                                  <ol className="mt-4 grid gap-2">
+                                    {[
+                                      "Reading your resume",
+                                      `Researching ${detail.lead.name}`,
+                                      `Writing for ${selectedContact.firstName}'s role`,
+                                      "Adding your follow-up"
+                                    ].map((label, index) => (
+                                      <li key={label} className={`flex items-center gap-2.5 text-xs font-medium transition ${index < draftStage ? "text-[#41502f]" : index === draftStage ? "text-neutral-900" : "text-neutral-400"}`}>
+                                        <span className={`grid size-5 shrink-0 place-items-center rounded-full ${index < draftStage ? "bg-[#5f7247] text-white" : index === draftStage ? "border-2 border-[#a4b885] border-t-transparent animate-spin" : "border border-neutral-300"}`}>
+                                          {index < draftStage && <Glyph icon={Check} size={11} strokeWidth={3} />}
+                                        </span>
+                                        {label}
+                                      </li>
+                                    ))}
+                                  </ol>
+                                  <div className="mt-4 grid gap-2" aria-hidden="true">
+                                    <div className="h-9 animate-pulse rounded-lg bg-white" />
+                                    <div className="h-3 w-11/12 animate-pulse rounded bg-white" />
+                                    <div className="h-3 w-full animate-pulse rounded bg-white" />
+                                    <div className="h-3 w-9/12 animate-pulse rounded bg-white" />
+                                    <div className="h-3 w-10/12 animate-pulse rounded bg-white" />
                                   </div>
                                 </div>
-                                <textarea
-                                  className="min-h-64 w-full resize-y border-0 bg-transparent px-4 py-3 text-sm leading-6 text-neutral-800 outline-none [field-sizing:content]"
-                                  value={draft.body}
-                                  onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-                                  maxLength={10000}
-                                  placeholder="Write your message"
-                                />
-                              </div>
-
-                              <details className="group rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3">
-                                <summary className="flex cursor-pointer items-center justify-between gap-2 text-[11px] font-semibold text-neutral-700">
-                                  <span className="inline-flex items-center gap-1.5"><Glyph icon={PenLine} size={13} /> Automatic follow-up · 4 days</span>
-                                  <Glyph icon={ChevronDown} size={13} />
-                                </summary>
-                                <div className="mt-3 grid gap-2">
-                                  <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Follow-up subject
-                                    <input className="field" value={draft.followUpSubject} onChange={(event) => setDraft({ ...draft, followUpSubject: event.target.value })} maxLength={200} />
-                                  </label>
-                                  <div className="grid gap-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="text-[11px] font-medium text-neutral-600">Follow-up body</span>
-                                      <button type="button" onClick={() => setComposerEditor("followUp")} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]">
+                              ) : !composerHasEmail ? (
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-10 text-center">
+                                  <p className="text-sm font-semibold text-neutral-800">An email address comes first</p>
+                                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-neutral-500">We draft as soon as {selectedContact.firstName} has a work email — so nothing is ever written for the wrong person.</p>
+                                  <button type="button" onClick={() => setComposerStep(1)} className="btn-primary btn-sm mt-4">
+                                    <Glyph icon={ArrowLeft} size={14} /> Back to Recipient
+                                  </button>
+                                </div>
+                              ) : !draft ? (
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-10 text-center">
+                                  <p className="text-sm font-semibold text-neutral-800">No draft yet for {selectedContact.firstName}</p>
+                                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-neutral-500">Personalized from your resume, {detail.lead.name}'s research, and this role — never a generic template.</p>
+                                  <button type="button" onClick={() => void writeDraft(selectedContact)} className="btn-primary btn-sm mt-4">
+                                    <Glyph icon={Sparkles} size={14} /> Write the email
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  {/* Toolbar */}
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="inline-flex rounded-full border border-neutral-200 bg-[#f1efe8] p-1" role="tablist" aria-label="Editor view">
+                                      {([
+                                        { id: "edit" as const, label: "Edit", icon: PenLine },
+                                        { id: "preview" as const, label: "Preview", icon: Eye }
+                                      ]).map((tab) => (
+                                        <button
+                                          key={tab.id}
+                                          type="button"
+                                          role="tab"
+                                          aria-selected={draftView === tab.id}
+                                          onClick={() => setDraftView(tab.id)}
+                                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${draftView === tab.id ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}
+                                        >
+                                          <Glyph icon={tab.icon} size={12} /> {tab.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button type="button" onClick={() => void writeDraft(selectedContact)} disabled={drafting || polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c] disabled:opacity-50">
+                                        <Glyph icon={RotateCcw} size={11} /> Rewrite
+                                      </button>
+                                      <button type="button" onClick={() => setComposerEditor("body")} disabled={polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c] disabled:opacity-50">
                                         <Glyph icon={Expand} size={11} /> Full screen
                                       </button>
+                                      <button type="button" onClick={() => void copyValue("body", draft.body)} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 hover:bg-neutral-50">
+                                        <Glyph icon={copiedField === "body" ? Check : Copy} size={11} /> {copiedField === "body" ? "Copied" : "Copy"}
+                                      </button>
                                     </div>
-                                    <textarea className="min-h-24 rounded-lg border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15" value={draft.followUpBody} onChange={(event) => setDraft({ ...draft, followUpBody: event.target.value })} maxLength={4000} />
                                   </div>
-                                  <p className="text-[10px] leading-5 text-neutral-500">Sent only if there is no reply in the Gmail thread.</p>
-                                </div>
-                              </details>
 
-                              <p className="rounded-lg bg-[#f4f6ee] px-3 py-2 text-[11px] leading-5 text-[#55613f]">
-                                Drafted from your resume and live company research. Review and edit before sending — the follow-up is scheduled automatically in 4 days if there is no reply.
-                              </p>
-                              {composerError && <p className="rounded-lg border border-[#e7b7a4] bg-[#fdeee6] px-3 py-2 text-xs text-[#8a3d24]" role="alert">{composerError}</p>}
-                              {sendNotice && <p className="rounded-lg border border-[#cdd8bd] bg-[#eaf0e0] px-3 py-2 text-xs leading-5 text-[#41502f]" role="status">{sendNotice}</p>}
+                                  {polishNotice && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#cdd8bd] bg-[#eaf0e0] px-3.5 py-2.5 text-xs text-[#33411f]" role="status">
+                                      <p className="inline-flex items-center gap-1.5"><Glyph icon={Wand2} size={13} /> {polishNotice}</p>
+                                      {polishSnapshot && (
+                                        <button type="button" onClick={undoPolish} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#41502f] shadow-sm transition hover:bg-[#f7f9f2]">
+                                          <Glyph icon={RotateCcw} size={11} /> Undo polish
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {polishError && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7b7a4] bg-[#fdeee6] px-3.5 py-2.5 text-xs font-medium text-[#8a3d24]" role="alert">
+                                      <p>{polishError}</p>
+                                      <button type="button" onClick={() => void polishDraft()} disabled={polishing} className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#8a3d24] shadow-sm hover:bg-[#fff7f2] disabled:opacity-50">Try again</button>
+                                    </div>
+                                  )}
 
-                              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
-                                <p className="text-[10px] leading-4 text-neutral-500">
-                                  <span className="inline-flex items-center gap-1 align-middle"><GmailIcon className="size-3" /> From</span>{" "}
-                                  <span className="font-semibold text-neutral-700">{detail.emailAccount?.email ?? "your Gmail"}</span>
-                                  {detail.emailAccount?.needsRefresh ? " · token refreshes automatically" : ""}
-                                  <br />Follow-up queued 4 days after sending.
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => void sendEmail()}
-                                  disabled={sending || !selectedContact.email || !detail.emailAccount || !draft.subject.trim() || !draft.body.trim()}
-                                  className="btn-primary btn-md"
-                                >
-                                  {sending ? <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Glyph icon={Send} size={15} />}
-                                  {sending ? "Sending…" : "Send email"}
-                                </button>
-                              </div>
+                                  {/* Editor / preview with polish overlay */}
+                                  <div className="relative grid gap-3">
+                                    {draftView === "preview" ? (
+                                      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm" aria-label="Email preview">
+                                        <div className="grid gap-1 border-b border-neutral-100 bg-[#fbfaf6] px-4 py-3 text-xs">
+                                          <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">From</span><span className="min-w-0 truncate font-medium text-neutral-800">{detail.emailAccount?.email ?? "your Gmail (connect on review step)"}</span></p>
+                                          <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">To</span><span className="min-w-0 truncate font-medium text-neutral-800">{selectedContact.email}</span></p>
+                                          <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">Subject</span><span className="min-w-0 truncate font-semibold text-neutral-900">{draft.subject || "—"}</span></p>
+                                        </div>
+                                        <p className="max-h-96 overflow-y-auto whitespace-pre-wrap px-4 py-3.5 text-sm leading-6 text-neutral-800">{draft.body}</p>
+                                        <p className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 bg-[#fbfaf6] px-4 py-2 text-[10px] text-neutral-500">
+                                          <Glyph icon={Paperclip} size={11} /> Resume + cover letter attached automatically
+                                        </p>
+                                      </div>
+                                    ) : (
+                                      <div className="grid gap-3">
+                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#a4b885] focus-within:ring-4 focus-within:ring-[#a4b885]/15">
+                                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2">
+                                            <label htmlFor="composer-subject" className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Subject</label>
+                                            <span className={`text-[10px] tabular-nums ${draft.subject.length > 170 ? "font-semibold text-[#b54a24]" : "text-neutral-400"}`}>{draft.subject.length}/200</span>
+                                          </div>
+                                          <input
+                                            id="composer-subject"
+                                            className="w-full border-0 bg-transparent px-4 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
+                                            value={draft.subject}
+                                            onChange={(event) => setDraft({ ...draft, subject: event.target.value })}
+                                            maxLength={200}
+                                            placeholder="Subject line"
+                                            disabled={polishing}
+                                          />
+                                        </div>
+                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#a4b885] focus-within:ring-4 focus-within:ring-[#a4b885]/15">
+                                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2">
+                                            <label htmlFor="composer-body" className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Message</label>
+                                            <span className="text-[10px] tabular-nums text-neutral-400">{draftWords} words · {draft.body.length.toLocaleString()}/10,000</span>
+                                          </div>
+                                          <textarea
+                                            id="composer-body"
+                                            className="min-h-56 w-full resize-y border-0 bg-transparent px-4 py-3 text-sm leading-6 text-neutral-800 outline-none [field-sizing:content]"
+                                            value={draft.body}
+                                            onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                                            maxLength={10000}
+                                            placeholder="Write your message"
+                                            disabled={polishing}
+                                          />
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {polishing && (
+                                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-2xl bg-white/80 p-6 text-center backdrop-blur-[2px]" role="status" aria-live="polite">
+                                        <span className="grid size-12 place-items-center rounded-2xl bg-[#5f7247] text-white shadow-lg">
+                                          <Glyph icon={Wand2} size={20} />
+                                        </span>
+                                        <div className="w-full max-w-xs">
+                                          <div className="workspace-progress h-1.5 rounded-full" aria-hidden="true" />
+                                        </div>
+                                        <p className="text-sm font-semibold text-neutral-900">
+                                          {["Reading your draft…", "Polishing tone & flow…", polishLength === "keep" ? "Keeping every detail…" : "Tightening the length…"][polishStage]}
+                                        </p>
+                                        <p className="max-w-xs text-xs leading-5 text-neutral-500">Your facts, links and sign-off stay exactly as they are — only the wording improves.</p>
+                                        <span className="inline-flex items-center gap-1" aria-hidden="true">
+                                          {[0, 1, 2].map((dot) => (
+                                            <span key={dot} className="size-1.5 animate-bounce rounded-full bg-[#5f7247]" style={{ animationDelay: `${dot * 150}ms` }} />
+                                          ))}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Polish panel */}
+                                  <div id="polish-panel" className="scroll-mt-24 rounded-2xl border border-[#dbe3d0] bg-[#f7f9f2] p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
+                                        <span className="grid size-7 place-items-center rounded-lg bg-[#5f7247] text-white"><Glyph icon={Wand2} size={14} /></span>
+                                        Polish this email
+                                      </p>
+                                      <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-semibold text-[#55613f] ring-1 ring-[#dbe3d0]">Undo anytime</span>
+                                    </div>
+                                    <p className="mt-1.5 text-xs leading-5 text-neutral-500">Same facts, links and sign-off — just better wording. Pick a tone and length, then polish.</p>
+                                    <p className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Tone</p>
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Polish tone">
+                                      {polishToneOptions.map((option) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={polishTone === option.id}
+                                          onClick={() => setPolishTone(option.id)}
+                                          disabled={polishing}
+                                          className={`rounded-xl border px-3 py-1.5 text-left transition disabled:opacity-50 ${polishTone === option.id ? "border-[#5f7247] bg-[#5f7247] text-white shadow-sm" : "border-neutral-200 bg-white text-neutral-700 hover:border-[#a4b885] hover:bg-[#f5f8ee]"}`}
+                                        >
+                                          <span className="block text-xs font-semibold leading-tight">{option.label}</span>
+                                          <span className={`block text-[9px] leading-tight ${polishTone === option.id ? "text-white/75" : "text-neutral-400"}`}>{option.caption}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <p className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Length</p>
+                                    <div className="mt-1.5 inline-flex flex-wrap rounded-full border border-neutral-200 bg-white p-1" role="radiogroup" aria-label="Polish length">
+                                      {polishLengthOptions.map((option) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={polishLength === option.id}
+                                          onClick={() => setPolishLength(option.id)}
+                                          disabled={polishing}
+                                          className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${polishLength === option.id ? "bg-neutral-900 text-white shadow-sm" : "text-neutral-500 hover:text-neutral-900"}`}
+                                        >
+                                          {option.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                                      <button type="button" onClick={() => void polishDraft()} disabled={polishing || drafting || !draft.subject.trim() || !draft.body.trim()} className="btn-primary btn-sm">
+                                        {polishing ? <><span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Polishing…</> : <><Glyph icon={Wand2} size={14} /> Polish email</>}
+                                      </button>
+                                      <span className="text-[11px] text-neutral-400">{draftWords} words now{polishLength !== "keep" ? ` · aiming ${polishLength === "shorter" ? "−25%" : "−40%"}` : ""}</span>
+                                    </div>
+                                  </div>
+
+                                  <p className="rounded-lg bg-[#f4f6ee] px-3 py-2 text-[11px] leading-5 text-[#55613f]">
+                                    Drafted from your resume and live company research. Edit anything above — polishing never changes your facts, links or sign-off.
+                                  </p>
+                                </>
+                              )}
                             </div>
-                          ) : selectedContact.email ? (
-                            <div className="rounded-xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-4 py-8 text-center">
-                              {composerError ? <p className="text-xs text-[#8a3d24]">{composerError}</p> : <p className="text-xs text-neutral-500">No draft yet for {selectedContact.firstName}.</p>}
+                          )}
+
+                          {composerStep === 3 && (
+                            <div className="grid flex-1 content-start gap-3" aria-label="Step 3: review and send">
+                              {!detail.emailAccount ? (
+                                <div className="rounded-2xl border border-[#e9d9a6] bg-[#fdf6e3] p-4">
+                                  <p className="text-sm font-semibold text-[#6b5618]">Connect Gmail to send</p>
+                                  <p className="mt-1 text-xs leading-5 text-[#7a6423]">ApplyEmail sends from your own Gmail and schedules the follow-up automatically. You'll come straight back to {selectedContact.firstName}.</p>
+                                  <div className="mt-3">
+                                    <GmailConnectButton returnTo={`/companies?lead=${encodeURIComponent(detail.lead.id)}&contact=${encodeURIComponent(selectedContact.id)}`} />
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#cdd8bd] bg-[#f2f6ea] px-4 py-3 text-xs text-[#33411f]">
+                                  <p className="inline-flex items-center gap-1.5"><GmailIcon className="size-4" /> Sending from <span className="font-semibold">{detail.emailAccount.email}</span></p>
+                                  {detail.emailAccount.needsRefresh && <span className="text-[#55613f]">token refreshes automatically</span>}
+                                </div>
+                              )}
+
+                              {draft ? (
+                                <>
+                                  <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
+                                    <div className="grid gap-1 border-b border-neutral-100 bg-[#fbfaf6] px-4 py-3 text-xs">
+                                      <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">To</span><span className="min-w-0 truncate font-medium text-neutral-800">{selectedContact.fullName} · {selectedContact.email ?? "—"}</span></p>
+                                      <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">Subject</span><span className="min-w-0 truncate font-semibold text-neutral-900">{draft.subject || "—"}</span></p>
+                                      <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">Attach</span><span className="inline-flex items-center gap-1 text-neutral-600"><Glyph icon={Paperclip} size={11} /> Resume + cover letter</span></p>
+                                    </div>
+                                    <p className="max-h-64 overflow-y-auto whitespace-pre-wrap px-4 py-3.5 text-sm leading-6 text-neutral-800">{draft.body}</p>
+                                  </div>
+
+                                  <div className="rounded-2xl border border-neutral-200 bg-[#fbfaf6]">
+                                    <button
+                                      type="button"
+                                      onClick={() => setFollowUpOpen((open) => !open)}
+                                      aria-expanded={followUpOpen}
+                                      className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+                                    >
+                                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-800">
+                                        <Glyph icon={PenLine} size={13} /> Automatic follow-up · 4 days
+                                        <span className="font-normal text-neutral-400">— only if no reply</span>
+                                      </span>
+                                      <span className={`text-neutral-400 transition-transform ${followUpOpen ? "rotate-180" : ""}`}><Glyph icon={ChevronDown} size={14} /></span>
+                                    </button>
+                                    {followUpOpen && (
+                                      <div className="grid gap-2.5 border-t border-neutral-200 px-4 py-3">
+                                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Follow-up subject
+                                          <input className="field-input !h-10" value={draft.followUpSubject} onChange={(event) => setDraft({ ...draft, followUpSubject: event.target.value })} maxLength={200} />
+                                        </label>
+                                        <div className="grid gap-1">
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-medium text-neutral-600">Follow-up body</span>
+                                            <button type="button" onClick={() => setComposerEditor("followUp")} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]">
+                                              <Glyph icon={Expand} size={11} /> Full screen
+                                            </button>
+                                          </div>
+                                          <textarea className="min-h-24 rounded-lg border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15" value={draft.followUpBody} onChange={(event) => setDraft({ ...draft, followUpBody: event.target.value })} maxLength={4000} />
+                                        </div>
+                                        <p className="text-[10px] leading-4 text-neutral-500">Sent only if there is no reply in the Gmail thread. Edit it now, or polish it from the Draft step.</p>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="rounded-2xl border border-neutral-200 bg-white p-4">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Ready to send?</p>
+                                    <ul className="mt-2 grid gap-1.5 text-xs text-neutral-700 sm:grid-cols-2">
+                                      {[
+                                        { done: composerHasEmail, label: `Recipient email${selectedContact.email ? ` (${selectedContact.email})` : ""}` },
+                                        { done: Boolean(draft.subject.trim()), label: "Subject added" },
+                                        { done: Boolean(draft.body.trim()), label: `Message written (${draftWords} words)` },
+                                        { done: Boolean(detail.emailAccount), label: "Gmail connected" }
+                                      ].map((item) => (
+                                        <li key={item.label} className="flex items-center gap-2">
+                                          <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#5f7247] text-white" : "border border-neutral-300 text-transparent"}`}>
+                                            <Glyph icon={Check} size={11} strokeWidth={3} />
+                                          </span>
+                                          <span className="min-w-0 truncate">{item.label}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    <button
+                                      type="button"
+                                      onClick={() => { goToStep(2); requestAnimationFrame(() => document.getElementById("polish-panel")?.scrollIntoView({ behavior: "smooth", block: "center" })); }}
+                                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#4f5f3c] underline decoration-[#c3d1ab] underline-offset-4 hover:text-[#33411f]"
+                                    >
+                                      <Glyph icon={Wand2} size={13} /> Polish once more before sending
+                                    </button>
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-8 text-center">
+                                  <p className="text-xs text-neutral-500">Write the draft first, then come back here to review and send.</p>
+                                  <button type="button" onClick={() => setComposerStep(2)} className="btn-primary btn-sm mt-3">
+                                    <Glyph icon={ArrowLeft} size={13} /> Back to Draft
+                                  </button>
+                                </div>
+                              )}
+                              {sendNotice && <p className="rounded-xl border border-[#cdd8bd] bg-[#eaf0e0] px-3.5 py-2.5 text-xs leading-5 text-[#41502f]" role="status">{sendNotice}</p>}
+                            </div>
+                          )}
+
+                          {/* Forward / back footer */}
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3.5">
+                            <button
+                              type="button"
+                              onClick={() => composerStep === 1 ? scrollToPeople() : goToStep((composerStep - 1) as ComposerStep)}
+                              disabled={drafting || polishing || sending}
+                              className="btn-ghost btn-sm disabled:opacity-50"
+                            >
+                              <Glyph icon={ArrowLeft} size={14} />
+                              {composerStep === 1 ? "People list" : composerStep === 2 ? "Back · Recipient" : "Back · Draft"}
+                            </button>
+                            <p className="hidden text-[11px] font-medium text-neutral-400 md:block" aria-live="polite">
+                              Step {composerStep} of 3
+                              {composerStep === 1 && (composerHasEmail ? " · email ready" : " · add an email to continue")}
+                              {composerStep === 2 && (composerHasDraft ? " · polish, then continue" : " · finish the draft to continue")}
+                              {composerStep === 3 && (detail.emailAccount ? " · ready when you are" : " · connect Gmail to send")}
+                            </p>
+                            {composerStep === 1 && (
                               <button
                                 type="button"
-                                onClick={() => void writeDraft(selectedContact)}
-                                className="btn-primary btn-sm mt-3"
+                                onClick={() => (draft ? goToStep(2) : void writeDraft(selectedContact))}
+                                disabled={!composerHasEmail || drafting || findingEmailId === selectedContact.id}
+                                className="btn-primary btn-sm"
                               >
-                                <Glyph icon={Sparkles} size={13} /> Write the email
+                                {drafting ? <><span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Writing…</> : draft ? "Continue to draft" : "Write email & continue"} <Glyph icon={ArrowRight} size={14} />
                               </button>
-                            </div>
-                          ) : null}
+                            )}
+                            {composerStep === 2 && (
+                              <button
+                                type="button"
+                                onClick={() => goToStep(3)}
+                                disabled={!composerHasDraft || drafting || polishing}
+                                className="btn-primary btn-sm"
+                              >
+                                Continue to review <Glyph icon={ArrowRight} size={14} />
+                              </button>
+                            )}
+                            {composerStep === 3 && (
+                              <button
+                                type="button"
+                                onClick={() => void sendEmail()}
+                                disabled={sending || !composerHasEmail || !detail.emailAccount || !draft?.subject.trim() || !draft?.body.trim()}
+                                className="btn-primary btn-sm"
+                              >
+                                {sending ? <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Glyph icon={Send} size={14} />}
+                                {sending ? "Sending…" : "Send email"}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </section>
@@ -1542,10 +2179,11 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
               onFindEmail={() => {
                 setPersonViewId(null);
                 void findEmail(personView);
+                scrollToComposer();
               }}
               onWrite={() => {
                 setPersonViewId(null);
-                selectContact(personView);
+                selectContact(personView, { scroll: true });
               }}
             />
           )}
