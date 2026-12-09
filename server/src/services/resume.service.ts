@@ -199,7 +199,7 @@ export function getModelErrorMessage(error: unknown, modelId: string) {
     return `The AI provider rejected this request. Check that ${keyName} is valid, the selected model is available to your account, and the request fits the provider's limits.`;
   }
   if (category === "network_error") {
-    return "AppleMail could not reach the AI provider. Check your internet connection and provider status, then try again.";
+    return "ApplyEmail could not reach the AI provider. Check your internet connection and provider status, then try again.";
   }
   return "The selected AI provider could not complete this request. Check the API key, account access, and model availability.";
 }
