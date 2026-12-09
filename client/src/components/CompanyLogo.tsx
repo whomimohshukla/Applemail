@@ -30,6 +30,15 @@ function websiteHref(website?: string | null) {
   }
 }
 
+// LinkedIn's own mark is not a company logo. When a lead only has a LinkedIn
+// URL (or a LinkedIn-hosted image), show the initials tile instead.
+function isLinkedInHost(host: string | null) {
+  if (!host) return false;
+  const clean = host.replace(/^www\./, "").toLowerCase();
+  return clean === "linkedin.com" || clean.endsWith(".linkedin.com") ||
+    clean === "licdn.com" || clean.endsWith(".licdn.com");
+}
+
 /**
  * Real company logo with graceful fallbacks:
  * model-provided logo → Clearbit logo → Google favicon → initials tile.
@@ -58,9 +67,9 @@ export function CompanyLogo({
 
   const candidates = useMemo(() => {
     const list: string[] = [];
-    if (logoUrl) list.push(logoUrl);
+    if (logoUrl && !isLinkedInHost(hostOf(logoUrl))) list.push(logoUrl);
     const domain = hostOf(website);
-    if (domain) {
+    if (domain && !isLinkedInHost(domain)) {
       // Favicon is far more reliable than Clearbit (whose logo API is being
       // retired), so try it first and keep Clearbit as a last resort.
       list.push(`https://www.google.com/s2/favicons?domain=${domain}&sz=128`);

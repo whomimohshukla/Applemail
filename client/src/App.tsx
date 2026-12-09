@@ -115,6 +115,13 @@ export default function App() {
     void loadUser();
   }, [loadUser]);
 
+  // Signed-in users should never land on the sign-in screens.
+  useEffect(() => {
+    if (user && (pathname === "/login" || pathname === "/signup")) {
+      navigate("/workspace");
+    }
+  }, [user, pathname]);
+
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -151,7 +158,6 @@ export default function App() {
   }
 
   async function deleteAccount() {
-    if (!window.confirm("Delete your ApplyEmail account and all account data? This cannot be undone.")) return;
     setBusy(true);
     setError("");
     try {
