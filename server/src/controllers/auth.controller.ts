@@ -10,14 +10,14 @@ import {
 } from "openid-client";
 import { env } from "../config/env.js";
 import { emailAuthCache, hashEmailCode } from "../models/email-auth.cache.js";
-import { getCallbackUrl, getOAuthConfiguration, type OAuthProvider } from "../config/oauth.js";
+import { getCallbackUrl, getOAuthConfiguration, isOAuthProviderConfigured, type OAuthProvider } from "../config/oauth.js";
 import { completeGmailConnection } from "./integrations.controller.js";
 import { userModel } from "../models/user.model.js";
 import {
   getEmailDeliveryConfigurationError,
   isEmailDeliveryConfigured
 } from "../services/email.service.js";
-import { queueLoginNotification, queueVerificationEmail } from "../services/email-queue.service.js";
+import { queueLoginNotification, queueVerificationEmail, queueWelcomeEmail } from "../services/email-queue.service.js";
 
 const emailCodeRequestSchema = z.object({
   intent: z.enum(["login", "signup"]),
@@ -48,13 +48,42 @@ async function establishSession(req: Parameters<RequestHandler>[0], userId: stri
 
 function notifySuccessfulLogin(email: string, name: string, method: string) {
   if (!isEmailDeliveryConfigured()) {
-    console.warn("AppleMail login notification was skipped because SMTP is not configured.");
+    console.warn("ApplyEmail login notification was skipped because SMTP is not configured.");
     return;
   }
   void queueLoginNotification(email, name, method).catch((error: unknown) => {
-    console.error("Could not queue AppleMail login notification email.", error);
+    console.error("Could not queue ApplyEmail login notification email.", error);
   });
 }
+
+function notifyWelcome(email: string, name: string) {
+  if (!isEmailDeliveryConfigured()) return;
+  void queueWelcomeEmail(email, name).catch((error: unknown) => {
+    console.error("Could not queue ApplyEmail welcome email.", error);
+  });
+}
+
+const OAUTH_RETURN_PATHS = new Set(["/login", "/signup", "/settings", "/workspace"]);
+
+function resolveReturnPath(value: unknown, fallback: string) {
+  return typeof value === "string" && OAUTH_RETURN_PATHS.has(value) ? value : fallback;
+}
+
+/** Send the browser back to a known in-app page with a readable error code. */
+function redirectToClient(res: Parameters<RequestHandler>[1], path: string, params: Record<string, string> = {}) {
+  const url = new URL(path, env.CLIENT_URL);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  res.redirect(url.href);
+}
+
+export const getAuthProviders: RequestHandler = (_req, res) => {
+  res.json({
+    providers: {
+      google: isOAuthProviderConfigured("google"),
+      linkedin: isOAuthProviderConfigured("linkedin")
+    }
+  });
+};
 
 export const startOAuth: RequestHandler<{ provider: string }> = async (req, res, next) => {
   try {
@@ -64,6 +93,14 @@ export const startOAuth: RequestHandler<{ provider: string }> = async (req, res,
       return;
     }
     const provider: OAuthProvider = parsedProvider.data;
+
+    const returnTo = resolveReturnPath(req.query.returnTo, req.session.userId ? "/settings" : "/login");
+    const linkUserId = req.query.link === "1" && req.session.userId ? req.session.userId : undefined;
+
+    if (!isOAuthProviderConfigured(provider)) {
+      redirectToClient(res, returnTo, { error: `${provider}_not_configured`, provider });
+      return;
+    }
 
     // A normal sign-in must not inherit a pending Gmail connection.
     delete req.session.gmailAuthUserId;
@@ -77,7 +114,7 @@ export const startOAuth: RequestHandler<{ provider: string }> = async (req, res,
     const state = randomState();
     const nonce = randomNonce();
 
-    req.session.oauth = { provider, state, nonce, codeVerifier };
+    req.session.oauth = { provider, state, nonce, codeVerifier, returnTo, linkUserId };
     const url = buildAuthorizationUrl(configuration, {
       redirect_uri: getCallbackUrl(provider),
       scope: "openid profile email",
@@ -118,25 +155,42 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
 
     const oauth = req.session.oauth;
     if (!oauth || oauth.provider !== provider) {
-      res.status(400).send("Sign-in session expired. Please try again.");
+      redirectToClient(res, "/login", { error: "signin_expired", provider });
       return;
     }
     delete req.session.oauth;
+    const returnTo = oauth.returnTo ?? "/login";
 
-    const configuration = await getOAuthConfiguration(provider);
-    const tokens = await authorizationCodeGrant(
-      configuration,
-      new URL(req.originalUrl, env.API_URL),
-      {
-        pkceCodeVerifier: oauth.codeVerifier,
-        expectedState: oauth.state,
-        expectedNonce: oauth.nonce
-      }
-    );
+    // The provider can send back an error instead of a code (user cancelled,
+    // bad redirect URI, disabled app…). Show it in the app, not a stack trace.
+    if (typeof req.query.error === "string") {
+      redirectToClient(res, returnTo, { error: `${provider}_cancelled`, provider });
+      return;
+    }
+
+    let tokens;
+    try {
+      const configuration = await getOAuthConfiguration(provider);
+      tokens = await authorizationCodeGrant(
+        configuration,
+        new URL(req.originalUrl, env.API_URL),
+        {
+          pkceCodeVerifier: oauth.codeVerifier,
+          expectedState: oauth.state,
+          expectedNonce: oauth.nonce
+        }
+      );
+    } catch (error) {
+      // Never leak provider internals to the browser, but keep the real cause
+      // in the server log so a bad client id/secret is easy to spot.
+      console.error(`${provider} OAuth token exchange failed.`, error);
+      redirectToClient(res, returnTo, { error: `${provider}_signin_failed`, provider });
+      return;
+    }
 
     const claims = tokens.claims();
     if (!claims) {
-      res.status(403).send("The provider did not return valid sign-in details.");
+      redirectToClient(res, returnTo, { error: `${provider}_missing_claims`, provider });
       return;
     }
     const email = claims.email;
@@ -145,7 +199,20 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
       typeof email !== "string" ||
       claims.email_verified !== true
     ) {
-      res.status(403).send("The provider did not return a verified email address.");
+      redirectToClient(res, returnTo, { error: `${provider}_email_unavailable`, provider });
+      return;
+    }
+
+    // Settings → connect a provider to the account that is already signed in.
+    if (oauth.linkUserId) {
+      const linked = await userModel.linkIdentity(oauth.linkUserId, provider, claims.sub);
+      redirectToClient(
+        res,
+        "/settings",
+        linked === "conflict"
+          ? { error: `${provider}_already_linked` }
+          : { linked: provider }
+      );
       return;
     }
 
@@ -157,7 +224,7 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
       [givenName, familyName].filter((part): part is string => typeof part === "string").join(" ").trim() ||
       email;
 
-    const user = await userModel.findOrCreateFromOAuth({
+    const { user, created } = await userModel.findOrCreateFromOAuth({
       provider,
       providerAccountId: claims.sub,
       email: email.toLowerCase(),
@@ -166,7 +233,8 @@ export const finishOAuth: RequestHandler<{ provider: string }> = async (req, res
 
     await establishSession(req, user.id);
     notifySuccessfulLogin(user.email, user.name, provider === "google" ? "Google" : "LinkedIn");
-    res.redirect(env.CLIENT_URL);
+    if (created) notifyWelcome(user.email, user.name);
+    redirectToClient(res, "/");
   } catch (error) {
     next(error);
   }
@@ -211,7 +279,7 @@ export const sendEmailCode: RequestHandler = async (req, res, next) => {
       await queueVerificationEmail(email, name, deliveryId);
     } catch (error) {
       await emailAuthCache.deleteChallenge(email, codeHash, deliveryId);
-      console.error("Could not send AppleMail verification email.", error);
+      console.error("Could not send ApplyEmail verification email.", error);
       res.status(503).json({ error: "We could not send your verification email. Check the email settings and try again." });
       return;
     }
@@ -238,17 +306,18 @@ export const verifyEmailCode: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    const user = verification.intent === "signup"
+    const result = verification.intent === "signup"
       ? await userModel.findOrCreateFromVerifiedEmail(email, verification.name)
-      : await userModel.findByEmail(email);
-    if (!user) {
+      : { user: await userModel.findByEmail(email), created: false };
+    if (!result.user) {
       res.status(400).json({ error: "That code is invalid or has expired. Request a new one and try again." });
       return;
     }
 
-    await establishSession(req, user.id);
-    notifySuccessfulLogin(user.email, user.name, "Email");
-    res.json({ user: toPublicUser(user, ["email"]) });
+    await establishSession(req, result.user.id);
+    notifySuccessfulLogin(result.user.email, result.user.name, "Email");
+    if (result.created) notifyWelcome(result.user.email, result.user.name);
+    res.json({ user: toPublicUser(result.user, ["email"]) });
   } catch (error) {
     next(error);
   }
