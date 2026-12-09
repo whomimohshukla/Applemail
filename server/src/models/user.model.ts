@@ -44,7 +44,7 @@ export const userModel = {
       });
 
       if (identity) {
-        return identity.user;
+        return { user: identity.user, created: false };
       }
 
       const existingUser = await transaction.user.findUnique({
@@ -59,10 +59,10 @@ export const userModel = {
             userId: existingUser.id
           }
         });
-        return existingUser;
+        return { user: existingUser, created: false };
       }
 
-      return transaction.user.create({
+      const user = await transaction.user.create({
         data: {
           email: profile.email,
           name: profile.name,
@@ -74,11 +74,24 @@ export const userModel = {
           }
         }
       });
+      return { user, created: true };
     });
+  },
+
+  async linkIdentity(userId: string, provider: OAuthProvider, providerAccountId: string) {
+    const existing = await prisma.oAuthIdentity.findUnique({
+      where: { provider_providerAccountId: { provider, providerAccountId } }
+    });
+    if (existing) {
+      return existing.userId === userId ? "already" as const : "conflict" as const;
+    }
+    await prisma.oAuthIdentity.create({ data: { provider, providerAccountId, userId } });
+    return "linked" as const;
   },
 
   async findOrCreateFromVerifiedEmail(email: string, name: string) {
     return prisma.$transaction(async (transaction) => {
+      const existing = await transaction.user.findUnique({ where: { email } });
       const user = await transaction.user.upsert({
         where: { email },
         create: { email, name },
@@ -100,7 +113,7 @@ export const userModel = {
         update: {}
       });
 
-      return user;
+      return { user, created: !existing };
     });
   }
 };
