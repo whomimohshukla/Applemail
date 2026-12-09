@@ -28,7 +28,7 @@ void Promise.all([/*startEmailWorker(), startCampaignWorker()*/])
   .then(() => {
     if (shuttingDown) return;
     server = app.listen(env.PORT, () => {
-      console.log(`AppleMail API listening on http://localhost:${env.PORT}`);
+      console.log(`ApplyEmail API listening on http://localhost:${env.PORT}`);
       // Start workers after server is up (non-blocking)
       setTimeout(() => {
         startEmailWorker().catch(err => console.error("Email worker failed:", err));
@@ -37,7 +37,7 @@ void Promise.all([/*startEmailWorker(), startCampaignWorker()*/])
     });
   })
   .catch((error: unknown) => {
-    console.error("Could not start AppleMail:", error);
+    console.error("Could not start ApplyEmail:", error);
     if (error instanceof Error) {
       console.error("Error details:", error.message);
       console.error("Stack:", error.stack);
