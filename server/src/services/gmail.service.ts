@@ -25,6 +25,7 @@ export interface EmailMessage {
   to: string;
   subject: string;
   body: string;
+  html?: string;
   cc?: string[];
   bcc?: string[];
   replyTo?: string;
@@ -207,8 +208,25 @@ function headerValue(value: string) {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
+/** RFC 2047 encode non-ASCII header values (subjects). */
+function encodedHeader(value: string) {
+  const clean = headerValue(value);
+  return /^[\x20-\x7E]*$/.test(clean)
+    ? clean
+    : `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+}
+
+function base64Lines(value: string | Buffer) {
+  const content = Buffer.isBuffer(value) ? value.toString("base64") : Buffer.from(value, "utf8").toString("base64");
+  return content.match(/.{1,76}/g)?.join("\r\n") ?? content;
+}
+
 export function createMimeMessage(message: EmailMessage): string {
-  const boundary = "applemail_boundary_" + Date.now();
+  const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const outerBoundary = `applemail_outer_${stamp}`;
+  const altBoundary = `applemail_alt_${stamp}`;
+  const hasAttachments = Boolean(message.attachments && message.attachments.length > 0);
+  const hasHtml = typeof message.html === "string" && message.html.trim().length > 0;
   const lines: string[] = [];
 
   // Headers
@@ -222,48 +240,63 @@ export function createMimeMessage(message: EmailMessage): string {
   if (message.replyTo) {
     lines.push(`Reply-To: ${headerValue(message.replyTo)}`);
   }
-  lines.push(`Subject: ${headerValue(message.subject)}`);
-  
-  if (message.attachments && message.attachments.length > 0) {
-    lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+  lines.push(`Subject: ${encodedHeader(message.subject)}`);
+  lines.push("MIME-Version: 1.0");
+
+  if (hasAttachments) {
+    lines.push(`Content-Type: multipart/mixed; boundary="${outerBoundary}"`);
+  } else if (hasHtml) {
+    lines.push(`Content-Type: multipart/alternative; boundary="${altBoundary}"`);
   } else {
     lines.push("Content-Type: text/plain; charset=utf-8");
   }
-  
   lines.push("");
 
-  // Body
-  if (message.attachments && message.attachments.length > 0) {
-    lines.push(`--${boundary}`);
-    lines.push("Content-Type: text/plain; charset=utf-8");
-    lines.push("");
-  }
-  
-  lines.push(message.body);
-  lines.push("");
+  const alternativeLines = () => {
+    const parts: string[] = [];
+    parts.push(`--${altBoundary}`);
+    parts.push("Content-Type: text/plain; charset=utf-8");
+    parts.push("Content-Transfer-Encoding: base64");
+    parts.push("");
+    parts.push(base64Lines(message.body));
+    parts.push(`--${altBoundary}`);
+    parts.push("Content-Type: text/html; charset=utf-8");
+    parts.push("Content-Transfer-Encoding: base64");
+    parts.push("");
+    parts.push(base64Lines(message.html ?? ""));
+    parts.push(`--${altBoundary}--`);
+    return parts;
+  };
 
-  // Attachments
-  if (message.attachments && message.attachments.length > 0) {
-    for (const attachment of message.attachments) {
+  if (hasAttachments) {
+    lines.push(`--${outerBoundary}`);
+    if (hasHtml) {
+      lines.push(`Content-Type: multipart/alternative; boundary="${altBoundary}"`);
+      lines.push("");
+      lines.push(...alternativeLines());
+    } else {
+      lines.push("Content-Type: text/plain; charset=utf-8");
+      lines.push("Content-Transfer-Encoding: base64");
+      lines.push("");
+      lines.push(base64Lines(message.body));
+    }
+    for (const attachment of message.attachments!) {
       const safeFilename = headerValue(attachment.filename).replace(/["\\]/g, "_");
       const disposition = /^[\x20-\x7E]+$/.test(safeFilename)
         ? `attachment; filename="${safeFilename}"`
         : `attachment; filename*=UTF-8''${encodeURIComponent(safeFilename)}`;
-      lines.push(`--${boundary}`);
+      lines.push(`--${outerBoundary}`);
       lines.push(`Content-Type: ${attachment.mimeType}`);
       lines.push("Content-Transfer-Encoding: base64");
       lines.push(`Content-Disposition: ${disposition}`);
       lines.push("");
-      
-      const content = Buffer.isBuffer(attachment.content)
-        ? attachment.content.toString("base64")
-        : Buffer.from(attachment.content).toString("base64");
-      
-      // RFC 2045 base64 lines should stay at 76 characters.
-      lines.push(content.match(/.{1,76}/g)?.join("\r\n") ?? content);
-      lines.push("");
+      lines.push(base64Lines(attachment.content));
     }
-    lines.push(`--${boundary}--`);
+    lines.push(`--${outerBoundary}--`);
+  } else if (hasHtml) {
+    lines.push(...alternativeLines());
+  } else {
+    lines.push(message.body);
   }
 
   return lines.join("\r\n");
