@@ -50,3 +50,8 @@ export function getOAuthConfiguration(provider: OAuthProvider): Promise<Configur
 export function getCallbackUrl(provider: OAuthProvider): string {
   return `${env.API_URL}/api/v1/auth/${provider}/callback`;
 }
+
+export function isOAuthProviderConfigured(provider: OAuthProvider): boolean {
+  const settings = providers[provider];
+  return Boolean(settings.clientId && settings.clientSecret);
+}
