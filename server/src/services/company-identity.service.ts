@@ -9,7 +9,22 @@ const directoryDomains = [
   "facebook.com",
   "instagram.com",
   "twitter.com",
-  "x.com"
+  "x.com",
+  "wellfound.com",
+  "dealroom.co",
+  "glassdoor.com",
+  "indeed.com",
+  "zoominfo.com",
+  "tracxn.com",
+  "pitchbook.com",
+  "owler.com",
+  "g2.com",
+  "capterra.com",
+  "producthunt.com",
+  "ycombinator.com",
+  "builtin.com",
+  "rocketreach.co",
+  "theorg.com"
 ];
 
 export function normalizeCompanyName(value: string) {

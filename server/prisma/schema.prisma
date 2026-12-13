@@ -340,7 +340,8 @@ enum OutreachMessageStatus {
 // Follow-up Management
 model FollowUp {
   id              String        @id @default(cuid())
-  messageId       String
+  // Exactly one follow-up may ever exist for an original message.
+  messageId       String        @unique
   message         OutreachMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
   scheduledFor    DateTime
   status          FollowUpStatus @default(PENDING)

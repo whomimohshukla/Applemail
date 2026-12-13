@@ -7,6 +7,11 @@ import {
   cancelCampaign,
   getCampaignStats,
   sendOutreachMessage,
+  generateCampaignTemplate,
+  generateRecipientDraft,
+  saveRecipientDraft,
+  getSentOutreach,
+  CampaignValidationError,
 } from "../services/campaign.service.js";
 import { prisma } from "../config/database.js";
 import { hasPremiumAccess } from "../services/subscription.service.js";
@@ -21,7 +26,31 @@ const createCampaignSchema = z.object({
   followUpDays: z.number().min(1).max(30).default(7),
   followUpTemplate: z.string().optional(),
   contactIds: z.array(z.string()).min(1).max(1000),
+  drafts: z.array(z.object({
+    contactId: z.string().min(1).max(64),
+    subject: z.string().min(1).max(200),
+    body: z.string().min(1).max(12_000),
+    followUpSubject: z.string().max(200).optional(),
+    followUpBody: z.string().max(4_000).optional(),
+  })).max(1000).optional(),
 });
+
+const campaignTemplateSchema = z.object({
+  leadId: z.string().trim().min(1).max(64),
+  contactId: z.string().trim().min(1).max(64),
+  modelId: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
+const recipientDraftSchema = z.object({
+  modelId: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
+const recipientMessageSchema = z.object({
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(12_000),
+  followUpSubject: z.string().trim().max(200).optional().default(""),
+  followUpBody: z.string().trim().max(4_000).optional().default(""),
+}).strict();
 
 const updateCampaignSchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -72,6 +101,10 @@ export const createNewCampaign: RequestHandler = async (req, res, next) => {
       });
       return;
     }
+    if (error instanceof CampaignValidationError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
@@ -100,6 +133,19 @@ export const getUserCampaigns: RequestHandler = async (req, res, next) => {
       include: {
         _count: {
           select: { contacts: true, messages: true },
+        },
+        contacts: {
+          take: 1,
+          orderBy: { createdAt: "asc" },
+          select: {
+            contact: {
+              select: {
+                companyLead: {
+                  select: { id: true, name: true, website: true, industry: true }
+                }
+              }
+            }
+          }
         },
       },
     });
@@ -138,6 +184,8 @@ export const getCampaign: RequestHandler = async (req, res, next) => {
                     id: true,
                     name: true,
                     website: true,
+                    industry: true,
+                    location: true,
                   },
                 },
               },
@@ -147,7 +195,10 @@ export const getCampaign: RequestHandler = async (req, res, next) => {
         },
         messages: {
           orderBy: { createdAt: "desc" },
-          take: 100,
+          take: 200,
+          include: {
+            followUps: { orderBy: { scheduledFor: "asc" } }
+          }
         },
       },
     });
@@ -169,6 +220,7 @@ export const getCampaign: RequestHandler = async (req, res, next) => {
             contact: {
               ...item.contact,
               email: null,
+              emails: [],
               emailVerified: false,
               emailSource: "locked",
               phoneNumber: null,
@@ -429,5 +481,100 @@ export const deleteCampaign: RequestHandler = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+/**
+ * Sent-email history, grouped by company and person.
+ */
+export const getSentMessages: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const history = await getSentOutreach(userId);
+    res.json(history);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Write one company-aligned campaign email and turn it into a template.
+ */
+export const generateCampaignDraftTemplate: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const body = campaignTemplateSchema.parse(req.body);
+    const result = await generateCampaignTemplate({ userId, ...body });
+    res.json(result);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Choose a company and a person first." });
+      return;
+    }
+    res.status(502).json({
+      error: error instanceof Error ? error.message : "Could not write the campaign email."
+    });
+  }
+};
+
+/**
+ * Write a fresh AI email for one recipient in a draft campaign.
+ */
+export const generateCampaignRecipient: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const body = recipientDraftSchema.parse(req.body ?? {});
+    const result = await generateRecipientDraft({
+      userId,
+      campaignId: String(req.params.campaignId),
+      contactId: String(req.params.contactId),
+      modelId: body.modelId
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not write this email."
+    });
+  }
+};
+
+/**
+ * Save a user-edited recipient email inside a draft campaign.
+ */
+export const updateCampaignRecipientMessage: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const body = recipientMessageSchema.parse(req.body);
+    const message = await saveRecipientDraft({
+      userId,
+      campaignId: String(req.params.campaignId),
+      contactId: String(req.params.contactId),
+      ...body
+    });
+    res.json({ message });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Add a subject and message before saving." });
+      return;
+    }
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not save this email."
+    });
   }
 };

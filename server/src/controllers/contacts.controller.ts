@@ -11,7 +11,12 @@ import {
   maskContactsForPlan,
 } from "../services/contact-management.service.js";
 import { ContactOutError } from "../services/contactout.service.js";
+import { saveContactEmail } from "../services/outreach.service.js";
 import { prisma } from "../config/database.js";
+
+const primaryEmailSchema = z.object({
+  email: z.string().trim().email().max(320)
+}).strict();
 
 const enrichContactSchema = z.object({
   companyLeadId: z.string().optional(),
@@ -320,5 +325,56 @@ export const getContact: RequestHandler = async (req, res, next) => {
     res.json({ contact: safeContact });
   } catch (error) {
     next(error);
+  }
+};
+
+/**
+ * Choose which of a contact's saved addresses receives outreach.
+ * The primary address is the one the send jobs use, so this is the single
+ * place the UI needs to call to change the destination.
+ */
+export const setPrimaryContactEmail: RequestHandler = async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    const contactId = String(req.params.contactId ?? "");
+    const input = primaryEmailSchema.safeParse(req.body ?? {});
+    if (!contactId || !input.success) {
+      res.status(400).json({ error: "Choose a valid saved email address." });
+      return;
+    }
+
+    const contact = await prisma.contact.findFirst({
+      where: { id: contactId, userId },
+      select: { id: true, companyLeadId: true }
+    });
+    if (!contact) {
+      res.status(404).json({ error: "Contact not found" });
+      return;
+    }
+    if (!contact.companyLeadId) {
+      res.status(400).json({ error: "This person must be linked to a company before you can choose a sending email." });
+      return;
+    }
+
+    const updated = await saveContactEmail({
+      userId,
+      leadId: contact.companyLeadId,
+      contactId,
+      // Allow a corrected/new address to become the sending address; keep
+      // any previously saved addresses on the contact.
+      emails: [input.data.email],
+      primary: input.data.email
+    });
+    const [safeContact] = await maskContactsForPlan(userId, [updated]);
+    res.json({ contact: safeContact });
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not change the sending email."
+    });
   }
 };
