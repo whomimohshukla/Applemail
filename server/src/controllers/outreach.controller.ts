@@ -11,11 +11,13 @@ import {
   polishOutreachEmail,
   resolveOutreachModelId,
   saveContactEmail,
+  saveContactPhone,
   saveDiscoveredContacts,
   sendOutreachEmail
 } from "../services/outreach.service.js";
 import { getTavilyErrorMessage, TavilySearchError } from "../services/company-research.agent.js";
 import { getModelErrorMessage } from "../services/resume.service.js";
+import { analyzePastedPost, createQuickOutreachDraft } from "../services/quick-send.service.js";
 import { hasPremiumAccess } from "../services/subscription.service.js";
 
 const idSchema = z.string().trim().min(1).max(64);
@@ -46,6 +48,10 @@ const polishSchema = z.object({
   modelId: z.string().trim().min(1).max(120).optional()
 }).strict();
 
+const phoneSchema = z.object({
+  phone: z.string().trim().min(7).max(32)
+}).strict();
+
 const sendSchema = z.object({
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10_000),
@@ -53,6 +59,35 @@ const sendSchema = z.object({
   followUpSubject: z.string().trim().max(200).optional(),
   followUpBody: z.string().trim().max(4_000).optional(),
   followUpDays: z.number().int().min(1).max(30).default(4)
+}).strict();
+
+const quickAnalyzeSchema = z.object({
+  postText: z.string().trim().min(20).max(20_000),
+  modelId: z.string().trim().min(1).max(120).optional()
+}).strict();
+
+const quickEvidenceSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  url: z.string().url().max(600),
+  content: z.string().max(2_400).default("")
+}).strict();
+
+const quickDraftSchema = z.object({
+  personName: z.string().trim().max(120).default(""),
+  personPosition: z.string().trim().max(160).optional().default(""),
+  personLinkedinUrl: z.string().trim().max(300).optional().default(""),
+  email: z.string().trim().email().max(320),
+  phone: z.string().trim().max(40).optional().default(""),
+  companyName: z.string().trim().min(1).max(160),
+  website: z.string().trim().max(400).optional().default(""),
+  industry: z.string().trim().max(120).optional().default(""),
+  description: z.string().trim().max(1_600).optional().default(""),
+  location: z.string().trim().max(160).optional().default(""),
+  hiringRole: z.string().trim().max(160).optional().default(""),
+  postSummary: z.string().trim().max(800).optional().default(""),
+  postText: z.string().trim().max(20_000).optional().default(""),
+  evidence: z.array(quickEvidenceSchema).max(8).optional().default([]),
+  modelId: z.string().trim().min(1).max(120).optional()
 }).strict();
 
 function param(value: string | string[] | undefined) {
@@ -201,6 +236,32 @@ export const findContactEmail: RequestHandler = async (req, res, next) => {
   }
 };
 
+export const saveContactPhoneNumber: RequestHandler = async (req, res, next) => {
+  try {
+    const leadId = idSchema.safeParse(param(req.params.leadId));
+    const contactId = idSchema.safeParse(param(req.params.contactId));
+    const input = phoneSchema.safeParse(req.body ?? {});
+    if (!leadId.success || !contactId.success || !input.success) {
+      res.status(400).json({ error: "Enter a valid phone number, including the country code if you have it." });
+      return;
+    }
+
+    const userId = req.session.userId!;
+    const updated = await saveContactPhone({
+      userId,
+      leadId: leadId.data,
+      contactId: contactId.data,
+      phone: input.data.phone
+    });
+    const detail = await getCompanyOutreachDetail(userId, leadId.data);
+    res.json({ contact: updated, detail });
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not save this phone number."
+    });
+  }
+};
+
 export const draftContactEmail: RequestHandler = async (req, res, next) => {
   try {
     const leadId = idSchema.safeParse(param(req.params.leadId));
@@ -308,6 +369,47 @@ export const sendContactEmail: RequestHandler = async (req, res, next) => {
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Could not send this email."
+    });
+  }
+};
+
+/** Paste a post/thread and extract the person, company, role and email. */
+export const analyzeQuickPost: RequestHandler = async (req, res, next) => {
+  try {
+    const input = quickAnalyzeSchema.safeParse(req.body ?? {});
+    if (!input.success) {
+      res.status(400).json({ error: "Paste at least a sentence or two from the post, then try again." });
+      return;
+    }
+    const analysis = await analyzePastedPost({
+      userId: req.session.userId!,
+      postText: input.data.postText,
+      modelId: input.data.modelId
+    });
+    res.json({ analysis });
+  } catch (error) {
+    res.status(502).json({
+      error: error instanceof Error ? error.message : "Could not read that post. Try again."
+    });
+  }
+};
+
+/** Save the analysed company/contact and write the first email draft. */
+export const draftQuickPost: RequestHandler = async (req, res, next) => {
+  try {
+    const input = quickDraftSchema.safeParse(req.body ?? {});
+    if (!input.success) {
+      res.status(400).json({ error: "Check the recipient email, person and company before writing." });
+      return;
+    }
+    const result = await createQuickOutreachDraft({
+      userId: req.session.userId!,
+      ...input.data
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(502).json({
+      error: error instanceof Error ? error.message : "Could not write an email from that post."
     });
   }
 };
