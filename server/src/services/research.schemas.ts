@@ -15,6 +15,11 @@ export const resumeLinksSchema = z.object({
 export const resumeProfileSchema = z.object({
   fullName: z.string().max(120),
   headline: z.string().max(200),
+  // Most recent/current job title exactly as stated in the resume
+  // (e.g. "Founding Full Stack Engineer"), used for email sign-offs.
+  currentRole: z.string().max(160).default(""),
+  email: z.string().max(254).default(""),
+  phone: z.string().max(40).default(""),
   summary: z.string().max(1200),
   skills: z.array(z.string().max(80)).max(40),
   roles: z.array(z.string().max(120)).max(20),

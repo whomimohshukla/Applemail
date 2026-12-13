@@ -7,6 +7,8 @@ type CoverLetterInput = {
   headline: string;
   location: string;
   links: ResumeLinks;
+  email?: string;
+  phone?: string;
   companyName: string;
   resumeFileName?: string | null;
 };
@@ -20,12 +22,14 @@ function safeFileSegment(value: string) {
   return cleaned || "company";
 }
 
-function linkLine(links: ResumeLinks) {
+function linkLine(links: ResumeLinks, email?: string, phone?: string) {
   return [
+    email ? `Email: ${email}` : "",
+    phone ? `Phone: ${phone}` : "",
+    links.github ? `GitHub: ${links.github}` : "",
+    links.linkedin ? `LinkedIn: ${links.linkedin}` : "",
     links.portfolio ? `Portfolio: ${links.portfolio}` : "",
     links.website && links.website !== links.portfolio ? `Website: ${links.website}` : "",
-    links.github ? `GitHub: ${links.github}` : "",
-    links.linkedin ? `LinkedIn: ${links.linkedin}` : ""
   ].filter(Boolean).join("   |   ");
 }
 
@@ -64,7 +68,7 @@ export async function buildCoverLetterPdf(input: CoverLetterInput): Promise<{
     doc.font("Helvetica").fontSize(10).fillColor("#575349").text(subtitle);
   }
 
-  const links = linkLine(input.links);
+  const links = linkLine(input.links, input.email, input.phone);
   if (links) {
     doc.moveDown(0.2);
     doc.font("Helvetica").fontSize(8.5).fillColor("#6B7280").text(links);

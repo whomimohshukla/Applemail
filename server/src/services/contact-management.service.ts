@@ -306,6 +306,7 @@ export async function getCompanyContacts(userId: string, companyLeadId: string) 
  */
 export async function maskContactsForPlan<T extends {
   email: string | null;
+  emails?: string[] | null;
   emailVerified?: boolean;
   emailSource?: string;
   phoneNumber?: string | null;
@@ -316,6 +317,7 @@ export async function maskContactsForPlan<T extends {
   return contacts.map((contact) => ({
     ...contact,
     email: null,
+    emails: [],
     emailVerified: false,
     emailSource: "locked",
     phoneNumber: null,

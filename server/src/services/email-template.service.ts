@@ -3,10 +3,14 @@ import type { ResumeLinks } from "./research.schemas.js";
 /**
  * Shared HTML/text rendering for every outgoing ApplyEmail message.
  *
- * Gmail renders HTML far better than plain text, so outreach and campaign
- * emails are sent as multipart/alternative: the same content as text and as a
- * clean, inline-styled HTML card. The signature is parsed out of the AI-written
- * body when present, and completed from the resume profile when it is not.
+ * Outreach and campaign emails are sent as multipart/alternative: the same
+ * content as text and as HTML. The HTML is deliberately plain — the same
+ * markup Gmail Compose produces when a person types an email by hand:
+ * paragraphs, a bullet list, links and a plain signature, with no inline
+ * styles, no font choices, no colors, no card and no branding. The recipient
+ * should see a personal email from the sender, not a designed template.
+ * The signature is parsed out of the AI-written body when present, and
+ * completed from the resume profile when it is not.
  */
 
 export type SignatureLink = { label: string; url: string };
@@ -15,6 +19,7 @@ export type EmailSignature = {
   name?: string | null;
   role?: string | null;
   email?: string | null;
+  phone?: string | null;
   links?: SignatureLink[];
 };
 
@@ -55,7 +60,7 @@ function linkify(escapedText: string) {
   return escapedText.replace(/(https?:\/\/[^\s<]+)/g, (match) => {
     const trailing = /[.,;:!?)]+$/.exec(match)?.[0] ?? "";
     const url = trailing ? match.slice(0, -trailing.length) : match;
-    return `<a href="${escapeAttribute(url)}" style="color:#4f5f3c;text-decoration:underline;">${url}</a>${trailing}`;
+    return `<a href="${escapeAttribute(url)}">${url}</a>${trailing}`;
   });
 }
 
@@ -65,11 +70,11 @@ function contentToHtml(content: string) {
     const lines = block.split("\n");
     const bulletLines = lines.filter((line) => /^\s*[-•]\s+/.test(line));
     if (bulletLines.length === lines.length && lines.length > 0) {
-      return `<ul style="margin:0 0 16px;padding-left:20px;">${lines.map((line) =>
-        `<li style="margin:0 0 7px;">${linkify(escapeHtml(line.replace(/^\s*[-•]\s+/, "")))}</li>`
+      return `<ul>${lines.map((line) =>
+        `<li>${linkify(escapeHtml(line.replace(/^\s*[-•]\s+/, "")))}</li>`
       ).join("")}</ul>`;
     }
-    return `<p style="margin:0 0 14px;">${lines.map((line) => linkify(escapeHtml(line))).join("<br>")}</p>`;
+    return `<p>${lines.map((line) => linkify(escapeHtml(line))).join("<br>")}</p>`;
   }).join("");
 }
 
@@ -78,21 +83,47 @@ type ParsedSignature = {
   closing: string | null;
   name: string | null;
   role: string | null;
+  email: string | null;
+  phone: string | null;
   links: SignatureLink[];
   extras: string[];
 };
 
-function parseSignatureLine(line: string, links: SignatureLink[]) {
-  for (const segment of line.split(/\s+\|\s+/)) {
-    const match = LINK_LINE.exec(segment.trim());
-    if (!match) continue;
-    const label = match[1]!.toLowerCase();
-    const value = match[2]!.trim();
-    const url = safeUrl(value);
-    if (!url) continue;
-    const prettyLabel = label === "x" ? "X" : label.charAt(0).toUpperCase() + label.slice(1);
-    if (!links.some((link) => link.url === url)) links.push({ label: prettyLabel, url });
+const CANONICAL_LINK_LABELS: Record<string, string> = {
+  portfolio: "Portfolio",
+  github: "GitHub",
+  linkedin: "LinkedIn",
+  website: "Website",
+  blog: "Blog",
+  twitter: "Twitter",
+  x: "X",
+  email: "Email",
+  phone: "Phone",
+};
+
+function parseSignatureSegment(
+  segment: string,
+  state: { links: SignatureLink[]; email: string | null; phone: string | null }
+): boolean {
+  const match = LINK_LINE.exec(segment.trim());
+  if (!match) return false;
+  const label = match[1]!.toLowerCase();
+  const value = match[2]!.trim();
+  if (label === "email") {
+    const email = value.replace(/^mailto:/i, "").split("?")[0]?.trim();
+    if (email) state.email = email;
+    return true;
   }
+  if (label === "phone") {
+    const phone = value.replace(/^tel:/i, "").trim();
+    if (phone) state.phone = phone;
+    return true;
+  }
+  const url = safeUrl(value);
+  if (!url) return true;
+  const prettyLabel = CANONICAL_LINK_LABELS[label] ?? label.charAt(0).toUpperCase() + label.slice(1);
+  if (!state.links.some((link) => link.url === url)) state.links.push({ label: prettyLabel, url });
+  return true;
 }
 
 function splitSignature(body: string): ParsedSignature {
@@ -105,13 +136,18 @@ function splitSignature(body: string): ParsedSignature {
     }
   }
   if (closingIndex === -1) {
-    return { content: body.trim(), closing: null, name: null, role: null, links: [], extras: [] };
+    return { content: body.trim(), closing: null, name: null, role: null, email: null, phone: null, links: [], extras: [] };
   }
 
   const content = lines.slice(0, closingIndex).join("\n").trim();
   const closing = lines[closingIndex]!.trim();
   const links: SignatureLink[] = [];
   const extras: string[] = [];
+  const contactState: { links: SignatureLink[]; email: string | null; phone: string | null } = {
+    links,
+    email: null,
+    phone: null
+  };
   let name: string | null = null;
   let role: string | null = null;
 
@@ -119,7 +155,9 @@ function splitSignature(body: string): ParsedSignature {
     const line = raw.trim();
     if (!line) continue;
     if (LINK_LINE.test(line) || /\|\s*\w+\s*:/.test(line)) {
-      parseSignatureLine(line, links);
+      for (const segment of line.split(/\s+\|\s+/)) {
+        parseSignatureSegment(segment, contactState);
+      }
       continue;
     }
     if (!name) {
@@ -133,7 +171,7 @@ function splitSignature(body: string): ParsedSignature {
     extras.push(line);
   }
 
-  return { content, closing, name, role, links, extras };
+  return { content, closing, name, role, email: contactState.email, phone: contactState.phone, links, extras };
 }
 
 function mergeLinks(primary: SignatureLink[], fallback: SignatureLink[]) {
@@ -147,8 +185,8 @@ function mergeLinks(primary: SignatureLink[], fallback: SignatureLink[]) {
 export function resumeSignatureLinks(links?: Partial<ResumeLinks> | null): SignatureLink[] {
   if (!links) return [];
   const ordered: Array<[keyof ResumeLinks, string]> = [
-    ["linkedin", "LinkedIn"],
     ["github", "GitHub"],
+    ["linkedin", "LinkedIn"],
     ["portfolio", "Portfolio"],
     ["website", "Website"]
   ];
@@ -161,8 +199,10 @@ export function resumeSignatureLinks(links?: Partial<ResumeLinks> | null): Signa
 }
 
 /**
- * Render the email body as a compact professional card and return both the
- * HTML and the plain-text version that goes into the multipart message.
+ * Render the email body as plain Gmail-Compose-style HTML and return both
+ * that and the plain-text version that goes into the multipart message.
+ * No inline styles, no fonts, no colors, no branding — just paragraphs,
+ * bullets, links and a plain signature.
  */
 export function renderProfessionalEmail(input: {
   body: string;
@@ -178,38 +218,48 @@ export function renderProfessionalEmail(input: {
     parsed.links,
     (fallback.links ?? []).filter((link) => !input.body.includes(link.url))
   );
-  const email = fallback.email && !input.body.includes(fallback.email) ? fallback.email : null;
+  // Contact lines come from the body's own signature when present, else
+  // from the caller's signature data (resume-extracted email/phone for
+  // first emails; follow-ups pass neither so they stay a short nudge).
+  const email = parsed.email ?? fallback.email ?? null;
+  const phone = parsed.phone ?? fallback.phone ?? null;
 
-  const hasSignature = Boolean(name || role || links.length > 0);
+  const hasSignature = Boolean(name || role || email || phone || links.length > 0);
   const closing = parsed.closing ?? (hasSignature ? "Best regards," : null);
 
-  const signatureHtml = hasSignature
-    ? `
-      <div style="margin-top:20px;font-family:inherit;font-size:14px;line-height:1.6;color:#1f1f1f;">
-        ${name ? `<strong>${escapeHtml(name)}</strong><br>` : ""}
-        ${role ? `${escapeHtml(role)}<br>` : ""}
-        ${email ? `<a href="mailto:${escapeAttribute(email)}" style="color:#1f1f1f;text-decoration:none;">${escapeHtml(email)}</a><br>` : ""}
-        ${links.map((link) =>
-          `<a href="${escapeAttribute(link.url)}" style="color:#1f1f1f;text-decoration:underline;">${escapeHtml(link.label)}</a>`
-        ).join(" &middot; ")}
-      </div>`
+  // Plain, unstyled signature lines mirroring the text version exactly:
+  // name, current role, Email, Phone, then one `Label: url` line per link.
+  const signatureLines: string[] = [];
+  if (name) signatureLines.push(escapeHtml(name));
+  if (role) signatureLines.push(escapeHtml(role));
+  if (email) {
+    signatureLines.push(`Email: <a href="mailto:${escapeAttribute(email)}">${escapeHtml(email)}</a>`);
+  }
+  if (phone) {
+    const telHref = phone.replace(/[^\d+]/g, "");
+    signatureLines.push(`Phone: <a href="tel:${escapeAttribute(telHref)}">${escapeHtml(phone)}</a>`);
+  }
+  for (const link of links) {
+    const display = link.url.startsWith("mailto:") ? link.url.slice("mailto:".length) : link.url;
+    signatureLines.push(`${escapeHtml(link.label)}: <a href="${escapeAttribute(link.url)}">${escapeHtml(display)}</a>`);
+  }
+  const signatureHtml = hasSignature && signatureLines.length > 0
+    ? `<p>${signatureLines.join("<br>")}</p>`
     : "";
 
   // Deliberately plain: this is a personal email from the candidate, not a
-  // product announcement. No logo, no brand colors, no footer.
+  // product announcement. No logo, no brand colors, no footer, and no
+  // styling at all — no font type, no font size, nothing inline.
   const html = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
   </head>
-  <body style="margin:0;padding:0;background:#ffffff;color:#1f1f1f;">
-    <div style="max-width:600px;margin:0 auto;padding:24px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.65;">
-      ${contentToHtml(parsed.content)}
-      ${closing ? `<p style="margin:0 0 2px;">${escapeHtml(closing)}</p>` : ""}
-      ${signatureHtml}
-      ${parsed.extras.length > 0 ? `<p style="margin:10px 0 0;font-size:13px;color:#555555;">${parsed.extras.map(escapeHtml).join("<br>")}</p>` : ""}
-    </div>
+  <body>
+    ${contentToHtml(parsed.content)}
+    ${closing ? `<p>${escapeHtml(closing)}</p>` : ""}
+    ${signatureHtml}
+    ${parsed.extras.length > 0 ? `<p>${parsed.extras.map(escapeHtml).join("<br>")}</p>` : ""}
   </body>
 </html>`;
 
@@ -218,25 +268,46 @@ export function renderProfessionalEmail(input: {
         closing,
         name,
         role,
-        email,
-        ...links.map((link) => `${link.label}: ${link.url}`)
+        email ? `Email: ${email}` : null,
+        phone ? `Phone: ${phone}` : null,
+        ...links.map((link) => `${link.label}: ${link.url.startsWith("mailto:") ? link.url.slice("mailto:".length) : link.url}`)
       ].filter(Boolean).join("\n")
     : "";
   let text = parsed.closing
     ? input.body.trim()
     : [parsed.content, textSignature].filter(Boolean).join("\n\n");
 
-  // The body already had a signature, but it may be missing the resume links
-  // we merged into the HTML version. Keep text-only clients in sync.
+  // The body already had a signature, but it may be missing the resume
+  // contact lines we merged into the HTML version. Keep text-only
+  // clients in sync, in Email → Phone → links order.
   if (parsed.closing) {
     const missing = [
       name && !text.includes(name) ? name : null,
       role && !text.includes(role) ? role : null,
-      email && !text.includes(email) ? email : null,
-      ...links.filter((link) => !text.includes(link.url)).map((link) => `${link.label}: ${link.url}`)
+      email && !text.includes(email) ? `Email: ${email}` : null,
+      phone && !text.includes(phone) ? `Phone: ${phone}` : null,
+      ...links.filter((link) => !text.includes(link.url)).map((link) => `${link.label}: ${link.url.startsWith("mailto:") ? link.url.slice("mailto:".length) : link.url}`)
     ].filter((value): value is string => Boolean(value));
     if (missing.length > 0) text += `\n${missing.join("\n")}`;
   }
 
   return { html, text };
+}
+
+/**
+ * Plain-text rendering for emails sent to employees/people.
+ *
+ * Employee-facing mail is sent as text/plain only — no HTML part at all —
+ * so it arrives exactly like a message the sender typed by hand in Gmail:
+ * their own words, `- ` bullets, plain URLs and a typed sign-off. Nothing
+ * in the message reveals it was composed or sent by a tool. The text is
+ * the sender's edited body verbatim, completed with the plain sign-off
+ * lines (name / current role / Email / Phone / links) only when the body
+ * doesn't have them.
+ */
+export function renderPlainTextEmail(input: {
+  body: string;
+  signature?: EmailSignature | null;
+}): { text: string } {
+  return { text: renderProfessionalEmail(input).text.trim() };
 }

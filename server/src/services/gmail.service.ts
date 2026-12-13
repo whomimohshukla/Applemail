@@ -223,8 +223,10 @@ function base64Lines(value: string | Buffer) {
 
 export function createMimeMessage(message: EmailMessage): string {
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const outerBoundary = `applyemail_outer_${stamp}`;
-  const altBoundary = `applyemail_alt_${stamp}`;
+  // Generic boundary names only — nothing in the MIME structure should
+  // reveal which tool sent the message.
+  const outerBoundary = `----=_Part_${stamp}_outer`;
+  const altBoundary = `----=_Part_${stamp}_alt`;
   const hasAttachments = Boolean(message.attachments && message.attachments.length > 0);
   const hasHtml = typeof message.html === "string" && message.html.trim().length > 0;
   const lines: string[] = [];

@@ -1,0 +1,521 @@
+import { z } from "zod";
+import { prisma } from "../config/database.js";
+import type { Prisma } from "@prisma/client";
+import { getWritingChatModel } from "./resume.service.js";
+import { searchTavily, type SearchEvidence } from "./company-research.agent.js";
+import { findOrCreateCompanyLead } from "./company-leads.service.js";
+import { normalizeCompanyName } from "./company-identity.service.js";
+import {
+  domainNameMatchesCompany,
+  isDirectoryHost,
+  registrableDomain,
+  verifyCompanyWebsite
+} from "./website-verify.service.js";
+import { generateOutreachEmail, resolveOutreachModelId } from "./outreach.service.js";
+
+/**
+ * Quick send: the user pastes the text of a job post, a LinkedIn post or a
+ * thread that contains a real email address. We extract the person, the
+ * company and the role deterministically where possible (emails always come
+ * from the text, never from a model), enrich the company with live search
+ * evidence, then feed the existing outreach pipeline so the email matches the
+ * rest of the product exactly.
+ */
+
+const EMAIL_PATTERN = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+const LINKEDIN_PROFILE_PATTERN = /https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s)<>"',]+/gi;
+const URL_PATTERN = /https?:\/\/[^\s)<>"',]+/gi;
+
+const extractionSchema = z.object({
+  personName: z.string().trim().max(120).default(""),
+  personPosition: z.string().trim().max(160).default(""),
+  personLinkedinUrl: z.string().max(300).default(""),
+  companyName: z.string().trim().max(160).default(""),
+  companyWebsite: z.string().max(300).default(""),
+  companyIndustry: z.string().trim().max(120).default(""),
+  companyDescription: z.string().trim().max(1200).default(""),
+  companyLocation: z.string().trim().max(160).default(""),
+  hiringRole: z.string().trim().max(160).default(""),
+  email: z.string().max(320).default(""),
+  phone: z.string().max(40).default(""),
+  postSummary: z.string().trim().max(600).default("")
+});
+
+const companyProfileSchema = z.object({
+  industry: z.string().trim().max(120).default(""),
+  description: z.string().trim().max(1200).default(""),
+  location: z.string().trim().max(160).default(""),
+  hiringRole: z.string().trim().max(160).default("")
+});
+
+type ExtractedPost = z.infer<typeof extractionSchema>;
+
+export type QuickPostEvidence = {
+  title: string;
+  url: string;
+  content: string;
+};
+
+export type QuickPostAnalysis = {
+  person: {
+    fullName: string;
+    position: string;
+    linkedinUrl: string;
+  };
+  emails: string[];
+  primaryEmail: string;
+  phone: string;
+  company: {
+    name: string;
+    website: string;
+    industry: string;
+    description: string;
+    location: string;
+  };
+  hiringRole: string;
+  postSummary: string;
+  evidence: QuickPostEvidence[];
+  warnings: string[];
+  modelId: string;
+};
+
+export type QuickDraftInput = {
+  userId: string;
+  personName: string;
+  personPosition?: string;
+  personLinkedinUrl?: string;
+  email: string;
+  phone?: string;
+  companyName: string;
+  website?: string;
+  industry?: string;
+  description?: string;
+  location?: string;
+  hiringRole?: string;
+  postSummary?: string;
+  postText?: string;
+  evidence?: QuickPostEvidence[];
+  modelId?: string;
+};
+
+function uniqueStrings(values: string[]) {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function extractEmails(text: string) {
+  return uniqueStrings((text.match(EMAIL_PATTERN) ?? []).map((value) => value.toLowerCase()))
+    .filter((value) => value.length <= 320);
+}
+
+function extractLinkedInProfiles(text: string) {
+  return uniqueStrings((text.match(LINKEDIN_PROFILE_PATTERN) ?? []).map((value) => value.replace(/[.,;:]+$/, "")));
+}
+
+function extractUrls(text: string) {
+  return uniqueStrings((text.match(URL_PATTERN) ?? []).map((value) => value.replace(/[.,;:]+$/, "")));
+}
+
+function normalizePhone(value: string) {
+  const trimmed = value.replace(/^tel:/i, "").trim();
+  return /\+?\d[\d\s().-]{6,}\d/.test(trimmed) ? trimmed : "";
+}
+
+function phoneDigits(value: string) {
+  return value.replace(/\D/g, "");
+}
+
+function splitName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: "", lastName: "" };
+  if (parts.length === 1) return { firstName: parts[0]!, lastName: "" };
+  return { firstName: parts[0]!, lastName: parts.slice(1).join(" ") };
+}
+
+function emailLocalPart(email: string) {
+  const local = email.split("@")[0] ?? "";
+  return local
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase())
+    .trim();
+}
+
+function asEvidence(results: SearchEvidence[], limit = 6): QuickPostEvidence[] {
+  return results.slice(0, limit).map((result) => ({
+    title: result.title.slice(0, 300),
+    url: result.url,
+    content: result.content.slice(0, 1200)
+  }));
+}
+
+function safeOrigin(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isSocialOrDirectory(url: string) {
+  return isDirectoryHost(url) ||
+    /(?:^|\.)(?:youtube\.com|youtu\.be|medium\.com|substack\.com|reddit\.com|tiktok\.com|pinterest\.com|threads\.net|bsky\.app|github\.com)$/i.test(
+      registrableDomain(url) ?? ""
+    );
+}
+
+/**
+ * Choose a website we can actually defend: an explicitly pasted URL is
+ * verified as-is, while search-result domains must also name-match the
+ * company so a news article about the company never becomes its website.
+ */
+async function chooseVerifiedWebsite(input: {
+  companyName: string;
+  explicitCandidates: string[];
+  searchResults: SearchEvidence[];
+}): Promise<string | null> {
+  const evidenceUrls = input.searchResults.map((result) => result.url);
+  const seen = new Set<string>();
+
+  const tryCandidate = async (candidate: string, allowNameMismatch: boolean) => {
+    const origin = safeOrigin(candidate);
+    if (!origin) return null;
+    const domain = registrableDomain(origin);
+    if (!domain || seen.has(domain) || isSocialOrDirectory(domain)) return null;
+    seen.add(domain);
+    if (!allowNameMismatch && !domainNameMatchesCompany(domain, input.companyName)) return null;
+    return verifyCompanyWebsite(origin, evidenceUrls, input.companyName).catch(() => null);
+  };
+
+  for (const candidate of input.explicitCandidates.slice(0, 5)) {
+    const verified = await tryCandidate(candidate, true);
+    if (verified) return verified;
+  }
+
+  const homepages = input.searchResults
+    .slice(0, 6)
+    .map((result) => safeOrigin(result.url))
+    .filter((value): value is string => Boolean(value));
+  for (const candidate of homepages) {
+    const verified = await tryCandidate(candidate, false);
+    if (verified) return verified;
+  }
+
+  return null;
+}
+
+async function searchCompany(name: string, hiringRole: string) {
+  try {
+    return await searchTavily(`${name} ${hiringRole ? `${hiringRole} ` : ""}company official website`);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Search engines happily return generic job boards for a company name they
+ * don't know. Only keep results that actually mention the company (or sit on
+ * a domain that names it) so the writer never borrows another company's facts.
+ */
+function matchesCompanyEvidence(result: SearchEvidence, companyName: string) {
+  const domain = registrableDomain(result.url);
+  if (domain && domainNameMatchesCompany(domain, companyName)) return true;
+  const nameKey = normalizeCompanyName(companyName);
+  const tokens = nameKey.split("-").filter(Boolean);
+  if (tokens.length === 0) return false;
+  const haystack = `${result.title} ${result.content} ${result.url}`.toLowerCase();
+  const compactName = nameKey.replace(/-/g, "");
+  const compactHaystack = haystack.replace(/[^a-z0-9]/g, "");
+  return tokens.every((token) => haystack.includes(token)) ||
+    (compactName.length >= 5 && compactHaystack.includes(compactName));
+}
+
+function cleanEmail(value: string) {
+  return value.trim().replace(/^mailto:/i, "").replace(/[.,;:)]+$/, "").toLowerCase();
+}
+
+function mergeExtraction(
+  extracted: ExtractedPost,
+  deterministic: {
+    emails: string[];
+    linkedinProfiles: string[];
+    urls: string[];
+  },
+  postText: string
+): ExtractedPost {
+  const linkedin = extracted.personLinkedinUrl
+    ? deterministic.linkedinProfiles.find((url) => url.toLowerCase() === extracted.personLinkedinUrl.toLowerCase()) ?? ""
+    : deterministic.linkedinProfiles[0] ?? "";
+  const extractedEmail = cleanEmail(extracted.email);
+  const email = extractedEmail && deterministic.emails.includes(extractedEmail) ? extractedEmail : "";
+  const extractedOrigin = safeOrigin(extracted.companyWebsite);
+  const website = extractedOrigin
+    ? deterministic.urls.find((url) => safeOrigin(url) === extractedOrigin) ?? ""
+    : "";
+  const extractedPhoneDigits = phoneDigits(extracted.phone);
+  const phone = extractedPhoneDigits.length >= 7 && phoneDigits(postText).includes(extractedPhoneDigits)
+    ? normalizePhone(extracted.phone)
+    : "";
+  return {
+    ...extracted,
+    personLinkedinUrl: linkedin,
+    email,
+    companyWebsite: website,
+    phone
+  };
+}
+
+export async function analyzePastedPost(input: {
+  userId: string;
+  postText: string;
+  modelId?: string | null;
+}): Promise<QuickPostAnalysis> {
+  const text = input.postText.trim();
+  if (text.length < 20) {
+    throw new Error("Paste the post text first — at least a sentence or two.");
+  }
+  if (text.length > 20_000) {
+    throw new Error("That text is too long. Paste up to 20,000 characters.");
+  }
+
+  const warnings: string[] = [];
+  const deterministic = {
+    emails: extractEmails(text),
+    linkedinProfiles: extractLinkedInProfiles(text),
+    urls: extractUrls(text)
+  };
+
+  const modelId = await resolveOutreachModelId(input.userId, "", input.modelId ?? null);
+
+  let extracted: ExtractedPost = extractionSchema.parse({});
+  try {
+    const model = getWritingChatModel(modelId).withStructuredOutput(extractionSchema);
+    extracted = extractionSchema.parse(await model.invoke([
+      "You extract contact and company details from a paste of a job post, LinkedIn post or email thread so a candidate can send one personal outreach email.",
+      "Use ONLY facts stated in the post. Never invent a person, company, role, website, email or phone number. If something is not stated, return an empty string for it.",
+      "The email address must be copied character-for-character from the post. Prefer a person's address over a generic careers/hello address when both appear, unless the post is clearly a job advert asking applicants to write to the generic address.",
+      "personName is the person who wrote the post or the named hiring contact. If only a company account posted it with no individual name, return an empty string.",
+      "personPosition is that person's title only if the post states it; otherwise empty.",
+      "companyName is the company doing the hiring or the poster's employer — never a job board, social network, recruitment agency or AI tool mentioned in passing.",
+      "hiringRole is the exact role being hired for, if the post advertises one; otherwise empty.",
+      "companyDescription: only what the post itself says about what the company does. Do not add outside knowledge.",
+      "postSummary: one sentence on why this post is relevant to a candidate reaching out (what they build, the role, or the ask).",
+      "Return the JSON fields defined by the schema.",
+      `POST TEXT:\n${text}`
+    ].join("\n\n")));
+  } catch {
+    warnings.push("AI extraction was unavailable, so we only used the details that could be read directly from the text.");
+  }
+
+  const merged = mergeExtraction(extracted, deterministic, text);
+  const emails = uniqueStrings([
+    ...(merged.email ? [merged.email.toLowerCase()] : []),
+    ...deterministic.emails
+  ]);
+  const primaryEmail = emails[0] ?? "";
+  if (!primaryEmail) {
+    warnings.push("No email address was found in the text. Add the recipient's email below before writing.");
+  }
+
+  const companyName = merged.companyName.trim();
+  if (!companyName) {
+    warnings.push("We could not identify the company. Add it below so the email can be specific.");
+  }
+
+  const rawSearchResults = companyName ? await searchCompany(companyName, merged.hiringRole) : [];
+  const searchResults = companyName
+    ? rawSearchResults.filter((result) => matchesCompanyEvidence(result, companyName))
+    : [];
+  if (companyName && searchResults.length === 0) {
+    warnings.push(
+      rawSearchResults.length > 0
+        ? "Live search didn't return anything specific to this company, so the email will rely on the post's own details."
+        : "Live company lookup was unavailable. Add a short description below so the email stays specific."
+    );
+  }
+
+  const website = await chooseVerifiedWebsite({
+    companyName,
+    explicitCandidates: [merged.companyWebsite, ...deterministic.urls],
+    searchResults
+  });
+  if (companyName && !website) {
+    warnings.push("No verified company website was found, so the draft will rely on the post's own details.");
+  }
+
+  let profile = companyProfileSchema.parse({
+    industry: merged.companyIndustry,
+    description: merged.companyDescription,
+    location: merged.companyLocation,
+    hiringRole: merged.hiringRole
+  });
+  if (companyName && searchResults.length > 0) {
+    try {
+      const model = getWritingChatModel(modelId).withStructuredOutput(companyProfileSchema);
+      const synthesized = await model.invoke([
+        "You summarise a company for a candidate writing one personal cold email. Use ONLY the search evidence below; never add facts, funding, headcount, customers or news that the evidence does not state.",
+        "description: 1-2 plain sentences on what the company builds and who it serves. industry: a short label (for example 'property technology', 'healthcare software'). location: headquarters or primary market only if stated. hiringRole: the specific open role if the post or evidence names one, otherwise empty.",
+        "If the evidence does not support a field, return an empty string for it.",
+        `Company: ${companyName}`,
+        `Role the candidate is replying about: ${merged.hiringRole || "not stated"}`,
+        `Post text:\n${text.slice(0, 4_000)}`,
+        `Search evidence:\n${searchResults.map((result, index) => `${index + 1}. ${result.title} (${result.url})\n${result.content.slice(0, 900)}`).join("\n\n")}`
+      ].join("\n\n"));
+      profile = companyProfileSchema.parse({
+        industry: synthesized.industry || profile.industry,
+        description: synthesized.description || profile.description,
+        location: synthesized.location || profile.location,
+        hiringRole: synthesized.hiringRole || profile.hiringRole
+      });
+    } catch {
+      // The evidence is still passed to the writer; a synthesis failure only
+      // means the fallback fields from the post are used.
+    }
+  }
+
+  return {
+    person: {
+      fullName: merged.personName,
+      position: merged.personPosition,
+      linkedinUrl: merged.personLinkedinUrl
+    },
+    emails,
+    primaryEmail,
+    phone: merged.phone,
+    company: {
+      name: companyName,
+      website: website ?? "",
+      industry: profile.industry,
+      description: profile.description,
+      location: profile.location
+    },
+    hiringRole: profile.hiringRole,
+    postSummary: merged.postSummary,
+    evidence: asEvidence(searchResults),
+    warnings: uniqueStrings(warnings),
+    modelId
+  };
+}
+
+/**
+ * Persist the (possibly user-edited) analysis as the user's company + contact,
+ * then run the same email writer used by organic research leads.
+ */
+export async function createQuickOutreachDraft(input: QuickDraftInput) {
+  const email = input.email.trim().toLowerCase();
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+    throw new Error("Add a valid recipient email address.");
+  }
+  const companyName = input.companyName.trim();
+  if (!companyName) throw new Error("Add the company name.");
+
+  const evidence = (input.evidence ?? [])
+    .filter((item) => item.url && item.title)
+    .slice(0, 8)
+    .map((item) => ({
+      title: item.title.slice(0, 300),
+      url: item.url,
+      content: item.content.slice(0, 1200)
+    }));
+
+  const verifiedWebsite = await verifyCompanyWebsite(
+    input.website?.trim() || null,
+    evidence.map((item) => item.url),
+    companyName
+  ).catch(() => null);
+
+  const personName = input.personName.trim() || emailLocalPart(email);
+  const { firstName, lastName } = splitName(personName);
+  const roleLine = input.hiringRole?.trim() || "";
+  const summary = input.postSummary?.trim() || "";
+
+  const { lead } = await prisma.$transaction((transaction) =>
+    findOrCreateCompanyLead(transaction, input.userId, {
+      name: companyName,
+      website: verifiedWebsite,
+      description: input.description?.trim() || null,
+      industry: input.industry?.trim() || null,
+      location: input.location?.trim() || null,
+      fitReason: roleLine
+        ? `Replying to a post about the ${roleLine} role${summary ? `: ${summary}` : "."}`
+        : summary || "Reached out after seeing their post.",
+      score: 100,
+      evidence: evidence.length > 0 ? (evidence as unknown as Prisma.InputJsonValue) : undefined
+    })
+  );
+
+  const existing = await prisma.contact.findFirst({ where: { userId: input.userId, email } });
+  const existingSourceData =
+    existing?.sourceData && typeof existing.sourceData === "object" && !Array.isArray(existing.sourceData)
+      ? existing.sourceData as Record<string, unknown>
+      : {};
+  const hasNewName = Boolean(input.personName.trim());
+
+  const contactData = {
+    companyLeadId: lead.id,
+    firstName: hasNewName ? firstName : existing?.firstName || firstName,
+    lastName: hasNewName ? lastName : existing?.lastName || lastName,
+    fullName: personName || existing?.fullName || emailLocalPart(email),
+    email,
+    emails: uniqueStrings([...(existing?.emails ?? []), email]),
+    emailVerified: true,
+    emailSource: "pasted-post",
+    position: input.personPosition?.trim() || existing?.position || roleLine || null,
+    linkedinUrl: input.personLinkedinUrl?.trim() || existing?.linkedinUrl || null,
+    phoneNumber: input.phone?.trim() || existing?.phoneNumber || null,
+    confidence: 100,
+    sourceProvider: "manual",
+    apiCreditsUsed: 0,
+    sourceData: {
+      ...existingSourceData,
+      reason: summary || `Saw their post about ${companyName}.`,
+      foundVia: "pasted-post",
+      hiringRole: roleLine || null,
+      postExcerpt: input.postText?.trim().slice(0, 2_000) ?? null
+    } as unknown as Prisma.InputJsonValue
+  };
+
+  const contact = existing
+    ? await prisma.contact.update({ where: { id: existing.id }, data: contactData })
+    : await prisma.contact.create({ data: { userId: input.userId, ...contactData } });
+
+  const modelId = await resolveOutreachModelId(input.userId, lead.id, input.modelId ?? null);
+  const intent = [
+    "Replying directly to a post the recipient (or their company) published.",
+    roleLine ? `The post is about the ${roleLine} role.` : "",
+    summary ? `Post gist: ${summary}` : "",
+    input.postText?.trim() ? `Original post (use only its stated facts):\n${input.postText.trim().slice(0, 2_500)}` : ""
+  ].filter(Boolean).join("\n");
+
+  const draft = await generateOutreachEmail({
+    userId: input.userId,
+    leadId: lead.id,
+    contactId: contact.id,
+    modelId,
+    intent,
+    sourceNote: input.postText?.trim().slice(0, 3_000) || undefined
+  });
+
+  return {
+    leadId: lead.id,
+    contactId: contact.id,
+    company: {
+      id: lead.id,
+      name: lead.name,
+      website: lead.website,
+      industry: lead.industry,
+      description: lead.description,
+      location: lead.location
+    },
+    contact: {
+      id: contact.id,
+      fullName: contact.fullName,
+      position: contact.position,
+      email: contact.email,
+      linkedinUrl: contact.linkedinUrl
+    },
+    draft,
+    modelId
+  };
+}

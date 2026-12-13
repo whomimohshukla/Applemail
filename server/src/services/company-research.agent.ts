@@ -8,6 +8,7 @@ import {
   type ResumeProfile
 } from "./research.schemas.js";
 import { companyMatches, normalizeCompanyName } from "./company-identity.service.js";
+import { registrableDomain, sanitizeSocialUrl, verifyCompanyWebsites } from "./website-verify.service.js";
 import {
   configuredSearchProviders,
   getWebSearchErrorMessage,
@@ -612,6 +613,7 @@ export async function researchCompanies(input: {
       "Use only the supplied live web search results. Do not invent company names, domains, facts, team sizes, funding, investors, founders, hiring status, or technologies. If a fact is not supported by the evidence, return null (or an empty array) for it.",
       "Find as many distinct, real companies as the evidence supports, aiming for at least 10 and up to the requested count. Evidence may come from official company sites, Wellfound, Y Combinator, LinkedIn company pages, TechCrunch/funding coverage, Product Hunt, and job boards. Cite exact URLs copied from the supplied results.",
       "A company must have evidence that it exists and what it builds. Prefer its official website plus a credible independent profile or job-board source when available. Do not treat an unverified directory mention as proof.",
+      "For `website`, return the company's OFFICIAL homepage copied from the supplied results (a result URL on the company's own domain). NEVER invent or guess a domain, and never put a directory/profile URL (LinkedIn company page, Crunchbase, Wellfound, Dealroom, YC company page, job-board posting) in `website`. The system verifies every website live (DNS + HTTP) and drops unverified ones — a guessed domain will simply be removed, so only return domains the evidence proves.",
       "When evidence supports it, extract: official company logo URL, funding stage and total raised, named investors, YC batch and YC profile link, Wellfound profile, LinkedIn company page, Twitter/X profile, Crunchbase profile, founded year, technologies stated in the evidence, careers page, remote job-board links, named founders with roles and LinkedIn URLs, and any hiring signal (a specific open role or a careers page that lists roles).",
       "Do not infer funding, YC membership, founder names, or hiring from absence of evidence. Leave those fields null/empty instead. Never fabricate a logo URL or social profile.",
       "Do not require a published job opening for a company to qualify. Hiring evidence helps the user decide whether to apply or make a direct approach; it must not exclude an otherwise relevant company.",
@@ -667,6 +669,7 @@ export async function researchCompanies(input: {
       "You extract real companies from live web search results. This is a breadth pass: list EVERY distinct real company the evidence supports, even if funding, team size or founders are unknown.",
       "Use only the supplied results. Do not invent company names, domains or facts. Leave unknown details null or empty.",
       "Include a company when the evidence shows it exists and what it builds. A credible profile or job board is enough when the official site is not in the results.",
+      "For `website`, copy the official homepage only from the supplied results (a URL on the company's own domain). Never guess a domain and never use a directory/profile URL as the website — guesses are verified live and dropped.",
       "Score fit from the resume profile and write 1-3 short match reasons. Keep enrichment minimal: only what the evidence states.",
       seenNames.length > 0
         ? `Do not return these already-known companies: ${JSON.stringify(seenNames)}.`
@@ -906,6 +909,46 @@ export async function researchCompanies(input: {
       "Every company this search found has already appeared in your earlier searches. Try a broader prompt, a different industry or location, or search again later for fresh results."
     );
   }
+
+  // Website verification (real-or-nothing): every company website is
+  // proven live (DNS + HTTP, no directory hosts, no cross-domain
+  // redirects) or corroborated by the search evidence before it can be
+  // shown. Unverified websites become "" — never a wrong link. Social /
+  // careers enrichment URLs are likewise host-checked.
+  const evidenceUrls = [...allEvidence.values()].map((e) => e.url);
+  const verifiedWebsites = await verifyCompanyWebsites(
+    companies.map((company) => ({ website: company.website, name: company.name })),
+    evidenceUrls
+  );
+  companies = companies.map((company, index) => {
+    const website = verifiedWebsites[index] ?? "";
+    const enrichment = company.enrichment;
+    if (!enrichment) return { ...company, website };
+    const websiteDomain = registrableDomain(website);
+    return {
+      ...company,
+      website,
+      enrichment: {
+        ...enrichment,
+        linkedinUrl: sanitizeSocialUrl(enrichment.linkedinUrl, ["linkedin.com"]),
+        twitterUrl: sanitizeSocialUrl(enrichment.twitterUrl, ["x.com", "twitter.com"]),
+        crunchbaseUrl: sanitizeSocialUrl(enrichment.crunchbaseUrl, ["crunchbase.com"]),
+        ycUrl: sanitizeSocialUrl(enrichment.ycUrl, ["ycombinator.com"]),
+        wellfoundUrl: sanitizeSocialUrl(enrichment.wellfoundUrl, ["wellfound.com"]),
+        careersUrl: websiteDomain && registrableDomain(enrichment.careersUrl) === websiteDomain
+          ? sanitizeSocialUrl(enrichment.careersUrl, [websiteDomain])
+          : null,
+        jobBoardUrls: (enrichment.jobBoardUrls ?? []).flatMap((url) => {
+          const clean = sanitizeSocialUrl(url, [
+            "linkedin.com", "wellfound.com", "greenhouse.io", "lever.co", "workable.com",
+            "ashbyhq.com", "smartrecruiters.com", "jobvite.com", "workday.com", "icims.com",
+            ...(websiteDomain ? [websiteDomain] : [])
+          ]);
+          return clean ? [clean] : [];
+        }),
+      }
+    };
+  });
 
   emitStage("done", "Research complete.");
 
