@@ -1,5 +1,24 @@
 import type { CompanyLeadStatus, Prisma } from "@prisma/client";
 import { companyDomain, companyIdentityKey, companyIdentityKeys, normalizeCompanyName } from "./company-identity.service.js";
+import { isDirectoryHost } from "./website-verify.service.js";
+
+/**
+ * Synchronous website normalization for storage: directory/profile URLs
+ * and unparseable values become null (no website shown beats a wrong
+ * one); real candidates are stored as their homepage origin. Live
+ * verification (DNS/HTTP) happens in the research agent before saving.
+ */
+function normalizeLeadWebsite(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = /^https?:\/\//i.test(value.trim()) ? new URL(value.trim()) : new URL(`https://${value.trim()}`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (isDirectoryHost(url.hostname) || !url.hostname.includes(".")) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
 
 type LeadDetails = {
   name: string;
@@ -23,7 +42,8 @@ export async function findOrCreateCompanyLead(
   details: LeadDetails,
   status?: CompanyLeadStatus
 ) {
-  const keys = companyIdentityKeys(details.name, details.website);
+  const verifiedWebsite = normalizeLeadWebsite(details.website);
+  const keys = companyIdentityKeys(details.name, verifiedWebsite);
   const nameKey = keys.find((key) => key.startsWith("name:"));
   if (!nameKey || !normalizeCompanyName(details.name)) {
     throw new Error("Company name must contain at least one letter or number.");
@@ -33,7 +53,7 @@ export async function findOrCreateCompanyLead(
     where: { userId, normalizedValue: { in: keys } },
     include: { companyLead: true }
   });
-  const incomingDomain = companyDomain(details.website);
+  const incomingDomain = companyDomain(verifiedWebsite);
   const match = matches.find((identity) => identity.normalizedValue.startsWith("domain:")) ??
     matches.find((identity) => {
       if (identity.normalizedValue !== nameKey) return false;
@@ -45,7 +65,7 @@ export async function findOrCreateCompanyLead(
   const updateData = {
     lastSeenAt: new Date(),
     timesFound: { increment: 1 },
-    ...(details.website ? { website: details.website } : {}),
+    ...(verifiedWebsite ? { website: verifiedWebsite } : {}),
     ...(details.description !== undefined ? { description: details.description } : {}),
     ...(details.industry !== undefined ? { industry: details.industry } : {}),
     ...(details.location !== undefined ? { location: details.location } : {}),
@@ -82,9 +102,9 @@ export async function findOrCreateCompanyLead(
   const lead = await transaction.companyLead.create({
     data: {
       userId,
-      normalizedKey: companyIdentityKey(details.name, details.website),
+      normalizedKey: companyIdentityKey(details.name, verifiedWebsite),
       name: details.name,
-      website: details.website ?? null,
+      website: verifiedWebsite,
       description: details.description ?? null,
       industry: details.industry ?? null,
       location: details.location ?? null,

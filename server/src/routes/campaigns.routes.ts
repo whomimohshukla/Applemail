@@ -12,6 +12,10 @@ import {
   getCampaignStatistics,
   sendTestEmail,
   deleteCampaign,
+  getSentMessages,
+  generateCampaignDraftTemplate,
+  generateCampaignRecipient,
+  updateCampaignRecipientMessage,
 } from "../controllers/campaigns.controller.js";
 
 export const campaignsRouter = Router();
@@ -19,12 +23,20 @@ export const campaignsRouter = Router();
 // All campaign routes require authentication
 campaignsRouter.use(requireAuth);
 
+// Sent history + AI drafting helpers (declared before /:campaignId)
+campaignsRouter.get("/sent", getSentMessages);
+campaignsRouter.post("/draft-template", requirePremium, generateCampaignDraftTemplate);
+
 // Campaign CRUD
 campaignsRouter.post("/", requirePremium, createNewCampaign);
 campaignsRouter.get("/", getUserCampaigns);
 campaignsRouter.get("/:campaignId", getCampaign);
 campaignsRouter.patch("/:campaignId", updateCampaign);
 campaignsRouter.delete("/:campaignId", deleteCampaign);
+
+// Per-recipient email drafting/editing
+campaignsRouter.post("/:campaignId/contacts/:contactId/message/generate", requirePremium, generateCampaignRecipient);
+campaignsRouter.put("/:campaignId/contacts/:contactId/message", requirePremium, updateCampaignRecipientMessage);
 
 // Campaign execution
 campaignsRouter.post("/:campaignId/start", requirePremium, startCampaignExecution);

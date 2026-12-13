@@ -4,12 +4,13 @@ import { prisma } from "../config/database.js";
 import {
   analyzeResume,
   draftResearchPrompt,
-  extractResumeText,
+  extractResumeDocument,
   getConfiguredModels,
   getModelErrorCategory,
   getModelErrorMessage,
   getModelReadiness,
-  isModelConfigured
+  isModelConfigured,
+  mergeExtractedResumeContact
 } from "../services/resume.service.js";
 import {
   modelIdSchema,
@@ -184,12 +185,13 @@ export const uploadResume: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    const text = await extractResumeText(req.body, mimeType);
+    const document = await extractResumeDocument(req.body, mimeType);
+    const text = document.text;
     const userId = req.session.userId!;
     const filePath = await saveResumeFile(userId, fileName.data, req.body);
     let profile: Awaited<ReturnType<typeof analyzeResume>>;
     try {
-      profile = await analyzeResume(text, modelId.data);
+      profile = mergeExtractedResumeContact(await analyzeResume(text, modelId.data), document.contact);
     } catch (error) {
       await deleteResumeFile(filePath).catch(() => undefined);
       console.error("Resume analysis provider request failed.", {

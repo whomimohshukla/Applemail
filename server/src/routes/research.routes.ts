@@ -12,11 +12,14 @@ import {
 } from "../controllers/research.controller.js";
 import { getCompanyLeads, updateCompanyLeadStatus } from "../controllers/company-leads.controller.js";
 import {
+  analyzeQuickPost,
   discoverContacts,
   draftContactEmail,
+  draftQuickPost,
   findContactEmail,
   getCompanyDetail,
   polishContactEmail,
+  saveContactPhoneNumber,
   sendContactEmail
 } from "../controllers/outreach.controller.js";
 import { requireAuth } from "../middleware/require-auth.js";
@@ -51,6 +54,12 @@ researchRouter.patch("/leads/:leadId", updateCompanyLeadStatus);
 researchRouter.get("/leads/:leadId", getCompanyDetail);
 researchRouter.post("/leads/:leadId/discover", outreachRateLimiter, discoverContacts);
 researchRouter.post("/leads/:leadId/contacts/:contactId/email", outreachRateLimiter, requirePremium, findContactEmail);
+researchRouter.post("/leads/:leadId/contacts/:contactId/phone", outreachRateLimiter, requirePremium, saveContactPhoneNumber);
 researchRouter.post("/leads/:leadId/contacts/:contactId/draft", outreachRateLimiter, requirePremium, draftContactEmail);
 researchRouter.post("/leads/:leadId/contacts/:contactId/polish", outreachRateLimiter, requirePremium, polishContactEmail);
 researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, requirePremium, sendContactEmail);
+
+// Paste-a-post quick send: analyse the text, then save+draft. Sending and
+// polishing reuse the normal lead/contact endpoints above.
+researchRouter.post("/quick/analyze", outreachRateLimiter, requirePremium, analyzeQuickPost);
+researchRouter.post("/quick/draft", outreachRateLimiter, requirePremium, draftQuickPost);

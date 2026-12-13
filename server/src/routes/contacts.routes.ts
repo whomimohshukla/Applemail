@@ -7,6 +7,7 @@ import {
   getCompanyContactsList,
   searchUserContacts,
   getContact,
+  setPrimaryContactEmail,
 } from "../controllers/contacts.controller.js";
 
 export const contactsRouter = Router();
@@ -21,4 +22,5 @@ contactsRouter.post("/enrich-company", requirePremium, enrichCompanyContactsBatc
 // Contact management (email fields are locked for free users server-side)
 contactsRouter.get("/search", searchUserContacts);
 contactsRouter.get("/company/:companyLeadId", getCompanyContactsList);
+contactsRouter.patch("/:contactId/primary-email", requirePremium, setPrimaryContactEmail);
 contactsRouter.get("/:contactId", getContact);
