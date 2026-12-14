@@ -1,4 +1,5 @@
 import type { Contact } from '../lib/contacts-api';
+import { emailsOf } from '../lib/contact-emails.js';
 import { GitHubIcon, GmailIcon, LinkedInIcon, PhoneIcon, XIcon } from './Icons.js';
 import { Glyph } from './Glyph.js';
 import { Check } from 'lucide-react';
@@ -7,6 +8,8 @@ interface ContactCardProps {
   contact: Contact;
   onSelect?: (contact: Contact) => void;
   selected?: boolean;
+  onPrimaryEmailChange?: (contact: Contact, email: string) => void;
+  primaryEmailBusy?: boolean;
 }
 
 type ContactOutSnapshot = {
@@ -30,8 +33,9 @@ function contactOutSnapshot(contact: Contact): ContactOutSnapshot | null {
   return snapshot ?? null;
 }
 
-export default function ContactCard({ contact, onSelect, selected }: ContactCardProps) {
+export default function ContactCard({ contact, onSelect, selected, onPrimaryEmailChange, primaryEmailBusy }: ContactCardProps) {
   const snapshot = contactOutSnapshot(contact);
+  const emails = emailsOf(contact);
   const confidence = contact.confidence ?? 0;
   const company = contact.companyLead?.name ?? snapshot?.company ?? null;
   const location = snapshot?.location ?? null;
@@ -40,18 +44,10 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
 
   return (
     <div
-      role={onSelect ? 'button' : undefined}
-      tabIndex={onSelect ? 0 : undefined}
-      aria-pressed={onSelect ? Boolean(selected) : undefined}
-      onClick={() => onSelect?.(contact)}
-      onKeyDown={(event) => {
-        if (!onSelect) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onSelect(contact);
-        }
-      }}
-      className={`card-glow group relative flex cursor-pointer flex-col gap-4 p-5 text-left outline-none animate-in ${
+      onClick={onSelect ? () => onSelect(contact) : undefined}
+      className={`card-glow group relative flex flex-col gap-4 p-5 text-left outline-none animate-in ${
+        onSelect ? 'cursor-pointer' : ''
+      } ${
         selected
           ? '!border-[#b9c9a1] bg-[#f6f8ef] ring-2 ring-[#a4b885]/30'
           : ''
@@ -72,7 +68,7 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-[15px] font-semibold text-neutral-900">{contact.fullName}</h3>
+            <h2 className="truncate text-[15px] font-semibold text-neutral-900">{contact.fullName}</h2>
             {contact.emailVerified && (
               <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#3a482b] ring-1 ring-inset ring-[#cdd8bd]">
                 Verified
@@ -84,25 +80,74 @@ export default function ContactCard({ contact, onSelect, selected }: ContactCard
             {[company, location].filter(Boolean).join(' · ') || 'Company not linked'}
           </p>
         </div>
-        <span
-          aria-hidden="true"
-          className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition ${
-            selected
-              ? 'border-transparent bg-indigo-700 text-white'
-              : 'border-slate-200 bg-white text-transparent group-hover:border-sky-300'
-          }`}
-        >
-          <Glyph icon={Check} size={12} strokeWidth={3} />
-        </span>
+        {onSelect ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect(contact);
+            }}
+            aria-pressed={Boolean(selected)}
+            aria-label={selected ? `Deselect ${contact.fullName}` : `Select ${contact.fullName}`}
+            className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a4b885] ${
+              selected
+                ? 'border-transparent bg-indigo-700 text-white'
+                : 'border-slate-200 bg-white text-transparent group-hover:border-sky-300'
+            }`}
+          >
+            <Glyph icon={Check} size={12} strokeWidth={3} />
+          </button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition ${
+              selected
+                ? 'border-transparent bg-indigo-700 text-white'
+                : 'border-slate-200 bg-white text-transparent group-hover:border-sky-300'
+            }`}
+          >
+            <Glyph icon={Check} size={12} strokeWidth={3} />
+          </span>
+        )}
       </div>
 
       <div className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="shrink-0"><GmailIcon className="size-4" /></span>
-          <span className={`truncate ${contact.email ? 'text-neutral-900' : 'text-neutral-500'}`}>
-            {contact.email || 'Email not found yet'}
-          </span>
-        </div>
+        {emails.length > 0 ? (
+          <ul className="grid gap-1.5">
+            {emails.map((email) => (
+              <li key={email} className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="shrink-0"><GmailIcon className="size-4" /></span>
+                <span className={`min-w-0 flex-1 truncate ${email === contact.email ? 'font-medium text-neutral-900' : 'text-neutral-600'}`}>
+                  {email}
+                </span>
+                {email === contact.email && (
+                  <span className="shrink-0 rounded-full bg-[#eaf0e0] px-1.5 py-0.5 text-[9px] font-semibold text-[#41502f]">Sending</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="flex items-center gap-2 text-sm text-neutral-500">
+            <span className="shrink-0"><GmailIcon className="size-4" /></span>
+            <span>Email not found yet</span>
+          </div>
+        )}
+        {emails.length > 1 && onPrimaryEmailChange && (
+          <label className="mt-0.5 flex items-center gap-2 border-t border-slate-200 pt-2 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+            Send to
+            <select
+              value={contact.email ?? ''}
+              disabled={primaryEmailBusy}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) => onPrimaryEmailChange(contact, event.target.value)}
+              className="field-input field-input-sm min-w-0 flex-1"
+            >
+              {emails.map((email) => (
+                <option key={email} value={email}>{email}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {contact.phoneNumber && (
           <div className="flex items-center gap-2 text-sm text-neutral-800">
             <span className="text-neutral-400"><PhoneIcon /></span>
