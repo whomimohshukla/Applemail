@@ -23,6 +23,12 @@ function normalizeLeadWebsite(value: string | null | undefined): string | null {
 type LeadDetails = {
   name: string;
   website?: string | null;
+  /**
+   * Authoritative identity domain (for example the recipient's email domain)
+   * when no live website could be verified. Used only for matching, never
+   * shown as the company website.
+   */
+  identityWebsite?: string | null;
   description?: string | null;
   industry?: string | null;
   location?: string | null;
@@ -43,7 +49,11 @@ export async function findOrCreateCompanyLead(
   status?: CompanyLeadStatus
 ) {
   const verifiedWebsite = normalizeLeadWebsite(details.website);
-  const keys = companyIdentityKeys(details.name, verifiedWebsite);
+  // Identity is anchored on the recipient/post domain even when the site is
+  // temporarily unreachable, so a same-name company on another TLD can never
+  // be matched by name alone.
+  const identityWebsite = verifiedWebsite ?? normalizeLeadWebsite(details.identityWebsite);
+  const keys = companyIdentityKeys(details.name, identityWebsite);
   const nameKey = keys.find((key) => key.startsWith("name:"));
   if (!nameKey || !normalizeCompanyName(details.name)) {
     throw new Error("Company name must contain at least one letter or number.");
@@ -53,12 +63,15 @@ export async function findOrCreateCompanyLead(
     where: { userId, normalizedValue: { in: keys } },
     include: { companyLead: true }
   });
-  const incomingDomain = companyDomain(verifiedWebsite);
+  const incomingDomain = companyDomain(identityWebsite);
   const match = matches.find((identity) => identity.normalizedValue.startsWith("domain:")) ??
     matches.find((identity) => {
       if (identity.normalizedValue !== nameKey) return false;
       const savedDomain = companyDomain(identity.companyLead.website);
       const savedNameHasAliases = /(?:\/|\||\bor\b)/i.test(identity.companyLead.name);
+      // A known domain on either side pins the company: differing domains are
+      // different companies and must never merge on a name match.
+      if (incomingDomain && savedDomain && incomingDomain !== savedDomain) return false;
       return !incomingDomain || !savedDomain || incomingDomain === savedDomain || savedNameHasAliases;
     });
 
@@ -102,7 +115,7 @@ export async function findOrCreateCompanyLead(
   const lead = await transaction.companyLead.create({
     data: {
       userId,
-      normalizedKey: companyIdentityKey(details.name, verifiedWebsite),
+      normalizedKey: companyIdentityKey(details.name, identityWebsite),
       name: details.name,
       website: verifiedWebsite,
       description: details.description ?? null,
