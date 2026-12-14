@@ -1,0 +1,135 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "marketing/**"
+      - "mobile-expo/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema server/prisma/schema.prisma
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # The server is built on the EC2 instance (its Prisma engine must match
+      # the instance). The client is static, so build it here and upload dist.
+      - name: Build client
+        run: npm run build --workspace client
+
+      - name: Configure SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$EC2_HOST" || { echo "EC2_HOST secret is missing"; exit 1; }
+          test -n "$EC2_SSH_KEY" || { echo "EC2_SSH_KEY secret is missing"; exit 1; }
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          if [ -n "${EC2_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          fi
+          chmod 600 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName $EC2_HOST
+            User ${EC2_USER:-ubuntu}
+            IdentityFile ~/.ssh/id_ed25519
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 30
+          EOF
+          chmod 600 ~/.ssh/config
+          ssh -o BatchMode=yes deploy-target "echo connected to \$(hostname)"
+
+      - name: Upload production environment file
+        env:
+          PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV }}
+          EC2_APP_DIR: ${{ secrets.EC2_APP_DIR }}
+        run: |
+          set -euo pipefail
+          test -n "$PRODUCTION_ENV" || { echo "PRODUCTION_ENV secret is missing"; exit 1; }
+          APP_DIR="${EC2_APP_DIR:-/var/www/applyemail}"
+          printf '%s\n' "$PRODUCTION_ENV" | ssh deploy-target \
+            "umask 077; mkdir -p '$APP_DIR/shared' && cat > '$APP_DIR/shared/.env'"
+
+      - name: Upload release
+        env:
+          EC2_APP_DIR: ${{ secrets.EC2_APP_DIR }}
+        run: |
+          set -euo pipefail
+          APP_DIR="${EC2_APP_DIR:-/var/www/applyemail}"
+          rsync -az --delete \
+            --exclude ".git" \
+            --exclude "node_modules" \
+            --exclude "server/uploads" \
+            --exclude "server/.env" \
+            --exclude "dump.rdb" \
+            --exclude "*.log" \
+            --exclude "mobile-expo" \
+            --exclude "marketing" \
+            --exclude ".vscode" \
+            --exclude "plan.md" \
+            -e "ssh -F $HOME/.ssh/config" \
+            ./ "deploy-target:$APP_DIR/releases/${{ github.sha }}/"
+
+      - name: Build, migrate and reload on the instance
+        env:
+          EC2_APP_DIR: ${{ secrets.EC2_APP_DIR }}
+        run: |
+          set -euo pipefail
+          APP_DIR="${EC2_APP_DIR:-/var/www/applyemail}"
+          ssh deploy-target \
+            "APP_DIR='$APP_DIR' RELEASE_SHA='${{ github.sha }}' bash '$APP_DIR/releases/${{ github.sha }}/deploy/remote-deploy.sh'"
+
+      - name: Public health check
+        env:
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PUBLIC_URL:-}" ]; then
+            curl -fsS --retry 5 --retry-delay 2 --retry-connrefused \
+              "${PUBLIC_URL%/}/api/v1/health"
+          else
+            echo "PUBLIC_URL is not set; skipped external health check."
+          fi
