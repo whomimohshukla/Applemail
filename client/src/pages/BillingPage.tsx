@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, Shield, Sparkles } from "lucide-react";
+import { ArrowLeft, BadgeCheck, CalendarDays, Check, ShieldCheck, Sparkles } from "lucide-react";
+import { Glyph } from "../components/Glyph.js";
+import { PlanCards } from "../components/PlanCards.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { BILLING_CHANGED_EVENT, toast } from "../lib/feedback.js";
+import {
+  cancelSubscription,
+  checkoutPlan,
+  getBillingSummary,
+  selectFreePlan,
+  type BillingSummary,
+  type PlanId
+} from "../lib/billing-api.js";
 
 function formatDate(value: string | null) {
   if (!value) return "";
@@ -9,317 +21,321 @@ function formatDate(value: string | null) {
     : date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
 }
 
-type RazorpayOrder = {
-  id: string;
-  amount: number;
-};
-
-type RazorpayOpenOptions = {
-  key: string;
-  order_id: string;
-  name: string;
-  description: string;
-  handler: (response: any) => void;
-  notes?: { uid?: string };
-  prefill?: { name?: string; email?: string };
-};
-
-type BillingSummary = {
-  plan: "FREE" | "PRO";
-  premium: boolean;
-  priceUsd: number;
-  currentPeriodEnd: string | null;
+function percentUsed(summary: BillingSummary) {
+  const limit = summary.limits.monthlySearches;
+  if (!limit) return 0;
+  return Math.min(100, Math.round((summary.usage.monthlySearches / limit) * 100));
 }
-
-declare global {
-  interface Window {
-    Razorpay: any;
-  }
-}
-
-import { success, error } from "../components/ToastProvider";
 
 export function BillingPage({ navigate }: { navigate: (path: string, state?: unknown) => void }) {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [razorpay, setRazorpay] = useState<any | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [busyPlan, setBusyPlan] = useState<PlanId | null>(null);
+  const [pending, setPending] = useState<"free" | "cancel" | null>(null);
 
   useEffect(() => {
     void load();
   }, []);
 
   async function load() {
+    setLoading(true);
+    setLoadError("");
     try {
-      const res = await fetch("/api/v1/billing/summary", { credentials: "include" });
-      if (!res.ok) throw new Error("Network error");
-      const data = (await res.json()) as BillingSummary;
-      setSummary(data);
-      if (data.premium) {
-        success("Full Access is active.");
-      }
-    } catch (e) {
-      error(e instanceof Error ? e.message : "Could not load your plan.");
+      setSummary(await getBillingSummary());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not load your plan.";
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   }
 
-  // Only load Razorpay SDK when user clicks upgrade
-  // Cleanup function for any Razorpay state
-  useEffect(() => {
-    return () => {
-      if (window.Razorpay) {
-        try {
-          window.Razorpay.close?.();
-        } catch (e) {
-          // Ignore cleanup errors
-        }
-      }
-    };
-  }, []);
+  function published(next: BillingSummary) {
+    setSummary(next);
+    window.dispatchEvent(new Event(BILLING_CHANGED_EVENT));
+  }
 
-async function upgrade() {
-    if (!summary || summary.premium) return;
-    setBusy(true);
-    setNotice("");
+  async function choose(plan: PlanId) {
+    if (!summary || busyPlan || summary.isAdmin || plan === summary.plan) return;
+    if (plan === "FREE") {
+      setPending("free");
+      return;
+    }
+
+    setBusyPlan(plan);
     try {
-      const { demo, order } = await (
-        await fetch("/api/v1/billing/checkout", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-        })
-      ).json();
-
-      if (demo) {
-        const s = await (await fetch("/api/v1/billing/summary", { credentials: "include" })).json();
-        setSummary(s);
-        error("Full Access activated (test mode). Keys not configured – demo mode.");
-        return;
-      }
-
-      if (!razorpay) {
-        error("Razorpay not configured – demo mode.");
-        return;
-      }
-
-      // Load Razorpay SDK if not already loaded
-      if (!window.Razorpay) {
-        const script = document.createElement("script");
-        script.src = "https://checkout.razorpay.com/v1/checkout.js";
-        script.onload = () => {
-          razorpay.open({
-            key: razorpay.key,
-            order_id: order.id,
-            name: "ApplyEmail – Full Access",
-            description: `Unlock verified emails, phone numbers, and sending – ₹${summary.priceUsd}/month`,
-            handler: function (response: any) {
-              navigate(`/billing?session_id=${response.razorpay_payment_id}`);
-            },
-            notes: { uid: "current-user" },
-            prefill: { name: "", email: "" },
-            theme: { color: "#F37254" },
-          });
-        };
-        script.onerror = () => error("Failed to load Razorpay SDK.");
-        document.body.appendChild(script);
-        return;
-      }
-
-      razorpay.open({
-        key: razorpay.key,
-        order_id: order.id,
-        name: "ApplyEmail – Full Access",
-        description: `Unlock verified emails, phone numbers, and sending – ₹${summary.priceUsd}/month`,
-        handler: function (response: any) {
-          navigate(`/billing?session_id=${response.razorpay_payment_id}`);
-        },
-        notes: { uid: "current-user" },
-        prefill: { name: "", email: "" },
-        theme: { color: "#F37254" },
-      });
-    } catch (checkoutError) {
-      error(checkoutError instanceof Error ? checkoutError.message : "Could not start checkout.");
+      const next = await checkoutPlan(plan);
+      published(next);
+      toast.success(`${next.planName} is active. Every outreach feature is unlocked.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not change your plan.");
     } finally {
-      setBusy(false);
+      setBusyPlan(null);
     }
   }
 
-  async function cancel() {
-    if (!confirm("Cancel Full Access? Emails and contact details will be hidden at the end of the current period.")) return;
-    setBusy(true);
+  async function confirmChange() {
+    if (!pending) return;
+    const action = pending;
+    setBusyPlan("FREE");
     try {
-      const s = await (await fetch("/api/v1/billing/cancel", { method: "POST", credentials: "include" })).json();
-      setSummary(s);
-      error("Full Access is cancelled. Emails and contact details are now locked.");
-    } catch (cancelError) {
-      error(cancelError instanceof Error ? cancelError.message : "Could not cancel your plan.");
+      const next = action === "cancel" ? await cancelSubscription() : await selectFreePlan();
+      published(next);
+      toast.success(
+        action === "cancel"
+          ? "Your plan is cancelled. You're now on Free."
+          : "You're on the Free plan. 3 searches are included each month."
+      );
+      setPending(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update your plan.");
     } finally {
-      setBusy(false);
+      setBusyPlan(null);
     }
   }
 
-  const pathname = window.location.pathname;
+  const used = summary?.usage.monthlySearches ?? 0;
+  const limit = summary?.limits.monthlySearches ?? null;
+  const usedPercent = summary ? percentUsed(summary) : 0;
+  const meterTone = usedPercent >= 100 ? "is-danger" : usedPercent >= 75 ? "is-warning" : "";
+  const paidFeatures = [
+    "Verified work emails and phone numbers",
+    "AI-written, fully editable outreach",
+    "Sending with automatic follow-ups",
+    "Campaigns and the full contacts directory",
+    "Full sent history with follow-up tracking",
+    "Email and phone lookups on every contact"
+  ];
 
   return (
-    <main className="workspace-ui app-aurora min-h-screen text-neutral-900">
-      <header className="mb-8">
-        <nav>
-          <ul className="flex gap-4 text-sm text-neutral-500">
-            <li
-              onClick={() => navigate("/companies")}
-              className={pathname === "/companies" ? "font-medium text-neutral-800 underline" : ""}
-            >
-              Companies
-            </li>
-            <li
-              onClick={() => navigate("/billing")}
-              className={pathname === "/billing" ? "font-medium text-neutral-800 underline" : ""}
-            >
-              Billing
-            </li>
-          </ul>
-        </nav>
-      </header>
-
-      <section className="mx-auto w-full max-w-5xl px-6 py-10 max-sm:px-4 max-sm:py-6">
+    <main className="workspace-ui app-aurora min-h-screen pb-24 text-neutral-900 sm:pb-0">
+      <section className="mx-auto w-full max-w-6xl px-6 py-10 max-sm:px-4 max-sm:py-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="eyebrow">Plan &amp; billing</p>
-            <h1 className="page-title">Full Access</h1>
+            <h1 className="page-title">Plans that match your <span className="gradient-text">pace</span></h1>
             <p className="page-subtitle">
-              Research is free. Unlock verified emails, phone numbers, contact details, sending, and follow-ups.
+              Start free with 3 searches a month. Upgrade for more searches, verified emails,
+              sending, and campaigns. Switch or cancel any time.
             </p>
           </div>
-          <button type="button" onClick={() => navigate("/companies")} className="btn-ghost btn-sm">
-            Back to companies
+          <button
+            type="button"
+            onClick={() => navigate("/workspace")}
+            className="btn-ghost btn-sm max-sm:w-full max-sm:justify-center"
+          >
+            <Glyph icon={ArrowLeft} size={14} /> Back to workspace
           </button>
         </div>
 
-        {notice && (
-          <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">
-            {notice}
+        {loadError && !summary && (
+          <div className="alert alert-error mt-5" role="alert">
+            <p>{loadError}</p>
+            <button type="button" onClick={() => void load()} className="alert-dismiss">
+              Retry
+            </button>
           </div>
         )}
-        {!loading && !summary && (
-          <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">
-            Something went wrong. Please try again.
+
+        {loading ? (
+          <div className="mt-6 grid gap-5" role="status" aria-live="polite" aria-busy="true">
+            <span className="sr-only">Loading your plan…</span>
+            <div className="h-44 animate-pulse rounded-2xl border border-neutral-200 bg-white" />
+            <div className="grid gap-4 lg:grid-cols-3">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="h-96 animate-pulse rounded-2xl border border-neutral-200 bg-white" />
+              ))}
+            </div>
           </div>
-        )}
-
-        {loading || !summary ? (
-          <div className="mt-8 flex items-center gap-3 text-sm text-neutral-500">
-            <span className="size-4 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-700" />
-            Loading your plan...
-          </div>
-        ) : (
-          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
-            <section className="card-dark border-dark p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="eyebrow">Subscription</p>
-                  <h2 className="mt-1 text-xl font-semibold">
-                    {summary.premium ? "Full Access" : "Free"}
-                  </h2>
-                  <p className="mt-1 text-sm text-neutral-500">
-                    {summary.premium
-                      ? "Emails and contact details are unlocked."
-                      : "Emails and contact details are locked on the free plan."}
-                  </p>
-                </div>
-                <span
-                  className="grid size-11 place-items-center rounded-xl bg-neutral-900 text-white shadow-sm"
-                >
-                  {summary.premium ? (
-                    <BadgeCheck size={20} />
-                  ) : (
-                    <Sparkles size={20} />
-                  )}
-                </span>
-              </div>
-
-              <div className="mt-5 flex items-end gap-1.5">
-                <span className="text-4xl font-semibold tracking-tight">₹{summary.priceUsd}</span>
-                <span className="pb-1 text-sm text-neutral-500">/ month</span>
-              </div>
-
-              <ul className="mt-5 grid gap-2.5">
-                {["Verified work emails and contact details", "Phone numbers, social profiles, and confidence scores", "Unlimited company research and people discovery", "Personalized drafts, sending, and automatic follow-ups", "Campaigns and the full people directory"].map(
-                  (benefit) => (
-                    <li key={benefit} className="flex items-start gap-2.5 text-sm text-neutral-700">
-                      <span
-                        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700"
-                      >
-                        <BadgeCheck size={12} strokeWidth={3} />
+        ) : summary ? (
+          <>
+            <section className="card-dark border-dark mt-6 overflow-hidden">
+              <div className="grid gap-5 p-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <p className="eyebrow">Current plan</p>
+                    {summary.isAdmin ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#fbe8a6] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#7d571f]">
+                        <ShieldCheck size={12} aria-hidden="true" /> Admin
                       </span>
-                      {benefit}
-                    </li>
-                  )
-                )}
-              </ul>
-
-              <div className="mt-6 flex flex-wrap items-center gap-2">
-                {!summary.premium && (
-                  <button
-                    type="button"
-                    onClick={() => void upgrade()}
-                    disabled={busy}
-                    className="btn-primary btn-sm"
-                  >
-                    {busy ? (
-                      <span className="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                    ) : summary.premium ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#eef2e4] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#4f5f3c]">
+                        <BadgeCheck size={12} aria-hidden="true" /> Active
+                      </span>
                     ) : (
-                      <Sparkles size={14} />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-600">
+                        Free
+                      </span>
                     )}
-                    {busy ? "Starting checkout..." : `Unlock Full Access · ₹${summary.priceUsd}/month`}
-                  </button>
-                )}
-                {summary.premium && (
-                  <button type="button" onClick={() => void cancel()} disabled={busy} className="btn-ghost btn-sm">
-                    {busy ? "Updating..." : "Cancel Full Access"}
-                  </button>
-                )}
-                <button type="button" onClick={() => navigate("/workspace")} className="btn-ghost btn-sm">
-                  Continue researching
-                </button>
+                  </div>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em]">{summary.planName}</h2>
+                  <p className="mt-1 max-w-xl text-sm leading-6 text-neutral-600">
+                    {summary.isAdmin
+                      ? "Admin access: unlimited searches and every outreach feature, with no daily cap."
+                      : summary.plan === "FREE"
+                        ? "Research three sets of companies each month. Upgrade when you're ready to reach out."
+                        : "Every outreach feature is unlocked, including verified emails, sending, and campaigns."}
+                  </p>
+
+                  {!summary.isAdmin && (
+                    <div className="mt-5 max-w-xl">
+                      <div className="flex flex-wrap items-end justify-between gap-2">
+                        <p className="text-[13px] font-semibold text-neutral-800">
+                          {used} of {limit ?? "∞"} searches used
+                        </p>
+                        <p className="text-[11px] font-medium text-neutral-500">
+                          {summary.usage.remainingSearches === null
+                            ? "Unlimited"
+                            : `${summary.usage.remainingSearches} left this month`}
+                        </p>
+                      </div>
+                      <div className={`usage-meter mt-2 ${meterTone}`} role="progressbar" aria-valuemin={0} aria-valuemax={limit ?? 100} aria-valuenow={used} aria-label="Monthly search usage">
+                        <span style={{ width: `${usedPercent}%` }} />
+                      </div>
+                      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500">
+                        <span>Up to {summary.limits.dailySearches} searches per day</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {summary.plan === "FREE" ? "Monthly free searches reset" : "Allowance resets"}{" "}
+                          {formatDate(summary.usage.resetsAt)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{summary.usage.dailySearches} used today</span>
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-3 sm:min-w-52 sm:items-end">
+                  {summary.isAdmin ? (
+                    <p className="text-2xl font-semibold tracking-[-0.04em] sm:text-right">
+                      Admin access
+                    </p>
+                  ) : (
+                    <p className="text-3xl font-semibold tracking-[-0.04em] sm:text-right">
+                      ₹{summary.priceInr.toLocaleString("en-IN")}
+                      <span className="text-sm font-medium text-neutral-500"> / month</span>
+                    </p>
+                  )}
+                  {summary.currentPeriodEnd && (
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 sm:justify-end">
+                      <CalendarDays size={13} aria-hidden="true" />
+                      Renews {formatDate(summary.currentPeriodEnd)}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2 sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/workspace")}
+                      className="btn-primary btn-sm max-sm:flex-1 max-sm:justify-center"
+                    >
+                      Continue researching
+                    </button>
+                    {summary.premium && !summary.isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setPending("cancel")}
+                        disabled={busyPlan !== null}
+                        className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center"
+                      >
+                        Cancel plan
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {summary.premium && summary.currentPeriodEnd && (
-                <p className="mt-4 text-xs text-neutral-500">
-                  Access is active until {formatDate(summary.currentPeriodEnd)}. Cancel any time.
+              {summary.checkoutMode === "demo" && !summary.isAdmin && (
+                <p className="border-t border-neutral-200/70 px-6 py-3 text-[11px] leading-5 text-neutral-500">
+                  Payments are in test mode on this server, so plan changes activate instantly without a charge.
                 </p>
               )}
             </section>
 
-            <aside className="grid gap-5">
-              <section className="card-dark border-dark p-5">
-                <p className="eyebrow">What stays free</p>
-                <ul className="mt-3 grid gap-2 text-sm text-neutral-600">
-                  <li>Company research and fit explanations</li>
-                  <li>Public team and LinkedIn discovery</li>
-                  <li>Company details, filters, and source links</li>
-                  <li>Manual fallback links when no email is found</li>
-                </ul>
-              </section>
-
-              <section className="card-dark border-dark p-5">
-                <p className="eyebrow">Subscribe</p>
-                <p className="mt-2 text-sm leading-6 text-neutral-600">
-                  Full Access covers email and phone lookups, sending, campaigns, and automatic follow-ups
-                  in one monthly plan.
+            <div className="mt-9 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="eyebrow">Plans</p>
+                <h2 className="mt-1 text-xl font-semibold tracking-[-0.03em] text-neutral-900">
+                  Choose the allowance that fits your search
+                </h2>
+                <p className="mt-1 text-sm text-neutral-500">
+                  Free is always ₹0. Starter and Pro unlock the same outreach features — only the search allowance changes.
                 </p>
-                {!summary.premium && (
-                  <p className="mt-3 text-xs text-amber-600">
-                    Price: ₹{summary.priceUsd} per month (introductory rate).
-                  </p>
-                )}
-              </section>
-            </aside>
-          </div>
-        )}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <PlanCards
+                plans={summary.plans}
+                currentPlan={summary.plan}
+                isAdmin={summary.isAdmin}
+                busyPlan={busyPlan}
+                onChoose={(plan) => void choose(plan)}
+              />
+            </div>
+
+            <section className="mt-8 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,.8fr)]">
+              <div className="card-dark border-dark p-5">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-9 place-items-center rounded-xl bg-[#eef2e4] text-[#4f5f3c]" aria-hidden="true">
+                    <Sparkles size={16} />
+                  </span>
+                  <div>
+                    <p className="eyebrow">Included with Starter &amp; Pro</p>
+                    <h2 className="mt-0.5 text-sm font-semibold text-neutral-900">Everything you need to reach out</h2>
+                  </div>
+                </div>
+                <ul className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                  {(paidFeatures.length ? paidFeatures : summary.benefits).map((benefit) => (
+                    <li key={benefit} className="flex items-start gap-2.5 text-[13px] text-neutral-700">
+                      <span className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-full bg-[#eef2e4] text-[#4f5f3c]">
+                        <Check size={10} strokeWidth={3} aria-hidden="true" />
+                      </span>
+                      {benefit}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="card-dark border-dark p-5">
+                <p className="eyebrow">Good to know</p>
+                <ul className="mt-3 grid gap-3 text-[13px] leading-6 text-neutral-600">
+                  <li className="flex gap-2.5">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#a4b885]" aria-hidden="true" />
+                    Free includes 3 company searches each month. Paid plans include 30 and 100.
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#f4976c]" aria-hidden="true" />
+                    Every account has a daily safety cap of 5 searches. Admin accounts are unlimited.
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#e8bd52]" aria-hidden="true" />
+                    Your companies, contacts, and sent history stay saved if you switch plans.
+                  </li>
+                </ul>
+              </div>
+            </section>
+          </>
+        ) : null}
       </section>
+
+      <ConfirmDialog
+        open={pending !== null}
+        tone="danger"
+        title={pending === "cancel" ? "Cancel your plan?" : "Switch to the Free plan?"}
+        description={
+          pending === "cancel"
+            ? "Verified emails, phone numbers, sending, campaigns, and follow-ups will lock immediately. Your saved companies, contacts, and history stay in your workspace, and Free includes 3 searches a month."
+            : "Paid features will lock immediately. Your saved companies, contacts, and history stay in your workspace. Free includes 3 searches a month."
+        }
+        confirmLabel={pending === "cancel" ? "Cancel plan" : "Switch to Free"}
+        cancelLabel="Keep my plan"
+        busy={busyPlan !== null}
+        onConfirm={() => void confirmChange()}
+        onCancel={() => setPending(null)}
+      />
     </main>
   );
 }
