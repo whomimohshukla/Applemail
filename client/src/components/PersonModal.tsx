@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Award,
@@ -6,6 +6,7 @@ import {
   Briefcase,
   Building2,
   Clock,
+  ExternalLink,
   FileText,
   FolderKanban,
   GraduationCap,
@@ -27,6 +28,7 @@ import {
   XIcon
 } from "./Icons.js";
 import type { OutreachContact } from "../types/research.js";
+import { apolloPeopleSearchUrl, contactOutPersonSearchUrl } from "../lib/external-search.js";
 
 export type ContactOutCompanyDetails = {
   name?: string | null;
@@ -209,7 +211,10 @@ export function PersonModal({
   findingEmail,
   onClose,
   onFindEmail,
-  onWrite
+  onWrite,
+  onSaveManualEmails,
+  onSavePhone,
+  onSelectEmail
 }: {
   contact: OutreachContact;
   companyName: string;
@@ -222,7 +227,14 @@ export function PersonModal({
   onClose: () => void;
   onFindEmail: () => void;
   onWrite: () => void;
+  onSaveManualEmails?: (emails: string[]) => void;
+  onSavePhone?: (phone: string) => Promise<boolean>;
+  onSelectEmail?: (email: string) => void;
 }) {
+  const [manualEmail, setManualEmail] = useState("");
+  const [manualPhone, setManualPhone] = useState("");
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [phoneError, setPhoneError] = useState("");
   const details = profile?.details ?? null;
   const company = details?.company ?? null;
   const location = profile?.location ?? details?.location ?? companyLocation ?? null;
@@ -236,6 +248,7 @@ export function PersonModal({
 
   const emails = [...new Set([
     ...(contact.email ? [contact.email] : []),
+    ...(contact.emails ?? []),
     ...(details?.workEmails ?? []),
     ...(details?.personalEmails ?? []),
     ...(details?.emails ?? [])
@@ -254,13 +267,26 @@ export function PersonModal({
     languages.length || certifications.length || projects.length || publications.length || volunteering.length
   );
 
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusTimer = window.setTimeout(() => closeRef.current?.focus(), 40);
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
+    };
+  }, []);
 
   return createPortal(
     <div
@@ -276,6 +302,7 @@ export function PersonModal({
       >
         <div className="relative border-b border-neutral-200 bg-white px-5 py-5 sm:px-6">
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             className="absolute right-4 top-4 grid size-8 place-items-center rounded-lg border border-neutral-200 bg-white text-neutral-500 transition hover:bg-neutral-50"
@@ -320,9 +347,19 @@ export function PersonModal({
                     {emails.map((address) => (
                       <li key={address} className="flex flex-wrap items-center gap-1.5">
                         <span className="break-all text-sm font-medium text-neutral-900">{address}</span>
-                        {address === contact.email && (
+                        {address === contact.email ? (
                           <span className="rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending</span>
-                        )}
+                        ) : onSelectEmail ? (
+                          <button
+                            type="button"
+                            disabled={findingEmail}
+                            onClick={() => onSelectEmail(address)}
+                            className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#eaf0e0] disabled:opacity-50"
+                            aria-label={`Send to ${address}`}
+                          >
+                            Use this
+                          </button>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -332,14 +369,89 @@ export function PersonModal({
                   </p>
                 </>
               ) : (
-                <p className="mt-1 text-sm text-neutral-500">Not found yet — use ContactOut or add it manually.</p>
+                <div className="mt-1">
+                  <p className="text-sm text-neutral-500">Not found automatically yet — search manually with your remaining credits, then paste it here:</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <a href={contactOutPersonSearchUrl(contact.fullName, companyLabel, location)} target="_blank" rel="noreferrer" className="btn-secondary btn-sm" title="Filtered by name, company and location">
+                      ContactOut <Glyph icon={ExternalLink} size={11} />
+                    </a>
+                    <a href={apolloPeopleSearchUrl(contact.fullName, companyLabel, location)} target="_blank" rel="noreferrer" className="btn-secondary btn-sm" title="Filtered by name, company and location">
+                      Apollo <Glyph icon={ExternalLink} size={11} />
+                    </a>
+                  </div>
+                  {onSaveManualEmails && (
+                    <form
+                      className="mt-2.5 flex gap-1.5"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const values = [...new Set(manualEmail.split(/[\s,;]+/).map((v) => v.trim().toLowerCase()).filter(Boolean))];
+                        if (values.length > 0 && values.every((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))) {
+                          onSaveManualEmails(values);
+                        }
+                      }}
+                    >
+                      <input
+                        type="text"
+                        inputMode="email"
+                        autoComplete="off"
+                        value={manualEmail}
+                        onChange={(event) => setManualEmail(event.target.value)}
+                        placeholder="Paste the email you found"
+                        aria-label="Email address found"
+                        className="field-input !h-9 min-w-0 flex-1 text-xs"
+                      />
+                      <button type="submit" disabled={!manualEmail.trim() || !manualEmail.split(/[\s,;]+/).filter(Boolean).every((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()))} className="btn-primary btn-sm shrink-0">
+                        Save & draft
+                      </button>
+                    </form>
+                  )}
+                </div>
               )}
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
                 <Glyph icon={Phone} size={12} /> Phone
               </p>
-              <p className="mt-1 text-sm font-medium text-neutral-900">{phones[0] || "Not provided"}</p>
+              {phones[0] ? (
+                <p className="mt-1 text-sm font-medium text-neutral-900">{phones[0]}</p>
+              ) : onSavePhone ? (
+                <div>
+                  <p className="mt-1 text-sm text-neutral-500">Not provided yet — after searching ContactOut / Apollo above, paste it here:</p>
+                  <form
+                    className="mt-2 flex gap-1.5"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const value = manualPhone.trim();
+                      if (value.replace(/\D/g, "").length < 7) {
+                        setPhoneError("Enter a valid phone number, including the country code if you have it.");
+                        return;
+                      }
+                      setPhoneError("");
+                      setSavingPhone(true);
+                      const ok = await onSavePhone(value);
+                      setSavingPhone(false);
+                      if (ok) setManualPhone("");
+                    }}
+                  >
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="off"
+                      value={manualPhone}
+                      onChange={(event) => { setManualPhone(event.target.value); setPhoneError(""); }}
+                      placeholder="+91 … or +1 …"
+                      aria-label="Phone number found"
+                      className="field-input !h-9 min-w-0 flex-1 text-xs"
+                    />
+                    <button type="submit" disabled={savingPhone || manualPhone.trim().length < 7} className="btn-secondary btn-sm shrink-0">
+                      {savingPhone ? "Saving…" : "Save"}
+                    </button>
+                  </form>
+                  {phoneError && <p className="mt-1 text-[10px] font-medium text-[#8a3d24]" role="alert">{phoneError}</p>}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm font-medium text-neutral-900">Not provided</p>
+              )}
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
@@ -533,6 +645,18 @@ export function PersonModal({
                         <li key={email} className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-700">
                           <span className="break-all">{email}</span>
                           {details?.workEmailStatus?.[email] && <Chip tone="sage">{details.workEmailStatus[email]}</Chip>}
+                          {email === contact.email ? (
+                            <span className="rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending</span>
+                          ) : onSelectEmail ? (
+                            <button
+                              type="button"
+                              disabled={findingEmail}
+                              onClick={() => onSelectEmail(email)}
+                              className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#eaf0e0] disabled:opacity-50"
+                            >
+                              Use this
+                            </button>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
