@@ -1,0 +1,992 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Glyph } from "../components/Glyph.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { toast } from "../lib/feedback.js";
+import { request, uploadFile } from "../lib/api.js";
+import { getEmailAccount } from "../lib/integrations-api.js";
+import {
+  analyzeQuickPost,
+  createQuickDraft,
+  type QuickDraftResult,
+  type QuickPostAnalysis
+} from "../lib/quick-send-api.js";
+import type { EmailDraft, ResearchModel, ResumeRecord } from "../types/research.js";
+import {
+  Building2,
+  Check,
+  ChevronDown,
+  ClipboardPaste,
+  FileText,
+  Globe,
+  Link2,
+  Loader2,
+  Mail,
+  MapPin,
+  PenLine,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Upload,
+  UserRound
+} from "lucide-react";
+
+type Tone = "warm" | "professional" | "concise" | "direct";
+type Length = "keep" | "shorter" | "much-shorter";
+
+const toneOptions: { id: Tone; label: string }[] = [
+  { id: "warm", label: "Warm" },
+  { id: "professional", label: "Professional" },
+  { id: "concise", label: "Concise" },
+  { id: "direct", label: "Founder-direct" }
+];
+
+const lengthOptions: { id: Length; label: string }[] = [
+  { id: "keep", label: "Keep length" },
+  { id: "shorter", label: "Shorter · −25%" },
+  { id: "much-shorter", label: "Much shorter · −40%" }
+];
+
+type FormState = {
+  personName: string;
+  personPosition: string;
+  personLinkedinUrl: string;
+  email: string;
+  companyName: string;
+  website: string;
+  domain: string;
+  industry: string;
+  description: string;
+  location: string;
+  hiringRole: string;
+  postSummary: string;
+};
+
+function wordCount(value: string) {
+  return value.trim() ? value.trim().split(/\s+/).length : 0;
+}
+
+function Field({
+  label,
+  hint,
+  required,
+  className = "",
+  children
+}: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1 flex items-baseline gap-1.5 text-[11px] font-semibold tracking-[0.01em] text-neutral-600">
+        {label}
+        {required && <span className="text-[#c2683f]">*</span>}
+        {hint && <span className="font-normal text-neutral-400">{hint}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+export function QuickSendPage({ navigate }: { navigate: (path: string, state?: unknown) => void }) {
+  const [models, setModels] = useState<ResearchModel[]>([]);
+  const [modelId, setModelId] = useState("");
+  const [resume, setResume] = useState<ResumeRecord | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [gmailConnected, setGmailConnected] = useState<boolean | null>(null);
+
+  const [postText, setPostText] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<QuickPostAnalysis | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [form, setForm] = useState<FormState | null>(null);
+
+  const [drafting, setDrafting] = useState(false);
+  const [result, setResult] = useState<QuickDraftResult | null>(null);
+  const [draft, setDraft] = useState<EmailDraft | null>(null);
+  const [showFollowUp, setShowFollowUp] = useState(false);
+
+  const [polishing, setPolishing] = useState(false);
+  const [tone, setTone] = useState<Tone>("warm");
+  const [length, setLength] = useState<Length>("keep");
+  const [polishSnapshot, setPolishSnapshot] = useState<EmailDraft | null>(null);
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const draftRef = useRef<HTMLDivElement | null>(null);
+  const [savingQuickDraft, setSavingQuickDraft] = useState(false);
+  const [quickDraftSavedAt, setQuickDraftSavedAt] = useState<Date | null>(null);
+  const lastSavedQuickSig = useRef("");
+  const quickDraftSnapshotRef = useRef<{ leadId: string; contactId: string; draft: EmailDraft } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [modelResult, resumeResult, account] = await Promise.all([
+          request<{ models: ResearchModel[] }>("/research/models"),
+          request<{ resume: ResumeRecord | null }>("/research/resume"),
+          getEmailAccount().catch(() => null)
+        ]);
+        if (cancelled) return;
+        setModels(modelResult.models);
+        setModelId(modelResult.models[0]?.id ?? "");
+        setResume(resumeResult.resume);
+        setGmailConnected(account ? account.connected : null);
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Could not load your workspace.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const draftWords = useMemo(() => (draft ? wordCount(draft.body) : 0), [draft]);
+
+  // Auto-save: whatever is written here is persisted as this person's
+  // server draft (debounced, flushed on Start over) so leaving/discarding
+  // never loses it — it reopens from the Companies composer for this person.
+  async function saveQuickDraftNow(leadId: string, contactId: string, snapshot: EmailDraft) {
+    const signature = [contactId, snapshot.subject, snapshot.body, snapshot.followUpSubject ?? "", snapshot.followUpBody ?? ""].join("\u0001");
+    if (lastSavedQuickSig.current === signature) return;
+    if (!snapshot.subject.trim() && !snapshot.body.trim()) return;
+    setSavingQuickDraft(true);
+    try {
+      await request(`/research/leads/${encodeURIComponent(leadId)}/contacts/${encodeURIComponent(contactId)}/draft-save`, {
+        method: "POST",
+        body: JSON.stringify({
+          subject: snapshot.subject,
+          body: snapshot.body,
+          followUpSubject: snapshot.followUpSubject ?? "",
+          followUpBody: snapshot.followUpBody ?? ""
+        })
+      });
+      lastSavedQuickSig.current = signature;
+      setQuickDraftSavedAt(new Date());
+    } catch {
+      // Signature intentionally unchanged so the next edit retries.
+    } finally {
+      setSavingQuickDraft(false);
+    }
+  }
+
+  function flushQuickDraft() {
+    const snapshot = quickDraftSnapshotRef.current;
+    if (snapshot) void saveQuickDraftNow(snapshot.leadId, snapshot.contactId, snapshot.draft);
+  }
+
+  useEffect(() => {
+    quickDraftSnapshotRef.current = draft && result && !sent
+      ? { leadId: result.leadId, contactId: result.contactId, draft }
+      : null;
+  }, [draft, result, sent]);
+
+  useEffect(() => {
+    if (!draft || !result || sent || polishing || sending) return;
+    if (!draft.subject.trim() && !draft.body.trim()) return;
+    const timer = window.setTimeout(() => {
+      void saveQuickDraftNow(result.leadId, result.contactId, draft);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [draft, result, sent, polishing, sending]);
+
+  function resetOutcome() {
+    flushQuickDraft();
+    setResult(null);
+    setDraft(null);
+    setPolishSnapshot(null);
+    setSent(false);
+    setNotice("");
+    setShowFollowUp(false);
+  }
+
+  function clearAll() {
+    setPostText("");
+    setAnalysis(null);
+    setWarnings([]);
+    setForm(null);
+    resetOutcome();
+    setError("");
+  }
+
+  async function handleAnalyze() {
+    if (postText.trim().length < 20) {
+      setError("Paste at least a sentence or two from the post first.");
+      return;
+    }
+    setAnalyzing(true);
+    setError("");
+    setNotice("");
+    resetOutcome();
+    try {
+      const { analysis: found } = await analyzeQuickPost(postText, modelId || undefined);
+      setAnalysis(found);
+      setWarnings(found.warnings);
+      setForm({
+        personName: found.person.fullName,
+        personPosition: found.person.position,
+        personLinkedinUrl: found.person.linkedinUrl,
+        email: found.primaryEmail,
+        companyName: found.company.name,
+        website: found.company.website,
+        domain: found.company.domain,
+        industry: found.company.industry,
+        description: found.company.description,
+        location: found.company.location,
+        hiringRole: found.hiringRole,
+        postSummary: found.postSummary
+      });
+      if (found.primaryEmail) {
+        toast.success("Post read.", { description: "Check the details, then write the email." });
+      }
+    } catch (analyzeError) {
+      setError(analyzeError instanceof Error ? analyzeError.message : "Could not read that post.");
+      toast.error(analyzeError instanceof Error ? analyzeError.message : "Could not read that post.");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function handleDraft() {
+    if (!form) return;
+    if (!form.personName.trim() && !form.email.trim()) {
+      setError("Add who you are writing to (a name or an email).");
+      return;
+    }
+    if (!form.email.trim()) {
+      setError("Add the recipient's email address.");
+      return;
+    }
+    setDrafting(true);
+    setError("");
+    setNotice("");
+    try {
+      // A rewrite after fixing the recipient address should update the same
+      // contact instead of creating a second one with the corrected email.
+      const typedEmail = form.email.trim().toLowerCase();
+      if (result && typedEmail && typedEmail !== result.contact.email) {
+        await request(`/contacts/${encodeURIComponent(result.contactId)}/primary-email`, {
+          method: "PATCH",
+          body: JSON.stringify({ email: typedEmail })
+        });
+        setResult((current) => current ? { ...current, contact: { ...current.contact, email: typedEmail } } : current);
+      }
+
+      const created = await createQuickDraft({
+        personName: form.personName,
+        personPosition: form.personPosition,
+        personLinkedinUrl: form.personLinkedinUrl,
+        email: form.email,
+        phone: analysis?.phone || "",
+        companyName: form.companyName,
+        website: form.website,
+        domain: form.domain,
+        industry: form.industry,
+        description: form.description,
+        location: form.location,
+        hiringRole: form.hiringRole,
+        postSummary: form.postSummary,
+        postText,
+        evidence: analysis?.evidence ?? [],
+        modelId: modelId || undefined
+      });
+      setResult(created);
+      setDraft(created.draft);
+      setPolishSnapshot(null);
+      setSent(false);
+      toast.success("Email ready to review.");
+      window.setTimeout(() => draftRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : "Could not write an email from that post.");
+      toast.error(draftError instanceof Error ? draftError.message : "Could not write an email from that post.");
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  async function handlePolish() {
+    if (!result || !draft) return;
+    if (!draft.subject.trim() || !draft.body.trim()) {
+      setError("Write a subject and message before polishing.");
+      return;
+    }
+    setPolishing(true);
+    setError("");
+    setNotice("");
+    setPolishSnapshot(draft);
+    try {
+      const response = await request<{ draft: EmailDraft }>(
+        `/research/leads/${encodeURIComponent(result.leadId)}/contacts/${encodeURIComponent(result.contactId)}/polish`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: draft.subject,
+            body: draft.body,
+            followUpSubject: draft.followUpSubject,
+            followUpBody: draft.followUpBody,
+            tone,
+            length,
+            modelId: modelId || undefined
+          })
+        }
+      );
+      setDraft((current) => current ? {
+        ...current,
+        subject: response.draft.subject,
+        body: response.draft.body,
+        followUpSubject: response.draft.followUpSubject,
+        followUpBody: response.draft.followUpBody
+      } : current);
+      setNotice("Polished. Your previous version is one click away if you prefer it.");
+      toast.success("Draft polished.");
+    } catch (polishError) {
+      setError(polishError instanceof Error ? polishError.message : "Could not polish this email.");
+      toast.error(polishError instanceof Error ? polishError.message : "Could not polish this email.");
+    } finally {
+      setPolishing(false);
+    }
+  }
+
+  async function handleSend() {
+    if (!result || !draft) return;
+    setSending(true);
+    setError("");
+    try {
+      // If the user fixed the recipient address after the draft was written,
+      // switch the contact's sending email before sending so the correction
+      // is what actually gets used.
+      const typedEmail = form?.email.trim().toLowerCase() ?? "";
+      if (typedEmail && typedEmail !== result.contact.email) {
+        await request(`/contacts/${encodeURIComponent(result.contactId)}/primary-email`, {
+          method: "PATCH",
+          body: JSON.stringify({ email: typedEmail })
+        });
+        setResult((current) => current ? { ...current, contact: { ...current.contact, email: typedEmail } } : current);
+      }
+
+      await request(
+        `/research/leads/${encodeURIComponent(result.leadId)}/contacts/${encodeURIComponent(result.contactId)}/send`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: draft.subject,
+            body: draft.body,
+            followUpSubject: draft.followUpSubject,
+            followUpBody: draft.followUpBody,
+            followUpDays: 4
+          })
+        }
+      );
+      setSent(true);
+      setNotice("");
+      toast.success(`Email sent to ${form?.personName || result.contact.fullName}.`, {
+        description: "A follow-up is scheduled in 4 days if there's no reply."
+      });
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : "Could not send this email.");
+      toast.error(sendError instanceof Error ? sendError.message : "Could not send this email.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleResumeUpload(file: File | undefined) {
+    if (!file) return;
+    if (!/\.(pdf|docx)$/i.test(file.name)) {
+      setError("Upload a PDF or DOCX resume.");
+      return;
+    }
+    if (!modelId) {
+      setError("No AI model is available to read the resume. Try again in a moment.");
+      return;
+    }
+    setUploading(true);
+    setError("");
+    try {
+      const saved = await uploadFile<{ resume: ResumeRecord }>("/research/resume", file, modelId);
+      setResume(saved.resume);
+      toast.success("Resume updated.", { description: "New emails will use this resume." });
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Could not read that resume.");
+      toast.error(uploadError instanceof Error ? uploadError.message : "Could not read that resume.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((current) => current ? { ...current, [key]: value } : current);
+  }
+
+  return (
+    <main className="workspace-ui app-aurora min-h-screen pb-28 text-neutral-900">
+
+      <section className="mx-auto w-full max-w-5xl px-6 py-9 max-sm:px-4 max-sm:py-6">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div className="max-w-2xl">
+            <p className="eyebrow">Quick send</p>
+            <h1 className="page-title">Paste the post. Send the email.</h1>
+            <p className="page-subtitle">
+              Drop in a post, job ad or thread that mentions an email address. We pull out the person, company and role,
+              add verified company context, then write one personal email with your resume attached.
+            </p>
+          </div>
+
+          <div className="w-full max-w-sm rounded-2xl border border-[#e8e3d6] bg-white p-3.5 shadow-[0_18px_40px_-34px_rgba(35,32,22,0.5)] sm:w-auto">
+            <div className="flex items-center gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#eef1e6] text-[#5f7247]" aria-hidden="true">
+                <Glyph icon={FileText} size={16} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-400">Sending with</p>
+                <p className="truncate text-[13px] font-medium text-neutral-800">
+                  {uploading ? "Reading resume…" : resume?.fileName ?? "No resume yet"}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => navigate("/workspace")}
+                  className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-800"
+                >
+                  Edit
+                </button>
+                <label className="btn-ghost btn-sm cursor-pointer">
+                  <Glyph icon={Upload} size={13} />
+                  {resume ? "Replace" : "Upload"}
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="sr-only"
+                    disabled={uploading}
+                    onChange={(event) => {
+                      void handleResumeUpload(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="alert alert-error mt-5" role="alert">
+            <p>{error}</p>
+          </div>
+        )}
+        {notice && (
+          <div className="alert alert-success mt-5" role="status">
+            <p>{notice}</p>
+          </div>
+        )}
+
+        <section className="mt-6 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 place-items-center rounded-lg bg-[#111009] text-[#cfe0b0]" aria-hidden="true">
+                <Glyph icon={ClipboardPaste} size={15} />
+              </span>
+              <div>
+                <h2 className="text-base font-semibold tracking-[-0.015em] text-neutral-900">The post</h2>
+                <p className="text-[11px] text-neutral-400">LinkedIn post, job ad, DM or email thread.</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-[#f6f4ee] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
+              {postText.length.toLocaleString()} / 20,000
+            </span>
+          </div>
+
+          <textarea
+            value={postText}
+            onChange={(event) => setPostText(event.target.value)}
+            maxLength={20_000}
+            placeholder={"Paste the post exactly as it appears, e.g.\n\nWe're hiring a Senior Full Stack Engineer at Acme.\nReact, Node and Postgres. Remote in the UK is fine.\nSend me a note: jane@acme.com"}
+            className="field-input mt-3 min-h-[190px] resize-y text-[14px] leading-7"
+          />
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="flex items-center gap-1.5 text-[11px] text-neutral-400">
+              <Check size={12} className="text-[#6f8a52]" aria-hidden="true" />
+              Emails are copied exactly from the text, never guessed.
+            </p>
+            <div className="flex items-center gap-2">
+              {(postText || form) && (
+                <button type="button" className="btn-ghost btn-sm" onClick={clearAll}>
+                  <Glyph icon={RotateCcw} size={13} /> Start over
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={() => void handleAnalyze()}
+                disabled={analyzing || postText.trim().length < 20}
+              >
+                {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                {analyzing ? "Reading the post…" : "Extract details"}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {warnings.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-[#f3e2b4] bg-[#fffdf2] px-4 py-3 text-[12px] leading-5 text-[#7a5a1f]">
+            <ul className="list-disc space-y-1 pl-4">
+              {warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {form && (
+          <section className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+            <div className="min-w-0 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-52px_rgba(35,32,22,0.5)] sm:p-6">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-8 place-items-center rounded-lg bg-[#eef1e6] text-[#5f7247]" aria-hidden="true">
+                    <UserRound size={15} />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-semibold tracking-[-0.015em] text-neutral-900">Who you're writing to</h2>
+                    <p className="text-[11px] text-neutral-400">Everything here is editable before we write.</p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eef1e6] px-2 py-1 text-[10px] font-semibold text-[#52663c]">
+                  <PenLine size={11} /> Editable
+                </span>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <Field label="Person" hint="name">
+                  <input
+                    className="field-input"
+                    value={form.personName}
+                    onChange={(event) => updateField("personName", event.target.value)}
+                    placeholder="Jane Doe"
+                    maxLength={120}
+                  />
+                </Field>
+                <Field label="Their role" hint="optional">
+                  <input
+                    className="field-input"
+                    value={form.personPosition}
+                    onChange={(event) => updateField("personPosition", event.target.value)}
+                    placeholder="Founder & CTO"
+                    maxLength={160}
+                  />
+                </Field>
+              </div>
+
+              <div className="mt-3">
+                <Field label="Recipient email" required hint="sending address">
+                  <input
+                    className="field-input"
+                    type="email"
+                    value={form.email}
+                    onChange={(event) => updateField("email", event.target.value)}
+                    placeholder="jane@acme.com"
+                    maxLength={320}
+                  />
+                </Field>
+                {analysis && analysis.emails.length > 1 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {analysis.emails.map((email) => (
+                      <button
+                        key={email}
+                        type="button"
+                        onClick={() => updateField("email", email)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
+                          form.email === email
+                            ? "border-[#c9d6b2] bg-[#eef1e6] text-[#4f6238]"
+                            : "border-[#e8e3d6] bg-white text-neutral-500 hover:border-neutral-300"
+                        }`}
+                      >
+                        <Mail size={11} /> {email}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="Company" hint="optional if the post names none">
+                  <input
+                    className="field-input"
+                    value={form.companyName}
+                    onChange={(event) => updateField("companyName", event.target.value)}
+                    placeholder="Acme"
+                    maxLength={160}
+                  />
+                </Field>
+                <Field label="Website" hint="verified before sending">
+                  <input
+                    className="field-input"
+                    value={form.website}
+                    onChange={(event) => updateField("website", event.target.value)}
+                    placeholder="https://acme.com"
+                    maxLength={400}
+                  />
+                </Field>
+                <Field label="Industry">
+                  <input
+                    className="field-input"
+                    value={form.industry}
+                    onChange={(event) => updateField("industry", event.target.value)}
+                    placeholder="property technology"
+                    maxLength={120}
+                  />
+                </Field>
+                <Field label="Location">
+                  <input
+                    className="field-input"
+                    value={form.location}
+                    onChange={(event) => updateField("location", event.target.value)}
+                    placeholder="London, UK"
+                    maxLength={160}
+                  />
+                </Field>
+              </div>
+
+              <div className="mt-3 grid gap-3">
+                <Field label="Role they're hiring for" hint="if the post names one">
+                  <input
+                    className="field-input"
+                    value={form.hiringRole}
+                    onChange={(event) => updateField("hiringRole", event.target.value)}
+                    placeholder="Senior Full Stack Engineer"
+                    maxLength={160}
+                  />
+                </Field>
+                <Field label="What they do" hint="the email's company hook">
+                  <textarea
+                    className="field-input min-h-[78px] resize-y text-[13px] leading-6"
+                    value={form.description}
+                    onChange={(event) => updateField("description", event.target.value)}
+                    placeholder="One or two plain sentences about the product and who it serves."
+                    maxLength={1600}
+                  />
+                </Field>
+                <Field label="Why this post" hint="context for the writer">
+                  <textarea
+                    className="field-input min-h-[68px] resize-y text-[13px] leading-6"
+                    value={form.postSummary}
+                    onChange={(event) => updateField("postSummary", event.target.value)}
+                    placeholder="The poster is hiring a full-stack engineer to own their new platform."
+                    maxLength={800}
+                  />
+                </Field>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#f0ece1] pt-4">
+                <p className="text-[11px] leading-5 text-neutral-400">
+                  We'll use these details plus your resume to write the first version.
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary w-full sm:w-auto"
+                  onClick={() => void handleDraft()}
+                  disabled={drafting}
+                >
+                  {drafting ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                  {drafting ? "Writing your email…" : "Write my email"}
+                </button>
+              </div>
+            </div>
+
+            <aside className="min-w-0 space-y-5">
+              <div className="rounded-[22px] border border-[#e8e3d6] bg-[#111009] p-5 text-white shadow-[0_24px_60px_-45px_rgba(17,16,9,0.7)]">
+                <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#cfe0b0]">
+                  <Building2 size={12} /> Company snapshot
+                </div>
+                <h3 className="mt-2 text-lg font-semibold tracking-[-0.02em]">
+                  {form.companyName || "No company named in the post"}
+                </h3>
+                <div className="mt-2 space-y-1.5 text-[12px] leading-5 text-white/60">
+                  {form.website && (
+                    <a
+                      href={form.website}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 break-all text-[#cfe0b0] hover:underline"
+                    >
+                      <Globe size={12} /> {form.website.replace(/^https?:\/\//, "")}
+                    </a>
+                  )}
+                  {form.industry && (
+                    <p className="flex items-center gap-1.5">
+                      <span className="size-1 rounded-full bg-[#a4b885]" aria-hidden="true" /> {form.industry}
+                    </p>
+                  )}
+                  {form.location && (
+                    <p className="flex items-center gap-1.5">
+                      <MapPin size={12} /> {form.location}
+                    </p>
+                  )}
+                  {form.personLinkedinUrl && (
+                    <a
+                      href={form.personLinkedinUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 break-all text-[#cfe0b0] hover:underline"
+                    >
+                      <Link2 size={12} /> {form.personName || "LinkedIn profile"}
+                    </a>
+                  )}
+                </div>
+                {form.description && (
+                  <p className="mt-3 border-t border-white/10 pt-3 text-[12px] leading-6 text-white/70">
+                    {form.description}
+                  </p>
+                )}
+              </div>
+
+              {analysis && analysis.evidence.length > 0 && (
+                <div className="rounded-[22px] border border-[#e8e3d6] bg-white p-4">
+                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-400">
+                    <Globe size={12} /> Verified sources
+                  </div>
+                  <ul className="mt-2 space-y-2">
+                    {analysis.evidence.slice(0, 4).map((source) => (
+                      <li key={source.url}>
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="line-clamp-2 text-[11px] font-medium leading-4 text-neutral-600 hover:text-neutral-900 hover:underline"
+                        >
+                          {source.title}
+                        </a>
+                        <p className="mt-0.5 truncate text-[10px] text-neutral-400">
+                          {source.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[10px] leading-4 text-neutral-400">
+                    Only these sources are used for company claims in the email.
+                  </p>
+                </div>
+              )}
+            </aside>
+          </section>
+        )}
+
+        {draft && result && (
+          <div ref={draftRef} className="mt-5 scroll-mt-24 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 place-items-center rounded-lg bg-[#111009] text-[#cfe0b0]" aria-hidden="true">
+                  <Mail size={15} />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold tracking-[-0.015em] text-neutral-900">Your email</h2>
+                  <p className="text-[11px] text-neutral-400">
+                    To {form?.personName || result.contact.fullName || result.contact.email} · {result.company.name}
+                  </p>
+                </div>
+              </div>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium text-neutral-400" aria-live="polite">
+                  {savingQuickDraft ? "Saving draft…" : quickDraftSavedAt ? `Draft saved ${quickDraftSavedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+                </span>
+                <span className="rounded-full bg-[#f6f4ee] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
+                  {draftWords} words
+                </span>
+              </span>
+            </div>
+
+            {sent ? (
+              <div className="mt-5 rounded-2xl border border-[#dbe4c4] bg-[#f4f8ec] p-5 text-center">
+                <span className="mx-auto grid size-11 place-items-center rounded-full bg-[#e2eccc] text-[#4f6238]">
+                  <Check size={20} />
+                </span>
+                <h3 className="mt-3 text-base font-semibold text-neutral-900">Sent to {form?.personName || result.contact.fullName}</h3>
+                <p className="mx-auto mt-1 max-w-md text-[12px] leading-5 text-neutral-500">
+                  Your resume was attached, and a follow-up is scheduled in 4 days if there's no reply.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button type="button" className="btn-primary btn-sm" onClick={clearAll}>
+                    Send another
+                  </button>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => navigate("/sent")}>
+                    View sent mail
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-4">
+                  <Field label="Subject">
+                    <input
+                      className="field-input"
+                      value={draft.subject}
+                      onChange={(event) => setDraft((current) => current ? { ...current, subject: event.target.value } : current)}
+                      maxLength={200}
+                    />
+                  </Field>
+                </div>
+
+                <div className="mt-3">
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-neutral-600">Message</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowFollowUp((open) => !open)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-400 transition hover:text-neutral-700"
+                    >
+                      Follow-up <ChevronDown size={12} className={showFollowUp ? "rotate-180 transition" : "transition"} />
+                    </button>
+                  </div>
+                  <textarea
+                    value={draft.body}
+                    onChange={(event) => setDraft((current) => current ? { ...current, body: event.target.value } : current)}
+                    className="field-input min-h-[420px] resize-y text-[13.5px] leading-7"
+                  />
+                </div>
+
+                {showFollowUp && (
+                  <div className="mt-3 rounded-2xl border border-[#eee9dd] bg-[#fbfaf6] p-4">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-400">
+                      Automatic follow-up · 4 days
+                    </p>
+                    <input
+                      className="field-input mt-2"
+                      value={draft.followUpSubject}
+                      onChange={(event) => setDraft((current) => current ? { ...current, followUpSubject: event.target.value } : current)}
+                      maxLength={200}
+                    />
+                    <textarea
+                      className="field-input mt-2 min-h-[90px] resize-y text-[12.5px] leading-6"
+                      value={draft.followUpBody}
+                      onChange={(event) => setDraft((current) => current ? { ...current, followUpBody: event.target.value } : current)}
+                    />
+                    <p className="mt-1.5 text-[10px] leading-4 text-neutral-400">
+                      A short human check-in, sent once automatically only if there's no reply. No resume or links.
+                    </p>
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#eee9dd] bg-[#fbfaf6] p-2.5">
+                  <span className="inline-flex items-center gap-1.5 px-1 text-[11px] font-medium text-neutral-500">
+                    <Sparkles size={12} className="text-[#6f8a52]" /> Polish
+                  </span>
+                  <select
+                    className="field-input field-input-sm w-auto"
+                    value={tone}
+                    onChange={(event) => setTone(event.target.value as Tone)}
+                    aria-label="Polish tone"
+                  >
+                    {toneOptions.map((option) => (
+                      <option key={option.id} value={option.id}>{option.label}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="field-input field-input-sm w-auto"
+                    value={length}
+                    onChange={(event) => setLength(event.target.value as Length)}
+                    aria-label="Polish length"
+                  >
+                    {lengthOptions.map((option) => (
+                      <option key={option.id} value={option.id}>{option.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm ml-auto"
+                    onClick={() => void handlePolish()}
+                    disabled={polishing}
+                  >
+                    {polishing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    {polishing ? "Polishing…" : "Polish"}
+                  </button>
+                  {polishSnapshot && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() => {
+                        setDraft(polishSnapshot);
+                        setPolishSnapshot(null);
+                        setNotice("Restored the previous version.");
+                      }}
+                    >
+                      <RotateCcw size={13} /> Undo
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#f0ece1] pt-4">
+                  <div className="max-w-md">
+                    {gmailConnected === false ? (
+                      <p className="text-[11px] leading-5 text-[#8a5a20]">
+                        Gmail isn't connected yet.{" "}
+                        <button
+                          type="button"
+                          onClick={() => navigate("/settings")}
+                          className="font-semibold underline underline-offset-2"
+                        >
+                          Connect Gmail
+                        </button>{" "}
+                        before sending — your draft stays here.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] leading-5 text-neutral-400">
+                        Sent from your connected Gmail as plain text, with your resume attached. Nothing else is added.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex w-full items-center gap-2 sm:w-auto">
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm flex-1 sm:flex-none"
+                      onClick={() => void handleDraft()}
+                      disabled={drafting}
+                    >
+                      Rewrite
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary flex-1 sm:flex-none"
+                      onClick={() => setConfirmOpen(true)}
+                      disabled={sending}
+                    >
+                      <Send size={15} /> Send email
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {models.length === 0 && !error && (
+          <p className="mt-4 text-[11px] text-neutral-400">
+            No AI model is configured yet. Add an OpenAI or Gemini key in the server environment to use quick send.
+          </p>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={`Send this email to ${form?.personName || form?.email || "this person"}?`}
+        description="It will be sent from your connected Gmail with your resume attached. The automatic follow-up is scheduled in 4 days."
+        confirmLabel="Send email"
+        busy={sending}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void handleSend();
+        }}
+      />
+    </main>
+  );
+}
