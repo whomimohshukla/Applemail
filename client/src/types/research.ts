@@ -3,11 +3,27 @@ export type ResumeLinks = {
   github: string;
   linkedin: string;
   website: string;
+  twitter?: string;
+  facebook?: string;
+  instagram?: string;
+  youtube?: string;
+  blog?: string;
+  medium?: string;
+  devto?: string;
+  dribbble?: string;
+  behance?: string;
+  codepen?: string;
+  stackoverflow?: string;
+  kaggle?: string;
+  leetcode?: string;
 };
 
 export type ResumeProfile = {
   fullName: string;
   headline: string;
+  currentRole?: string;
+  email?: string;
+  phone?: string;
   summary: string;
   skills: string[];
   roles: string[];
@@ -164,6 +180,8 @@ export type OutreachMessageRecord = {
   status: string;
   sentAt: string | null;
   createdAt: string;
+  updatedAt?: string;
+  metadata?: Record<string, unknown> | null;
   contact: { id: string; fullName: string; email: string | null };
   followUps: FollowUpRecord[];
 };
