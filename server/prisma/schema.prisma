@@ -28,6 +28,7 @@ model User {
 
 enum SubscriptionPlan {
   FREE
+  STARTER
   PRO
 }
 
@@ -44,7 +45,9 @@ model Subscription {
   user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan                 SubscriptionPlan   @default(FREE)
   status               SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart   DateTime?
   currentPeriodEnd     DateTime?
+  planSelectedAt       DateTime?
   stripeCustomerId     String?
   stripeSubscriptionId String?
   createdAt            DateTime           @default(now())

@@ -4,6 +4,9 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
+  // Bind address. Production EC2 sets 127.0.0.1 so only Nginx can reach the
+  // API; the security group never exposes port 4000 to the internet.
+  HOST: z.string().default("0.0.0.0"),
   CLIENT_URL: z.string().url().default("http://localhost:5173"),
   API_URL: z.string().url().default("http://localhost:4000"),
   DATABASE_URL: z.string().min(1),
@@ -17,6 +20,8 @@ const envSchema = z.object({
   TINYFISH_API_KEY: z.string().trim().optional(),
   CONTACTOUT_API_KEY: z.string().trim().optional(),
   PREMIUM_PRICE_USD: z.coerce.number().positive().default(19),
+  // Comma-separated emails that bypass plan limits and see unlimited searches.
+  ADMIN_EMAILS: z.string().optional(),
   RAZORPAY_KEY_ID: z.string().trim().optional(),
   RAZORPAY_KEY_SECRET: z.string().trim().optional(),
   STRIPE_SECRET_KEY: z.string().trim().optional(),
@@ -33,6 +38,9 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
+  SMTP_REQUIRE_TLS: z.enum(["true", "false"]).optional().transform((value) =>
+    value === undefined ? undefined : value === "true"
+  ),
   SMTP_FROM: z.string().optional()
 });
 
@@ -47,6 +55,35 @@ if (!parsedEnv.success) {
     `Server environment configuration is invalid:\n${issues}\n` +
     "Create server/.env from server/.env.example and fill in the required local settings."
   );
+}
+
+// Production must never run with development defaults. Catching these at
+// boot is far cheaper than discovering them after a deploy: a weak session
+// secret or an http:// cookie config silently breaks auth or leaks sessions.
+if (parsedEnv.data.NODE_ENV === "production") {
+  const problems: string[] = [];
+  const { SESSION_SECRET, CLIENT_URL, API_URL } = parsedEnv.data;
+  if (SESSION_SECRET.length < 32 || SESSION_SECRET === "replace-with-a-long-random-secret") {
+    problems.push("SESSION_SECRET must be a random value of at least 32 characters.");
+  }
+  for (const [name, value] of [["CLIENT_URL", CLIENT_URL], ["API_URL", API_URL]] as const) {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      problems.push(`${name} must be a valid absolute URL.`);
+      continue;
+    }
+    if (url.protocol !== "https:") {
+      problems.push(`${name} must use https:// in production so session cookies stay Secure.`);
+    }
+    if (["localhost", "127.0.0.1", "::1"].includes(url.hostname)) {
+      problems.push(`${name} cannot point at localhost in production.`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`Refusing to start in production:\n  - ${problems.join("\n  - ")}`);
+  }
 }
 
 export const env = parsedEnv.data;
