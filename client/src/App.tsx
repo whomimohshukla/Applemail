@@ -1,18 +1,45 @@
-import { useCallback, useEffect, useState } from "react";
-import { HomePage } from "./pages/HomePage.js";
-import { SettingsPage } from "./pages/SettingsPage.js";
-import { AuthPage } from "./pages/AuthPage.js";
-import { ResearchPage } from "./pages/ResearchPage.js";
-import { CompaniesPage } from "./pages/CompaniesPage.js";
-import ContactsPage from "./pages/ContactsPage.js";
-import CampaignsPage from "./pages/CampaignsPage.js";
-import CampaignCreatePage from "./pages/CampaignCreatePage.js";
-import CampaignDetailPage from "./pages/CampaignDetailPage.js";
-import { BillingPage } from "./pages/BillingPage.js";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./lib/api.js";
+import { BILLING_CHANGED_EVENT, toast } from "./lib/feedback.js";
+import { getBillingSummary, type BillingSummary } from "./lib/billing-api.js";
+import { ToastProvider } from "./components/ToastProvider.js";
+import { WorkspaceShell } from "./components/WorkspaceShell.js";
+import { PlanSelectionPage } from "./components/PlanSelectionPage.js";
+import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { Chatbot } from "./components/Chatbot.js";
-import { LogoMark, Wordmark } from "./components/Logo.js";
+import { Wordmark } from "./components/Logo.js";
 import type { User } from "./types/user.js";
+
+const named = <T,>(loader: Promise<Record<string, T>>, key: string) =>
+  loader.then((module) => ({ default: module[key] }));
+
+// Each route is its own chunk so the landing page and workspace pages don't
+// ship the entire app in one bundle.
+const HomePage = lazy(() => named(import("./pages/HomePage.js"), "HomePage"));
+const SettingsPage = lazy(() => named(import("./pages/SettingsPage.js"), "SettingsPage"));
+const AuthPage = lazy(() => named(import("./pages/AuthPage.js"), "AuthPage"));
+const ResearchPage = lazy(() => named(import("./pages/ResearchPage.js"), "ResearchPage"));
+const QuickSendPage = lazy(() => named(import("./pages/QuickSendPage.js"), "QuickSendPage"));
+const CompaniesPage = lazy(() => named(import("./pages/CompaniesPage.js"), "CompaniesPage"));
+const ContactsPage = lazy(() => import("./pages/ContactsPage.js"));
+const CampaignsPage = lazy(() => import("./pages/CampaignsPage.js"));
+const CampaignCreatePage = lazy(() => import("./pages/CampaignCreatePage.js"));
+const CampaignDetailPage = lazy(() => import("./pages/CampaignDetailPage.js"));
+const SentPage = lazy(() => import("./pages/SentPage.js"));
+const BillingPage = lazy(() => named(import("./pages/BillingPage.js"), "BillingPage"));
+
+function PageLoader() {
+  return (
+    <main className="app-aurora grid min-h-screen place-items-center" aria-label="Loading page">
+      <div className="flex flex-col items-center gap-5">
+        <div className="flex items-center gap-2.5">
+          <Wordmark className="text-[23px] text-neutral-900" />
+        </div>
+        <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
+      </div>
+    </main>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,9 +48,16 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [sessionError, setSessionError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
   const [search, setSearch] = useState(window.location.search);
   const [locationState, setLocationState] = useState<any>(window.history.state || {});
+  const [billing, setBilling] = useState<BillingSummary | null>(null);
+  const [billingUnavailable, setBillingUnavailable] = useState(false);
+  // Kicked off once on mount, in parallel with the /auth/me lookup below.
+  // Previously billing only started after the user resolved, so workspace
+  // boot paid auth latency + billing latency back to back.
+  const billingBootRef = useRef<Promise<BillingSummary | null> | null>(null);
 
   function navigate(path: string, state?: any) {
     const url = new URL(path, window.location.origin);
@@ -97,15 +131,20 @@ export default function App() {
   }, [pathname, search]);
 
   const loadUser = useCallback(async () => {
+    setSessionError("");
     try {
       const result = await request<{ user: User }>("/auth/me");
       setUser(result.user);
       setName(result.user.name);
     } catch (loadError) {
-      if (loadError instanceof Error && loadError.message !== "Authentication required") {
-        setError(loadError.message);
+      const message = loadError instanceof Error ? loadError.message : "Could not load your session.";
+      if (message === "Authentication required") {
+        setUser(null);
+      } else {
+        // A rate limit, network blip, or server error is not the same as being
+        // signed out. Surface it instead of silently showing the landing page.
+        setSessionError(message);
       }
-      setUser(null);
     } finally {
       setLoading(false);
     }
@@ -114,6 +153,64 @@ export default function App() {
   useEffect(() => {
     void loadUser();
   }, [loadUser]);
+
+  useEffect(() => {
+    billingBootRef.current = getBillingSummary().catch(() => null);
+  }, []);
+
+  // Plan state is needed before the workspace renders: first-time accounts
+  // choose a plan, and everyone else sees their live quota in the shell.
+  useEffect(() => {
+    if (!user) {
+      setBilling(null);
+      setBillingUnavailable(false);
+      return;
+    }
+    let cancelled = false;
+    setBillingUnavailable(false);
+    void (async () => {
+      const boot = billingBootRef.current ? await billingBootRef.current : null;
+      if (cancelled) return;
+      if (boot) {
+        setBilling(boot);
+        return;
+      }
+      // The boot-time fetch ran before this session existed (signed out at
+      // page load), so fetch fresh now that login completed.
+      try {
+        const summary = await getBillingSummary();
+        if (!cancelled) setBilling(summary);
+      } catch {
+        // A failed summary must not block the workspace. Server-side quota
+        // checks still protect every research request.
+        if (!cancelled) {
+          setBilling(null);
+          setBillingUnavailable(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    const refresh = () => {
+      void getBillingSummary().then(setBilling).catch(() => undefined);
+    };
+    window.addEventListener(BILLING_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(BILLING_CHANGED_EVENT, refresh);
+  }, [user?.id]);
+
+  async function refreshBilling() {
+    if (!user) return;
+    try {
+      setBilling(await getBillingSummary());
+    } catch {
+      // Keep the last known quota; the next run reports the real limit.
+    }
+  }
 
   // Signed-in users should never land on the sign-in screens.
   useEffect(() => {
@@ -134,8 +231,10 @@ export default function App() {
       });
       setUser((current) => current ? { ...current, ...result.user } : current);
       setMessage("Your name has been updated.");
+      toast.success("Profile saved.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not update your profile.");
+      toast.error(saveError instanceof Error ? saveError.message : "Could not update your profile.");
     } finally {
       setBusy(false);
     }
@@ -149,9 +248,11 @@ export default function App() {
       setName("");
       setMessage("");
       setError("");
+      toast.success("You've been signed out.");
       navigate("/");
     } catch (signOutError) {
       setError(signOutError instanceof Error ? signOutError.message : "Could not sign out.");
+      toast.error(signOutError instanceof Error ? signOutError.message : "Could not sign out.");
     } finally {
       setBusy(false);
     }
@@ -164,9 +265,11 @@ export default function App() {
       await request("/users/me", { method: "DELETE" });
       setUser(null);
       setName("");
+      toast.success("Your account and data have been deleted.");
       navigate("/");
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Could not delete your account.");
+      toast.error(deleteError instanceof Error ? deleteError.message : "Could not delete your account.");
     } finally {
       setBusy(false);
     }
@@ -174,20 +277,79 @@ export default function App() {
 
   if (loading) {
     return (
-      <main className="grid min-h-screen place-items-center" aria-label="Loading ApplyEmail">
-        <div className="flex flex-col items-center gap-5">
-          <div className="flex items-center gap-2.5">
-            <LogoMark size={38} />
-            <Wordmark className="text-[23px] text-neutral-900" />
+      <ToastProvider>
+        <main className="grid min-h-screen place-items-center" aria-label="Loading ApplyEmail">
+          <div className="flex flex-col items-center gap-5">
+            <div className="flex items-center gap-2.5">
+                  <Wordmark className="text-[23px] text-neutral-900" />
+            </div>
+            <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
           </div>
-          <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
-        </div>
-      </main>
+        </main>
+      </ToastProvider>
+    );
+  }
+
+  if (user && !billing && !billingUnavailable) {
+    return <ToastProvider><PageLoader /></ToastProvider>;
+  }
+
+  // New accounts, and any account that has never chosen a plan, pick one
+  // before entering the workspace. Admin accounts skip this gate.
+  if (user && billing && !billing.selected) {
+    return (
+      <ToastProvider>
+        <PlanSelectionPage
+          user={user}
+          summary={billing}
+          onComplete={(next) => {
+            setBilling(next);
+            navigate("/workspace");
+          }}
+          onSignOut={() => void signOut()}
+        />
+      </ToastProvider>
     );
   }
 
   function renderPage() {
     if (!user) {
+      if (sessionError) {
+        return (
+          <main className="app-aurora grid min-h-screen place-items-center px-4 py-12 text-neutral-800">
+            <div className="card-dark border-dark w-full max-w-md p-7 text-center">
+              <div className="flex items-center justify-center gap-2.5">
+                <Wordmark className="text-[21px] text-neutral-900" />
+              </div>
+              <h1 className="mt-6 text-xl font-semibold tracking-[-0.02em] text-neutral-900">
+                We could not load your workspace
+              </h1>
+              <p className="mt-2 text-sm leading-6 text-neutral-500">
+                This is usually temporary. Your data is safe — retry in a moment.
+              </p>
+              <div className="alert alert-error mt-5 text-left" role="alert">
+                <p>{sessionError}</p>
+              </div>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    void loadUser();
+                  }}
+                  className="btn-primary btn-sm"
+                >
+                  Try again
+                </button>
+                <button type="button" onClick={() => navigate("/")} className="btn-ghost btn-sm">
+                  Back to home
+                </button>
+              </div>
+            </div>
+          </main>
+        );
+      }
+
       if (pathname === "/login" || pathname === "/signup") {
         return (
           <AuthPage
@@ -197,6 +359,11 @@ export default function App() {
               setUser(authenticatedUser);
               setName(authenticatedUser.name);
               setError("");
+              toast.success(
+                pathname === "/signup"
+                  ? `Welcome to ApplyEmail, ${authenticatedUser.name.split(" ")[0]}.`
+                  : "You're signed in."
+              );
               navigate("/workspace");
             }}
             navigate={navigate}
@@ -228,12 +395,20 @@ export default function App() {
       return <CompaniesPage key={`${pathname}${search}`} navigate={navigate} />;
     }
 
+    if (pathname === "/quick-send") {
+      return <QuickSendPage navigate={navigate} />;
+    }
+
     if (pathname === "/billing") {
       return <BillingPage navigate={navigate} />;
     }
 
     if (pathname === "/contacts") {
       return <ContactsPage navigate={navigate} />;
+    }
+
+    if (pathname === "/sent") {
+      return <SentPage navigate={navigate} />;
     }
 
     if (pathname === "/campaigns/create") {
@@ -257,18 +432,31 @@ export default function App() {
     return (
       <ResearchPage
         user={user}
+        billing={billing}
+        onRefreshBilling={() => void refreshBilling()}
+        onUpgrade={() => navigate("/billing")}
         onOpenCompanies={() => navigate("/companies")}
         onOpenCompany={(leadId) => navigate(leadId ? `/companies?lead=${encodeURIComponent(leadId)}` : "/companies")}
       />
     );
   }
 
+  const content = (
+    <div key={`${pathname}${search}`} id="main-content" tabIndex={-1} className="page-enter focus:outline-none">
+      <ErrorBoundary resetKey={`${pathname}${search}`}>
+        <Suspense fallback={<PageLoader />}>{renderPage()}</Suspense>
+      </ErrorBoundary>
+    </div>
+  );
+
   return (
-    <>
-      <div key={`${pathname}${search}`} className="page-enter">
-        {renderPage()}
-      </div>
+    <ToastProvider>
+      {user ? (
+        <WorkspaceShell user={user} billing={billing} pathname={pathname} search={search} navigate={navigate}>
+          {content}
+        </WorkspaceShell>
+      ) : content}
       <Chatbot signedIn={Boolean(user)} />
-    </>
+    </ToastProvider>
   );
 }
