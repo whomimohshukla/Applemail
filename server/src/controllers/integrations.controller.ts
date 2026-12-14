@@ -11,6 +11,7 @@ import {
 import { prisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { ContactOutError, probeContactOutKey, runContactOutDiagnostic } from "../services/contactout.service.js";
+import { saveMobileGmailAuth, takeMobileGmailAuth } from "../models/gmail-mobile.cache.js";
 
 function safeReturnTo(value: unknown) {
   if (typeof value !== "string") return null;
@@ -23,6 +24,15 @@ async function saveSession(req: Parameters<RequestHandler>[0]) {
   await new Promise<void>((resolve, reject) => {
     req.session.save((err) => (err ? reject(err) : resolve()));
   });
+}
+
+function isMobileClient(req: Parameters<RequestHandler>[0]) {
+  return (req.header("x-client-platform") ?? "").toLowerCase() === "mobile";
+}
+
+function mobileGmailRedirect(status: "success" | "error", reason?: string) {
+  const query = status === "success" ? "status=success" : `status=error&reason=${encodeURIComponent(reason ?? "unknown")}`;
+  return `applyemail://gmail-connected?${query}`;
 }
 
 async function clearGmailSession(req: Parameters<RequestHandler>[0]) {
@@ -44,9 +54,11 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    // Store user ID in session for callback
+    // Store user ID in session for callback. Mobile states carry an "m."
+    // prefix so the callback can answer the app even if Redis expired.
+    const mobile = isMobileClient(req);
     req.session.gmailAuthUserId = userId;
-    req.session.gmailAuthState = randomBytes(24).toString("base64url");
+    req.session.gmailAuthState = `${mobile ? "m." : ""}${randomBytes(24).toString("base64url")}`;
     req.session.gmailAuthStartedAt = Date.now();
     delete req.session.oauth;
     const returnTo = safeReturnTo(req.query.returnTo);
@@ -55,6 +67,9 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
     } else {
       delete req.session.gmailReturnTo;
     }
+    if (mobile) {
+      await saveMobileGmailAuth(req.session.gmailAuthState, { userId });
+    }
     await saveSession(req);
 
     const authUrl = getGmailAuthUrl(req.session.gmailAuthState);
@@ -62,6 +77,7 @@ export const initiateGmailAuth: RequestHandler = async (req, res, next) => {
     res.json({
       success: true,
       authUrl,
+      mobile,
     });
   } catch (error) {
     if (error instanceof GmailError) {
@@ -81,29 +97,35 @@ export const completeGmailConnection: RequestHandler = async (req, res) => {
   try {
     const { code, error, state } = req.query;
 
+    // Native browsers have a different cookie jar, so the app's pending state
+    // is stored in Redis and looked up by the OAuth state instead.
+    const isMobileState = typeof state === "string" && state.startsWith("m.");
+    const mobileAuth = typeof state === "string" ? await takeMobileGmailAuth(state) : null;
+    const redirectFailure = async (reason: string) => {
+      await clearGmailSession(req);
+      res.redirect(isMobileState ? mobileGmailRedirect("error", reason) : `${env.CLIENT_URL}/settings?error=${reason}`);
+    };
+
     const expectedState = req.session.gmailAuthState;
     if (expectedState && state !== expectedState) {
-      await clearGmailSession(req);
-      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_state_mismatch`);
+      await redirectFailure("gmail_state_mismatch");
       return;
     }
 
     if (error) {
       const reason = typeof error === "string" ? error : "unknown";
-      await clearGmailSession(req);
-      res.redirect(`${env.CLIENT_URL}/settings?error=gmail_auth_failed&reason=${encodeURIComponent(reason)}`);
+      await redirectFailure(`gmail_auth_failed&reason=${encodeURIComponent(reason)}`);
       return;
     }
 
     if (!code || typeof code !== "string") {
-      await clearGmailSession(req);
-      res.redirect(`${env.CLIENT_URL}/settings?error=invalid_code`);
+      await redirectFailure("invalid_code");
       return;
     }
 
-    const userId = req.session.gmailAuthUserId;
+    const userId = req.session.gmailAuthUserId ?? mobileAuth?.userId;
     if (!userId) {
-      res.redirect(`${env.CLIENT_URL}/settings?error=session_expired`);
+      res.redirect(isMobileState ? mobileGmailRedirect("error", "session_expired") : `${env.CLIENT_URL}/settings?error=session_expired`);
       return;
     }
 
@@ -155,10 +177,16 @@ export const completeGmailConnection: RequestHandler = async (req, res) => {
     const returnTo = req.session.gmailReturnTo;
     await clearGmailSession(req);
 
+    if (isMobileState) {
+      res.redirect(mobileGmailRedirect("success"));
+      return;
+    }
     res.redirect(returnTo ? `${env.CLIENT_URL}${returnTo}` : `${env.CLIENT_URL}/settings?success=gmail_connected`);
   } catch (error) {
     console.error("Gmail callback error:", error);
-    res.redirect(`${env.CLIENT_URL}/settings?error=gmail_connection_failed`);
+    const state = req.query.state;
+    const mobile = typeof state === "string" && state.startsWith("m.");
+    res.redirect(mobile ? mobileGmailRedirect("error", "gmail_connection_failed") : `${env.CLIENT_URL}/settings?error=gmail_connection_failed`);
   }
 };
 

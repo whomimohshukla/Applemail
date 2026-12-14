@@ -13,6 +13,7 @@ import {
 import { ContactOutError } from "../services/contactout.service.js";
 import { saveContactEmail } from "../services/outreach.service.js";
 import { prisma } from "../config/database.js";
+import { bumpCacheVersion, cachedVersioned } from "../services/cache.service.js";
 
 const primaryEmailSchema = z.object({
   email: z.string().trim().email().max(320)
@@ -51,6 +52,11 @@ const searchContactsSchema = z.object({
   email: z.string().optional(),
   position: z.string().optional(),
   hasEmail: z.boolean().optional(),
+  // Contacts directory (web): free-text search + status filter + paging.
+  q: z.string().trim().max(120).optional(),
+  filter: z.enum(["ALL", "VERIFIED", "READY", "MISSING"]).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 /**
@@ -99,6 +105,7 @@ export const enrichSingleContact: RequestHandler = async (req, res, next) => {
       },
       apiKey,
     });
+    await bumpCacheVersion("contacts", userId);
 
     res.json({
       success: true,
@@ -155,6 +162,8 @@ export const enrichCompanyContactsBatch: RequestHandler = async (req, res, next)
 
     const totalCreditsUsed = results.reduce((sum, r) => sum + r.creditsUsed, 0);
     const newContactsCount = results.filter(r => r.isNew).length;
+    await bumpCacheVersion(`lead-detail:${body.companyLeadId}`, userId);
+    await bumpCacheVersion("contacts", userId);
 
     res.json({
       success: true,
@@ -212,9 +221,40 @@ export const searchUserContacts: RequestHandler = async (req, res, next) => {
     }
 
     const filters = searchContactsSchema.parse(req.query);
-    const contacts = await searchContacts(userId, filters);
-
-    res.json({ contacts });
+    const paginated = filters.page !== undefined || filters.limit !== undefined;
+    const searchFilters = {
+      companyLeadId: filters.companyLeadId,
+      email: filters.email,
+      position: filters.position,
+      hasEmail: filters.hasEmail,
+      query: filters.q,
+      statusFilter: filters.filter
+    };
+    if (!paginated) {
+      // Legacy callers (mobile app, campaign builder) expect just the list.
+      const result = await searchContacts(userId, searchFilters);
+      res.json({ contacts: result.contacts });
+      return;
+    }
+    // Paginated directory reads are cached briefly per exact query shape
+    // and version-bumped by every contact mutation (enrich, discover,
+    // email/phone saves, plan changes).
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 10;
+    const suffix = [
+      `page:${page}`,
+      `limit:${limit}`,
+      `q:${filters.q ?? ""}`,
+      `filter:${filters.filter ?? "ALL"}`,
+      `company:${filters.companyLeadId ?? ""}`,
+      `email:${filters.email ?? ""}`,
+      `pos:${filters.position ?? ""}`,
+      `has:${filters.hasEmail ?? ""}`
+    ].join(":");
+    const result = await cachedVersioned("contacts", userId, suffix, 20, () =>
+      searchContacts(userId, searchFilters, { page, limit })
+    );
+    res.json(result);
   } catch (error) {
     next(error);
   }
@@ -371,6 +411,8 @@ export const setPrimaryContactEmail: RequestHandler = async (req, res, next) => 
       primary: input.data.email
     });
     const [safeContact] = await maskContactsForPlan(userId, [updated]);
+    await bumpCacheVersion(`lead-detail:${contact.companyLeadId}`, userId);
+    await bumpCacheVersion("contacts", userId);
     res.json({ contact: safeContact });
   } catch (error) {
     res.status(400).json({

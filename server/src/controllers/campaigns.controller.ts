@@ -15,6 +15,7 @@ import {
 } from "../services/campaign.service.js";
 import { prisma } from "../config/database.js";
 import { hasPremiumAccess } from "../services/subscription.service.js";
+import { bumpCacheVersion, cachedVersioned } from "../services/cache.service.js";
 
 const createCampaignSchema = z.object({
   name: z.string().min(1).max(100),
@@ -88,6 +89,7 @@ export const createNewCampaign: RequestHandler = async (req, res, next) => {
       userId,
       ...body,
     });
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,
@@ -127,30 +129,38 @@ export const getUserCampaigns: RequestHandler = async (req, res, next) => {
       where.status = status.toUpperCase();
     }
 
-    const campaigns = await prisma.campaign.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      include: {
-        _count: {
-          select: { contacts: true, messages: true },
-        },
-        contacts: {
-          take: 1,
-          orderBy: { createdAt: "asc" },
-          select: {
-            contact: {
-              select: {
-                companyLead: {
-                  select: { id: true, name: true, website: true, industry: true }
+    // Short-lived cached list: the Campaigns page refetches on every visit.
+    // Every mutation handler below bumps the version; background worker
+    // progress (sent counts) can lag by at most the TTL, and the detail
+    // page is always read fresh.
+    const payload = await cachedVersioned("campaigns", userId, status ? `status:${status.toUpperCase()}` : "all", 20, async () => {
+      const campaigns = await prisma.campaign.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: 200,
+        include: {
+          _count: {
+            select: { contacts: true, messages: true },
+          },
+          contacts: {
+            take: 1,
+            orderBy: { createdAt: "asc" },
+            select: {
+              contact: {
+                select: {
+                  companyLead: {
+                    select: { id: true, name: true, website: true, industry: true }
+                  }
                 }
               }
             }
-          }
+          },
         },
-      },
+      });
+      return { campaigns };
     });
 
-    res.json({ campaigns });
+    res.json(payload);
   } catch (error) {
     next(error);
   }
@@ -208,9 +218,12 @@ export const getCampaign: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    // Get stats
-    const stats = await getCampaignStats(campaignId);
-    const premium = await hasPremiumAccess(userId);
+    // Stats and the plan check are independent; run them together instead
+    // of paying a remote-database round-trip for each in sequence.
+    const [stats, premium] = await Promise.all([
+      getCampaignStats(campaignId),
+      hasPremiumAccess(userId)
+    ]);
     const safeCampaign = premium
       ? campaign
       : {
@@ -275,6 +288,7 @@ export const updateCampaign: RequestHandler = async (req, res, next) => {
       where: { id: campaignId },
       data: body,
     });
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,
@@ -299,6 +313,7 @@ export const startCampaignExecution: RequestHandler = async (req, res, next) => 
     const campaignId = String(req.params.campaignId);
 
     await startCampaign(campaignId, userId);
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,
@@ -327,6 +342,7 @@ export const pauseCampaignExecution: RequestHandler = async (req, res, next) => 
     const campaignId = String(req.params.campaignId);
 
     await pauseCampaign(campaignId, userId);
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,
@@ -355,6 +371,7 @@ export const cancelCampaignExecution: RequestHandler = async (req, res, next) =>
     const campaignId = String(req.params.campaignId);
 
     await cancelCampaign(campaignId, userId);
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,
@@ -474,6 +491,7 @@ export const deleteCampaign: RequestHandler = async (req, res, next) => {
     await prisma.campaign.delete({
       where: { id: campaignId },
     });
+    await bumpCacheVersion("campaigns", userId);
 
     res.json({
       success: true,

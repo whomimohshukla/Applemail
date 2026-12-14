@@ -11,6 +11,7 @@ import {
   polishOutreachEmail,
   resolveOutreachModelId,
   saveContactEmail,
+  saveDirectDraft,
   saveContactPhone,
   saveDiscoveredContacts,
   sendOutreachEmail
@@ -19,8 +20,13 @@ import { getTavilyErrorMessage, TavilySearchError } from "../services/company-re
 import { getModelErrorMessage } from "../services/resume.service.js";
 import { analyzePastedPost, createQuickOutreachDraft } from "../services/quick-send.service.js";
 import { hasPremiumAccess } from "../services/subscription.service.js";
+import { cancelFollowUp } from "../services/followup.service.js";
+import { bumpCacheVersion, cachedVersioned } from "../services/cache.service.js";
 
 const idSchema = z.string().trim().min(1).max(64);
+
+/** Cache namespace for one company's outreach detail payload. */
+const detailNamespace = (leadId: string) => `lead-detail:${leadId}`;
 
 const discoverSchema = z.object({
   modelId: z.string().trim().min(1).max(120).optional(),
@@ -55,6 +61,7 @@ const phoneSchema = z.object({
 const sendSchema = z.object({
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10_000),
+  recipients: z.array(z.string().trim().email().max(320)).min(1).max(10).optional(),
   coverLetter: z.string().trim().max(12_000).optional(),
   followUpSubject: z.string().trim().max(200).optional(),
   followUpBody: z.string().trim().max(4_000).optional(),
@@ -78,8 +85,9 @@ const quickDraftSchema = z.object({
   personLinkedinUrl: z.string().trim().max(300).optional().default(""),
   email: z.string().trim().email().max(320),
   phone: z.string().trim().max(40).optional().default(""),
-  companyName: z.string().trim().min(1).max(160),
+  companyName: z.string().trim().max(160).default(""),
   website: z.string().trim().max(400).optional().default(""),
+  domain: z.string().trim().max(300).optional().default(""),
   industry: z.string().trim().max(120).optional().default(""),
   description: z.string().trim().max(1_600).optional().default(""),
   location: z.string().trim().max(160).optional().default(""),
@@ -101,7 +109,12 @@ export const getCompanyDetail: RequestHandler = async (req, res, next) => {
       res.status(400).json({ error: "Choose a valid company." });
       return;
     }
-    const detail = await getCompanyOutreachDetail(req.session.userId!, leadId.data);
+    // Opening a company runs ~8 database lookups; they only depend on the
+    // user and lead, so the assembled detail is cached briefly and bumped
+    // by every mutation handler below (discover, email/phone save, send).
+    const detail = await cachedVersioned(detailNamespace(leadId.data), req.session.userId!, "detail", 30, () =>
+      getCompanyOutreachDetail(req.session.userId!, leadId.data)
+    );
     if (!detail) {
       res.status(404).json({ error: "Company not found." });
       return;
@@ -180,6 +193,8 @@ export const discoverContacts: RequestHandler = async (req, res, next) => {
       apiKey
     });
     const updated = await getCompanyOutreachDetail(userId, leadId.data);
+    await bumpCacheVersion(detailNamespace(leadId.data), userId);
+    await bumpCacheVersion("contacts", userId);
     res.json({
       ...updated,
       discovered: people.slice(0, input.data.maxContacts).length,
@@ -227,6 +242,8 @@ export const findContactEmail: RequestHandler = async (req, res, next) => {
           primary: input.data.primary
         })
       : await findEmailForContact(userId, contactId.data);
+    await bumpCacheVersion(detailNamespace(leadId.data), userId);
+    await bumpCacheVersion("contacts", userId);
     const detail = await getCompanyOutreachDetail(userId, leadId.data);
     res.json({ contact: updated, detail });
   } catch (error) {
@@ -253,6 +270,8 @@ export const saveContactPhoneNumber: RequestHandler = async (req, res, next) => 
       contactId: contactId.data,
       phone: input.data.phone
     });
+    await bumpCacheVersion(detailNamespace(leadId.data), userId);
+    await bumpCacheVersion("contacts", userId);
     const detail = await getCompanyOutreachDetail(userId, leadId.data);
     res.json({ contact: updated, detail });
   } catch (error) {
@@ -362,13 +381,63 @@ export const sendContactEmail: RequestHandler = async (req, res, next) => {
       contactId: contactId.data,
       ...input.data
     });
+    await bumpCacheVersion(detailNamespace(leadId.data), req.session.userId!);
     res.status(201).json({
       message: result.message,
-      followUp: result.followUp
+      followUp: result.followUp,
+      recipients: result.recipients
     });
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Could not send this email."
+    });
+  }
+};
+
+const saveDraftSchema = z.object({
+  subject: z.string().trim().max(200).default(""),
+  body: z.string().trim().max(10_000).default(""),
+  followUpSubject: z.string().trim().max(200).optional().default(""),
+  followUpBody: z.string().trim().max(4_000).optional().default("")
+}).strict();
+
+/** Auto-save (or clear) the direct draft for one person. */
+export const saveContactDraft: RequestHandler = async (req, res, next) => {
+  try {
+    const leadId = idSchema.safeParse(param(req.params.leadId));
+    const contactId = idSchema.safeParse(param(req.params.contactId));
+    const input = saveDraftSchema.safeParse(req.body ?? {});
+    if (!leadId.success || !contactId.success || !input.success) {
+      res.status(400).json({ error: "Check the draft and try again." });
+      return;
+    }
+    const result = await saveDirectDraft({
+      userId: req.session.userId!,
+      leadId: leadId.data,
+      contactId: contactId.data,
+      ...input.data
+    });
+    res.json({ draft: result.draft });
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not save this draft."
+    });
+  }
+};
+
+/** Manually cancel a scheduled follow-up before it sends. */
+export const cancelContactFollowUp: RequestHandler = async (req, res, next) => {
+  try {
+    const followUpId = idSchema.safeParse(param(req.params.followUpId));
+    if (!followUpId.success) {
+      res.status(400).json({ error: "Check the follow-up and try again." });
+      return;
+    }
+    const result = await cancelFollowUp(req.session.userId!, followUpId.data);
+    res.json({ followUp: result });
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not cancel this follow-up."
     });
   }
 };
@@ -378,7 +447,13 @@ export const analyzeQuickPost: RequestHandler = async (req, res, next) => {
   try {
     const input = quickAnalyzeSchema.safeParse(req.body ?? {});
     if (!input.success) {
-      res.status(400).json({ error: "Paste at least a sentence or two from the post, then try again." });
+      const rawPostText = typeof req.body?.postText === "string" ? req.body.postText : "";
+      const tooLong = rawPostText.length > 20_000;
+      res.status(400).json({
+        error: tooLong
+          ? "That post is too long. Paste just the role description and the key details (up to ~20,000 characters)."
+          : "Paste at least a sentence or two from the post, then try again."
+      });
       return;
     }
     const analysis = await analyzePastedPost({
