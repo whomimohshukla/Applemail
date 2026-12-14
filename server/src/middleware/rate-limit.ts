@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import { rateLimit } from "express-rate-limit";
 import { RedisStore } from "rate-limit-redis";
-import { redis } from "../config/redis.js";
+import { cacheRedis, withTimeout } from "../config/redis.js";
 
 function isRedisReply(
   value: unknown
@@ -21,22 +21,46 @@ function createRateLimiter(
   message: string,
   skip?: (req: Request) => boolean
 ) {
+  const store = new RedisStore({
+    prefix: `applyemail:rate-limit:${prefix}:`,
+    sendCommand: async (...args) => {
+      // SCRIPT LOAD happens once when the store is constructed; give the
+      // initial connection room to finish. Per-request EVAL calls stay tight so
+      // an outage can never stall the middleware.
+      const isScriptLoad = String(args[0]).toUpperCase() === "SCRIPT";
+      const reply: unknown = await withTimeout(
+        cacheRedis.call(args[0]!, args.slice(1)),
+        isScriptLoad ? 3000 : 400,
+        "rate-limit command"
+      );
+      if (!isRedisReply(reply)) {
+        throw new Error("Redis returned an invalid rate-limit response.");
+      }
+      return reply;
+    }
+  });
+  // rate-limit-redis starts two SCRIPT LOAD calls in its constructor and keeps
+  // the raw promises; an unhandled rejection there would terminate the
+  // process during an outage. Store errors at request time are handled by
+  // `passOnStoreError` instead.
+  const scripts = store as unknown as {
+    incrementScriptSha?: Promise<unknown>;
+    getScriptSha?: Promise<unknown>;
+  };
+  void scripts.incrementScriptSha?.catch(() => {});
+  void scripts.getScriptSha?.catch(() => {});
+
   return rateLimit({
     windowMs,
     limit,
     skip,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    store: new RedisStore({
-      prefix: `applyemail:rate-limit:${prefix}:`,
-      sendCommand: async (...args) => {
-        const reply: unknown = await redis.call(args[0]!, args.slice(1));
-        if (!isRedisReply(reply)) {
-          throw new Error("Redis returned an invalid rate-limit response.");
-        }
-        return reply;
-      }
-    }),
+    // Redis is a sidecar here, not the app's source of truth: if it is down we
+    // would rather serve traffic without rate limiting than take every page
+    // down with it.
+    passOnStoreError: true,
+    store,
     handler: (_req, res) => {
       res.status(429).json({ error: message });
     }
@@ -46,7 +70,7 @@ function createRateLimiter(
 export const apiRateLimiter = createRateLimiter(
   "api",
   15 * 60 * 1000,
-  120,
+  600,
   "Too many requests. Please try again later.",
   (req) =>
     req.path === "/health" ||
