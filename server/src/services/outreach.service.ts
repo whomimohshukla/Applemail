@@ -24,8 +24,11 @@ import {
 } from "./gmail.service.js";
 import { readResumeAttachment } from "./resume-storage.service.js";
 import { renderPlainTextEmail, resumeSignatureLinks } from "./email-template.service.js";
-import { scheduleFollowUpOnce } from "./followup.service.js";
+import { FOLLOW_UP_STYLE_RULES, messageRecipientEmail, scheduleFollowUpOnce, shortenFollowUpBody } from "./followup.service.js";
 import { hasPremiumAccess } from "./subscription.service.js";
+import { bumpCacheVersion } from "./cache.service.js";
+import { companyDomainFromEmail, domainNameMatchesCompany, replaceSiblingDomains } from "./website-verify.service.js";
+import { NO_COMPANY_NAME } from "./company-identity.service.js";
 
 const discoveredPeopleSchema = z.object({
   people: z.array(z.object({
@@ -563,6 +566,7 @@ export async function saveDiscoveredContacts(input: {
     }
   }
 
+  await bumpCacheVersion("contacts", input.userId);
   return { emailsFound, warnings: [...new Set(warnings)] };
 }
 
@@ -712,7 +716,7 @@ export async function saveContactEmail(input: {
   }
 
   const primaryChanged = primary !== contact.email;
-  return prisma.contact.update({
+  const updated = await prisma.contact.update({
     where: { id: contact.id },
     data: {
       email: primary,
@@ -720,6 +724,8 @@ export async function saveContactEmail(input: {
       ...(primaryChanged ? { emailVerified: false, emailSource: "manual" } : {})
     }
   });
+  await bumpCacheVersion("contacts", input.userId);
+  return updated;
 }
 
 /**
@@ -744,13 +750,15 @@ export async function saveContactPhone(input: {
     throw new Error("Enter a valid phone number, including the country code if you have it.");
   }
 
-  return prisma.contact.update({
+  const updated = await prisma.contact.update({
     where: { id: contact.id },
     data: { phoneNumber: phone }
   });
+  await bumpCacheVersion("contacts", input.userId);
+  return updated;
 }
 
-const emptyLinks: ResumeLinks = { portfolio: "", github: "", linkedin: "", website: "" };
+const emptyLinks: ResumeLinks = { portfolio: "", github: "", linkedin: "", website: "", twitter: "", facebook: "", instagram: "", youtube: "", blog: "", medium: "", devto: "", dribbble: "", behance: "", codepen: "", stackoverflow: "", kaggle: "", leetcode: "" };
 
 function normalizeLink(value: string | null | undefined) {
   if (!value) return "";
@@ -815,6 +823,36 @@ export function extractResumeContact(profile: ResumeProfile, chunks: unknown): R
 
 function firstNameOf(fullName: string) {
   return splitName(fullName).firstName || fullName;
+}
+
+const GENERIC_RECIPIENT_TOKENS = new Set([
+  "contact", "contacts", "info", "information", "hello", "hi", "team", "teams",
+  "careers", "career", "jobs", "job", "hiring", "hr", "human", "resources",
+  "talent", "recruiting", "recruitment", "recruiter", "support", "help",
+  "admin", "office", "sales", "inbox", "mail", "email", "general",
+  "enquiries", "inquiries", "greeting", "greetings", "namaste", "dear",
+  "sir", "madam", "people", "culture", "connect", "noreply", "no-reply",
+  "webmaster", "postmaster"
+]);
+
+/**
+ * The recipient's usable first name for greetings. Generic mailboxes
+ * (contact@, careers@, hr@, info@…) and names derived from them have no
+ * person to greet — callers must say "Hello," instead of "Hi Contact,".
+ */
+export function recipientFirstName(fullName: string | null | undefined): string | null {
+  const raw = splitName(fullName ?? "").firstName.trim();
+  const token = raw.split(/[^A-Za-z'-]/)[0] ?? "";
+  if (token.length < 2) return null;
+  if (GENERIC_RECIPIENT_TOKENS.has(token.toLowerCase())) return null;
+  return token === token.toUpperCase()
+    ? token.charAt(0).toUpperCase() + token.slice(1).toLowerCase()
+    : token;
+}
+
+export function recipientGreeting(fullName: string | null | undefined): string {
+  const firstName = recipientFirstName(fullName);
+  return firstName ? `Hi ${firstName},` : "Hello,";
 }
 
 function countWords(value: string) {
@@ -892,8 +930,8 @@ export function fixCandidateEmployerCity(text: string, cities: EmployerCity[]): 
 function ensureLinkLines(body: string, links: Array<{ label: string; url: string }>): string {
   const seenUrls = new Set<string>();
   const lines = body.split("\n").filter((line) => {
-    if (/^\s*(portfolio|github|linkedin|website|blog|twitter|x)\s*:\s*$/i.test(line)) return false;
-    const labeled = /^\s*(portfolio|github|linkedin|website|blog|twitter|x)\s*:\s*(https?:\/\/\S+)/i.exec(line);
+    if (/^\s*(portfolio|github|linkedin|website|blog|twitter|x|facebook|instagram|youtube|medium|dev\.to|dribbble|behance|codepen|stack overflow|stackoverflow|kaggle|leetcode)\s*:\s*$/i.test(line)) return false;
+    const labeled = /^\s*(portfolio|github|linkedin|website|blog|twitter|x|facebook|instagram|youtube|medium|dev\.to|dribbble|behance|codepen|stack overflow|stackoverflow|kaggle|leetcode)\s*:\s*(https?:\/\/\S+)/i.exec(line);
     if (labeled) {
       if (seenUrls.has(labeled[2])) return false;
       seenUrls.add(labeled[2]);
@@ -922,7 +960,7 @@ function ensureLinkLines(body: string, links: Array<{ label: string; url: string
   return text;
 }
 
-const CONTACT_LINE_PATTERN = /^\s*(email|phone|github|linkedin|portfolio|website)\s*:/i;
+const CONTACT_LINE_PATTERN = /^\s*(email|phone|github|linkedin|portfolio|website|blog|twitter|x|facebook|instagram|youtube|medium|dev\.to|dribbble|behance|codepen|stack overflow|stackoverflow|kaggle|leetcode)\s*:/i;
 // Matches a closing phrase whether it stands alone ("Best regards,") or is
 // glued to the name/role on the same line ("Best regards, Mimoh Shukla
 // Founding Full Stack Engineer") — the inline form used to survive the
@@ -1043,12 +1081,24 @@ const linkLabelCanonical: Record<string, string> = {
   blog: "Blog",
   twitter: "Twitter",
   x: "X",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  medium: "Medium",
+  "dev.to": "Dev.to",
+  dribbble: "Dribbble",
+  behance: "Behance",
+  codepen: "CodePen",
+  "stack overflow": "Stack Overflow",
+  stackoverflow: "Stack Overflow",
+  kaggle: "Kaggle",
+  leetcode: "LeetCode",
 };
 
 function linksFromBody(body: string): Array<{ label: string; url: string }> {
   const out: Array<{ label: string; url: string }> = [];
   for (const line of body.split("\n")) {
-    const match = /^\s*(portfolio|github|linkedin|website|blog|twitter|x)\s*:\s*(https?:\/\/\S+)/i.exec(line.trim());
+    const match = /^\s*(portfolio|github|linkedin|website|blog|twitter|x|facebook|instagram|youtube|medium|dev\.to|dribbble|behance|codepen|stack overflow|stackoverflow|kaggle|leetcode)\s*:\s*(https?:\/\/\S+)/i.exec(line.trim());
     if (!match) continue;
     const label = linkLabelCanonical[match[1]!.toLowerCase()] ?? match[1]!;
     if (!out.some((link) => link.url === match[2])) out.push({ label, url: match[2]! });
@@ -1085,7 +1135,7 @@ function ensureResumeAndThanks(
   }
   const thanksSentence = !hasThanks
     ? options.mode === "draft"
-      ? `Thanks for your time, ${options.firstName}.`
+      ? (options.firstName ? `Thanks for your time, ${options.firstName}.` : "Thanks for your time.")
       : options.originalBody
         ? (options.originalBody
             .split("\n")
@@ -1110,6 +1160,103 @@ function ensureResumeAndThanks(
   if (insertAt > 0 && arr[insertAt - 1]!.trim() !== "") insert.unshift("");
   arr.splice(insertAt, 0, ...insert);
   return arr.join("\n");
+}
+
+const RAW_PARAGRAPH_ANCHORS = [
+  "I am currently", "I'm currently", "I currently work", "I work as",
+  "As a founding", "As a senior engineer", "As an experienced engineer",
+  "Owning the", "Owning features", "Owning the product",
+  "I am particularly drawn", "I am particularly interested", "I am particularly excited",
+  "I work remotely and would be happy",
+  "I would welcome a", "I would welcome the", "I would welcome an",
+  "I've attached my resume", "I have attached my resume", "My resume is attached",
+  "Please find my resume attached", "Please find attached my resume", "Please see my resume attached"
+];
+
+/**
+ * Deterministic "raw hand-written" layout for the main email body. Models
+ * sometimes return one collapsed wall of text (bullets inline, no paragraph
+ * breaks); this restores the format the user writes by hand — greeting on
+ * its own line, blank line between paragraphs, "My experience includes:"
+ * followed by one bullet per line, resume/thanks lines as their own
+ * paragraphs, then the rebuilt signature block. Idempotent on bodies that
+ * are already well formatted.
+ */
+export function formatRawEmailBody(body: string, options: { greeting: string; thanksLine: string }): string {
+  const source = body.replace(/\r\n/g, "\n").trim();
+  if (!source) return source;
+
+  // Detach the signature so only the message content is reflowed.
+  const sourceLines = source.split("\n");
+  let closingIndex = -1;
+  for (let i = sourceLines.length - 1; i >= 0; i--) {
+    if (SIGNATURE_CLOSING_PATTERN.test((sourceLines[i] ?? "").trim())) { closingIndex = i; break; }
+  }
+  let content = source;
+  let signature = "";
+  if (closingIndex > 0) {
+    content = sourceLines.slice(0, closingIndex).join("\n");
+    signature = sourceLines.slice(closingIndex).map((line) => line.trim()).filter(Boolean).join("\n");
+  }
+
+  // Strip whatever greeting the model used (possibly glued to sentence 1).
+  const contentLines = content.split("\n");
+  const firstLineIndex = contentLines.findIndex((line) => line.trim() !== "");
+  if (firstLineIndex >= 0 && /^\s*(hi|hello|dear|namaste|good\s+(morning|afternoon|evening))\b/i.test(contentLines[firstLineIndex]!)) {
+    const line = contentLines[firstLineIndex]!;
+    const commaIndex = line.indexOf(",");
+    const rest = commaIndex >= 0 ? line.slice(commaIndex + 1).trim() : "";
+    contentLines.splice(firstLineIndex, 1, ...(rest ? [rest] : []));
+    content = contentLines.join("\n");
+  }
+
+  let text = content;
+  // Canonical thanks line (also fixes "Thanks for your time, Contact.").
+  text = text.replace(/Thanks for your time,[^\n.]*\.?/gi, options.thanksLine);
+  text = text.replace(/Thanks for your time(?!\s*,)\s*\.?/gi, options.thanksLine);
+  // Normalise bullet markers, then put every inline bullet on its own line.
+  text = text.replace(/(^|[\s:])•\s*/g, "$1- ");
+  text = text.replace(/\s+(?=- [A-Z("])/g, "\n");
+  // The experience intro always stands alone, right before its bullets.
+  // Consume surrounding whitespace INCLUDING newlines, or a blank line
+  // ends up stranded between the intro and the first bullet.
+  text = text.replace(/\s*(My experience includes:)\s*/gi, "\n\n$1\n");
+  // Restore paragraph breaks before the spec's anchor sentences when the
+  // model glued them onto the previous paragraph.
+  for (const anchor of RAW_PARAGRAPH_ANCHORS) {
+    text = text.replace(
+      new RegExp(`([.!?])\\s+(?=${escapeRegExp(anchor)})`, "gi"),
+      "$1\n\n"
+    );
+  }
+  text = text.replace(new RegExp(`([.!?])\\s+(?=(${escapeRegExp(options.thanksLine.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&"))}))`, "gi"), "$1\n\n");
+
+  // Rebuild paragraphs: wrapped lines rejoin with a space, bullet lines
+  // stay one-per-line, and a trailing intro line stays glued to its bullets.
+  const blocks: string[] = [];
+  for (const paragraph of text.split(/\n{2,}/)) {
+    const lines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (lines.length === 0) continue;
+    const firstBullet = lines.findIndex((line) => line.startsWith("- "));
+    if (firstBullet === -1) {
+      blocks.push(lines.join(" "));
+      continue;
+    }
+    const pre = lines.slice(0, firstBullet).join(" ");
+    const bullets = lines.slice(firstBullet).filter((line) => line.startsWith("- "));
+    const post = lines.slice(firstBullet).filter((line) => !line.startsWith("- ")).join(" ");
+    if (pre && /:$/.test(pre) && bullets.length > 0) {
+      // "My experience includes:" stays glued directly above its bullets.
+      blocks.push(`${pre}\n${bullets.join("\n")}`);
+    } else {
+      if (pre) blocks.push(pre);
+      if (bullets.length > 0) blocks.push(bullets.join("\n"));
+    }
+    if (post) blocks.push(post);
+  }
+
+  const formatted = [options.greeting, ...blocks].filter(Boolean).join("\n\n").trim();
+  return signature ? `${formatted}\n\n${signature}` : formatted;
 }
 
 function employerCityRule(cities: EmployerCity[]): string {
@@ -1211,6 +1358,8 @@ async function runReviewPasses(
     maxBodyWords?: number | null;
     mode: "draft" | "polish";
     employerCities: EmployerCity[];
+    /** Usable recipient first name, or null for a generic mailbox (contact@…). */
+    firstName?: string | null;
   }
 ): Promise<EmailDraftLike> {
   let current = options.current;
@@ -1218,23 +1367,26 @@ async function runReviewPasses(
   while (pass < 2 || (options.maxBodyWords && countWords(current.body) > options.maxBodyWords && pass < 6)) {
     pass += 1;
     const reviewed = await model.invoke([
-      `You are a senior editor doing review pass ${pass} on a cold outreach email to a named person at a named company. Check the draft against every rule below, FIX all violations, and return the corrected final JSON. Do not explain; output only the corrected fields.`,
+      `You are a senior editor doing review pass ${pass} on a cold outreach email to a named person${options.mode === "draft" ? " (and, when supplied, a named company)" : ""}. Check the draft against every rule below, FIX all violations, and return the corrected final JSON. Do not explain; output only the corrected fields.`,
       [
         "REVIEW CHECKLIST — fix every violation:",
         "- FACTS: every claim must be supported by the SOURCE OF TRUTH below. No invented employers, titles, dates, metrics, technologies, mutual connections, funding, headcount, customers or news. If a metric is not in the source, delete it.",
+        "- RESUME-LED, NOT POST-PARAPHRASE: the post says what they need, the resume proves why this candidate. The opening and second paragraph must contain concrete resume evidence (named project/system/technology/outcome from SOURCE OF TRUTH) mapped to the post's ask, and the bullets must be the resume items matching this post, most relevant first. Rewrite any paragraph that merely restates the post/company description or lists generic capabilities ('strong full-stack skills', 'experience with modern frameworks') without resume specifics; drop resume areas irrelevant to this post.",
+        "- COMPANY DOMAIN: the company is defined by the supplied name and its exact domain. Never change the TLD, never name or link a different website for this company, and never borrow facts from a same-name company on another domain. If the source gives a domain, that domain is the only correct one.",
         `- LOCATION: ${employerCityRule(options.employerCities) || "The candidate works remotely; never invent a home city."}`,
         "- VOICE: first person, natural, no hype, no empty flattery, no repetition, and never repeat the candidate's job title twice in one sentence.",
-        "- STRUCTURE (draft mode): greeting uses the recipient's first name; researched company opening; current role/company paragraph; `My experience includes:` bullets with concrete resume-backed capabilities; one ownership paragraph; one company-specific engineering-challenge paragraph; one low-pressure ask; then the sign-off block (see LINKS). (polish mode): preserve the original greeting, facts, company hook, ask and sign-off — including its Email/Phone/link lines — exactly in substance; improve only wording/flow.",
-        "- LINKS: the signature block (and nowhere else in the body) must contain `Best regards,` alone on its line, then the full name, the current role, then, in this order, `Email: …` and `Phone: …` lines (only when supplied) and one `Label: URL` line per supplied link (GitHub, LinkedIn, Portfolio, Website) — each exactly once, on its own line, URLs character-for-character, none invented. (polish mode: every contact/link line in the original must survive character-for-character in the signature.)",
-        "- FOLLOW-UP: 2-3 sentences only, completely different wording from the main email (never copy its sentences or bullets), references the earlier note, at most one brief company/person-specific detail, ends with the single low-pressure ask. No resume/CV/attachment mention, no links, no sign-off block.",
+        "- ENGINE-INVENTED CONTEXT: if SOURCE OF TRUTH has no company description or evidence, delete every company claim and keep the opening anchored to the post's role/ask and the candidate's fit. Never substitute a different company or domain.",
+        `- STRUCTURE (draft mode): greeting is exactly \`${options.firstName ? `Hi ${options.firstName},` : "Hello,"}\` on its own line (never greet a generic mailbox word like Contact/Careers/HR as if it were a name); an opening grounded in the post (with a researched company detail only when supplied); current role/company paragraph; \`My experience includes:\` bullets with concrete resume-backed capabilities; one ownership paragraph; one company-specific engineering-challenge paragraph only when facts exist; one low-pressure ask; then the sign-off block (see LINKS). Raw format: blank line between paragraphs, each bullet on its own line, never one collapsed wall of text. (polish mode): preserve the facts, company hook, ask and sign-off — including its Email/Phone/link lines — exactly in substance; improve only wording/flow${options.firstName ? "" : ", except a wrong generic-mailbox greeting/thanks must be corrected to plain Hello, / Thanks for your time."}.`,
+        "- LINKS: the signature block (and nowhere else in the body) must contain `Best regards,` alone on its line, then the full name, the current role, then, in this order, `Email: …` and `Phone: …` lines (only when supplied) and one `Label: URL` line for EVERY supplied link (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) — each exactly once, on its own line, URLs character-for-character, none invented, none dropped. (polish mode: every contact/link line in the original must survive character-for-character in the signature.)",
+        `- FOLLOW-UP (enforce strictly${options.mode === "polish" ? "; in polish mode shortening/rewriting the follow-up to this style is REQUIRED even when the original was long — that is not a substance change" : ""}):\n${FOLLOW_UP_STYLE_RULES}\nRewrite it from scratch if it exceeds 50 words or 3 sentences, re-sells the candidate, repeats the main email, or contains any banned phrase.`,
         `- SUBJECT: ${SUBJECT_RULES} Reject and rewrite any subject that is generic, title-only, or themed around the candidate's current industry instead of this company's industry.`,
         options.maxBodyWords
           ? `- LENGTH (hard limit): body must be at most ${options.maxBodyWords} words. Currently ${countWords(current.body)} words. Cut filler, merge overlapping bullets and shorten sentences until within the limit — without dropping facts, links or the sign-off.`
           : "- LENGTH: body should be roughly 280-400 words; never exceed 450.",
         options.mode === "draft"
-          ? "- COVER LETTER: a complete formal letter (260-380 words) that is NOT a copy of the email body, ending `Sincerely,` + full name + current role + Email/Phone/GitHub/LinkedIn/Portfolio lines (only for supplied values). In the email body, keep the natural sentence noting the resume is attached and the line `Thanks for your time, {first name}.` immediately before the sign-off."
+          ? `- COVER LETTER: a complete formal letter (260-380 words) that is NOT a copy of the email body, ending \`Sincerely,\` + full name + current role + Email/Phone/GitHub/LinkedIn/Portfolio lines (only for supplied values). In the email body, keep the natural sentence noting the resume is attached and the line \`${options.firstName ? `Thanks for your time, ${options.firstName}.` : "Thanks for your time."}\` immediately before the sign-off.`
           : "- COVER LETTER: leave empty.",
-        "- FORMAT: plain text only, no markdown bold/headings, no emojis, no placeholders like {first name}.",
+        "- FORMAT: plain text only, no markdown bold/headings, no emojis, no placeholders like {first name}. Raw hand-written layout: greeting line, blank line, short paragraphs separated by blank lines, `My experience includes:` then one `- ` bullet per line, blank line, resume/thanks lines, blank line, sign-off lines. Never collapse bullets or paragraphs onto one line.",
       ].join("\n"),
       `SOURCE OF TRUTH:\n${options.sourceOfTruth}`,
       `CURRENT DRAFT UNDER REVIEW:\n${JSON.stringify(current)}`,
@@ -1276,8 +1428,8 @@ export async function generateOutreachEmail(input: {
   const profile = resume.profile as unknown as ResumeProfile;
   const links = extractResumeLinks(profile, resume.chunks);
   const contactInfo = extractResumeContact(profile, resume.chunks);
-  const evidence = Array.isArray(lead.evidence)
-    ? (lead.evidence as Array<{ title?: string; content?: string }>).slice(0, 4)
+  const rawEvidence = Array.isArray(lead.evidence)
+    ? (lead.evidence as Array<{ title?: string; url?: string; content?: string }>)
     : [];
   const resumeExcerpt = Array.isArray(resume.chunks) && typeof resume.chunks[0] === "string"
     ? resume.chunks[0].slice(0, 6_000)
@@ -1302,6 +1454,52 @@ export async function generateOutreachEmail(input: {
     facebookUrl: contactSocialsSource?.facebookUrl ?? null
   };
   const position = contact.position ?? "";
+  // Greeting identity: a real person gets "Hi {first name},"; a generic
+  // mailbox (contact@/careers@/hr@…) gets a plain "Hello," — never the
+  // local-part word dressed up as a name ("Hi Contact,").
+  const usableFirstName = recipientFirstName(contact.fullName);
+  const greetingLine = usableFirstName ? `Hi ${usableFirstName},` : "Hello,";
+  const thanksLine = usableFirstName ? `Thanks for your time, ${usableFirstName}.` : "Thanks for your time.";
+  const recipientDisplayName = usableFirstName ? contact.fullName : "the hiring team";
+  const hasNamedCompany = lead.name.trim() !== NO_COMPANY_NAME;
+  // Company identity is the stored website domain, unless the recipient's own
+  // address is on a domain that names this company — then that address wins
+  // (a stale research website must not turn taurgo.in into taurgo.com).
+  const emailDomain = companyDomainFromEmail(contact.email);
+  const leadDomain = lead.website ? registrableDomain(lead.website) : null;
+  const recipientDomain = hasNamedCompany && emailDomain && domainNameMatchesCompany(emailDomain, lead.name)
+    ? emailDomain
+    : leadDomain;
+  // If the recipient's own domain names this company but the stored website is
+  // a different domain, the stored description and evidence belong to a
+  // same-name company elsewhere. Drop them: no company context is better than
+  // the wrong company, so the email relies on the post and resume only.
+  const identityMismatch = Boolean(
+    recipientDomain && leadDomain && recipientDomain !== leadDomain && emailDomain === recipientDomain
+  );
+  const canUseCompanyFacts = hasNamedCompany && !identityMismatch;
+  const companyFacts = canUseCompanyFacts
+    ? {
+        description: lead.description,
+        industry: lead.industry,
+        location: lead.location,
+        teamSize: lead.teamSize,
+        remoteFriendly: lead.remoteFriendly,
+        fitReason: lead.fitReason
+      }
+    : { description: null, industry: null, location: null, teamSize: null, remoteFriendly: null, fitReason: null };
+  const evidence = rawEvidence
+    .filter((item) => canUseCompanyFacts
+      ? true
+      : identityMismatch && Boolean(item.url && registrableDomain(item.url) === recipientDomain))
+    .slice(0, 4);
+  const companyForPrompt = {
+    name: hasNamedCompany ? lead.name : "",
+    website: identityMismatch && recipientDomain ? `https://${recipientDomain}` : (canUseCompanyFacts ? lead.website : null),
+    domain: recipientDomain,
+    ...companyFacts,
+    evidence
+  };
   const roleType = /recruit|talent|people|hr/i.test(position)
     ? "recruiter or people/talent lead"
     : /founder|ceo|cto|coo|owner|partner/i.test(position)
@@ -1322,36 +1520,40 @@ export async function generateOutreachEmail(input: {
     "You are an expert career writer. You write genuinely personal, high-converting cold emails and formal cover letters for one specific candidate.",
     "Write in the candidate's first-person voice. Every response must be unique: derive the hook, the examples, the structure and the wording from this exact company, this exact person, this exact resume and this exact search intent. Never produce generic template copy.",
     "Ground every claim in the supplied resume/profile. Never invent employers, titles, dates, metrics, technologies, mutual connections, or company facts. If a metric is not in the resume, do not add one.",
+    "CONTEXT PRIORITY (critical): the post/company context says WHAT they need; the RESUME is the proof of why this candidate. Build the email resume-first: map each requirement in the post to the candidate's specific resume evidence (named projects, systems, technologies and outcomes from the resume excerpt), and lead with that proof. Never merely paraphrase the post or company description back as filler, and never fill space with generic capability claims the resume does not substantiate. If a resume area is irrelevant to this post, drop it — relevance beats completeness.",
     "Company facts must come only from the supplied company description, fitReason and evidence excerpts. Do not assert funding, headcount, customers, roadmap or recent news unless the evidence states it.",
+    "COMPANY IDENTITY: a company is its name AND its exact website domain. Many unrelated companies share a name on different domains/TLDs (for example one on .in and another on .com); they are different companies. Never mention, link or imply a domain other than the supplied company website and the candidate's own links. Never swap one TLD for another, and if the supplied evidence is thin, write from the post and resume instead of guessing a website.",
     locationRule,
     "Adapt to the recipient's role: recruiters care about role fit and availability; founders/CTOs care about what the candidate can build; product leaders care about product and user impact; engineering leaders care about systems and delivery.",
     "",
     "EMAIL BODY — plain text, no markdown formatting, no placeholders:",
-    "- Begin with `Hi {first name},` using the recipient's first name.",
-    "- Opening (2-3 sentences): name the company, show you understood what they build, and name one specific thing about their approach that genuinely caught your attention. Use the evidence, never empty flattery.",
+    `- Begin with exactly \`${greetingLine}\` on its own line${usableFirstName ? "" : " (the address is a generic mailbox like contact@ — never turn the local-part word into a name)"}.`,
+    "- Opening (2-3 sentences): name the specific post/role/need in one clause, then immediately connect it to the candidate's ONE most relevant piece of resume evidence (a named project, system or outcome that matches that need). Weave in one evidence-backed company detail only if supplied. If company facts are empty, ground the opening in the post's ask + that resume proof — never invent company facts and never just restate the post.",
+    "COMPANY CONTEXT IS OPTIONAL: when the supplied company facts are thin or empty, write the strongest email the post and resume support without company context. Never fill that gap with generic flattery, and never borrow facts or a domain from a same-name company.",
     "- Second paragraph (2-3 sentences): who the candidate is now, current/most recent role and company, what that company does, and the breadth of their work (frontend, backend, databases, production).",
-    "- Then the line `My experience includes:` followed by 5-6 bullet points starting with `- `. Each bullet is one concrete capability backed by the resume: full-stack apps, APIs and databases, AI integrations, automation/reporting, auth/caching/performance, cloud/deployment. Quantify only when the resume quantifies.",
+    "- Then the line `My experience includes:` followed by 5-6 bullet points starting with `- `. Choose the resume items that match THIS post's requirements, most relevant first, dropping resume areas this post doesn't need. Each bullet names a concrete thing the candidate built/shipped (project or system + technology + outcome where the resume gives one) — never generic filler like 'strong full-stack skills'. Quantify only when the resume quantifies.",
     "- One short paragraph on what ownership at the current company taught the candidate across the product lifecycle.",
-    "- One company-specific paragraph: the engineering challenge that is interesting there (APIs, structured data, validation, security, developer tooling, AI reliability). Assert only what the evidence supports.",
+    "- One company-specific paragraph only when the evidence supports it: name the engineering challenge that is interesting there (APIs, structured data, validation, security, developer tooling, AI reliability). If the evidence is thin, omit this paragraph rather than inventing company context.",
     "- If the company evidence names a specific open role, reference that exact role naturally; otherwise keep it generic.",
     "- One low-pressure ask: explore contributing as an early-stage full-stack/backend engineer, or a short conversation.",
     "- Say it once: do not restate interest or the ask in a second sentence (no 'I am very interested…' followed by another 'I would love to…' line). The ask is the single closing statement before the resume note and thanks.",
     "- Location/remote note: the candidate works remotely — NEVER name a home city for the candidate (see the LOCATION RULE above; an employer's city in the resume is not the candidate's home). If a remote note fits because the company is elsewhere, use exactly one short sentence such as: 'I work remotely and would be happy to discuss whether remote collaboration could work.' Omit it otherwise.",
     "- Do NOT put link or contact lines anywhere in the body — they belong only in the sign-off block below.",
     "- One natural sentence saying the resume is attached.",
-    "- `Thanks for your time, {first name}.`",
-    "- Sign off exactly as separate lines: `Best regards,` then the candidate's full name on its own line, the current role on its own line, then `Email: ...`, `Phone: ...`, `GitHub: ...`, `LinkedIn: ...`, `Portfolio: ...` lines using ONLY the supplied candidate contact values (omit a line only when its value is empty). Never put the name or role on the same line as `Best regards,`.",
+    `- Exactly \`${thanksLine}\` on its own line immediately before the sign-off (no name after it for generic mailboxes).`,
+    "- Sign off exactly as separate lines: `Best regards,` then the candidate's full name on its own line, the current role on its own line, then `Email: ...`, `Phone: ...`, and EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) using ONLY the supplied candidate contact values, character-for-character (omit a line only when its value is empty — never drop a supplied link). Never put the name or role on the same line as `Best regards,`.",
+    "FORMAT (raw, hand-written): real blank lines between paragraphs; the `My experience includes:` line stands alone and each `- ` bullet is on its OWN line; resume sentence, thanks line and sign-off each on their own lines. Never write the body as one collapsed paragraph with inline bullets.",
     "Aim for 280-400 words in the body. Never exceed 450 words. No emojis, no markdown headings, no bold, no tables.",
     "",
     SUBJECT_RULES,
     "",
     "COVER LETTER — plain text, more formal than the email, 260-380 words:",
-    "- Greeting: `Dear {recipient full name},`",
-    "- 3-4 paragraphs covering the role/company the candidate is pursuing, a concise professional summary, 2-3 strongest evidence-backed achievements, why this company specifically, and a closing ask that notes the attachments.",
-    "- Finish with `Sincerely,` then the candidate's full name, current role, and Email/Phone/GitHub/LinkedIn/Portfolio lines (only for supplied values).",
+    `- Greeting: \`Dear ${usableFirstName ? contact.fullName : "Hiring Team"},\``,
+    "- 3-4 paragraphs covering the role/company the candidate is pursuing, a concise professional summary, 2-3 strongest evidence-backed achievements, why this role and company specifically (grounded in the post; omit invented company facts), and a closing ask that notes the attachments.",
+    "- Finish with `Sincerely,` then the candidate's full name, current role, and Email/Phone plus EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube — only for supplied values, never drop one).",
     "- It must be a complete, ready-to-send attachment, not a copy of the email body.",
     "",
-    "FOLLOW-UP — a short plain-text nudge, 2-3 sentences total (roughly 40-70 words), and completely different from the email above: never copy or closely repeat any sentence, bullet or paragraph from the main email, and never restate the experience list. It must only: (1) politely reference the previous note to this person at this company, (2) add at most one brief new detail tied to this company or person, and (3) end with a single low-pressure ask for a brief reply or a few minutes to talk — the same ask as the original email, nothing more. Begin with `Hi {first name},`. Do NOT mention the resume, CV, attachments or cover letter (nothing is attached to a follow-up). Do NOT repeat any links — no Portfolio/GitHub/LinkedIn lines. No bullets and no sign-off block; the system appends the sender's name and headline. No 'just bumping this', no guilt, no pressure.",
+    `FOLLOW-UP — plain text, completely different wording from the email above:\n${FOLLOW_UP_STYLE_RULES}`,
     "",
     `Variation id (use it only to vary phrasing; never print it): ${variationSeed}`,
     `Candidate profile: ${JSON.stringify({
@@ -1370,20 +1572,11 @@ export async function generateOutreachEmail(input: {
     })}`,
     `Candidate contact details for the sign-off (use exactly these values): ${JSON.stringify({ email: contactInfo.email, phone: contactInfo.phone, currentRole: contactInfo.currentRole, links })}`,
     `Resume excerpt (source of truth for achievements and wording): ${resumeExcerpt}`,
-    `Company: ${JSON.stringify({
-      name: lead.name,
-      website: lead.website,
-      description: lead.description,
-      industry: lead.industry,
-      location: lead.location,
-      teamSize: lead.teamSize,
-      remoteFriendly: lead.remoteFriendly,
-      fitReason: lead.fitReason,
-      evidence
-    })}`,
+    `Company: ${JSON.stringify(companyForPrompt)}`,
     `Person being emailed: ${JSON.stringify({
-      fullName: contact.fullName,
-      firstName: firstNameOf(contact.fullName),
+      fullName: recipientDisplayName,
+      firstName: usableFirstName ?? "",
+      greeting: greetingLine,
       position,
       roleType,
       reason: contactReason,
@@ -1405,6 +1598,7 @@ export async function generateOutreachEmail(input: {
   const reviewed = await runReviewPasses(model as unknown as StructuredDraftModel, {
     mode: "draft",
     employerCities,
+    firstName: usableFirstName,
     maxBodyWords: 450,
     current: {
       subject: draft.subject ?? "",
@@ -1427,19 +1621,11 @@ export async function generateOutreachEmail(input: {
       })}`,
       `Candidate contact block for the sign-off (Email/Phone/GitHub/LinkedIn/Portfolio — each exactly once, only in the signature): ${JSON.stringify({ email: contactInfo.email, phone: contactInfo.phone, links })}`,
       `Resume excerpt (source of truth):\n${resumeExcerpt}`,
-      `Company: ${JSON.stringify({
-        name: lead.name,
-        website: lead.website,
-        description: lead.description,
-        industry: lead.industry,
-        location: lead.location,
-        remoteFriendly: lead.remoteFriendly,
-        fitReason: lead.fitReason,
-        evidence
-      })}`,
+      `Company: ${JSON.stringify(companyForPrompt)}`,
       `Person being emailed: ${JSON.stringify({
-        fullName: contact.fullName,
-        firstName: firstNameOf(contact.fullName),
+        fullName: recipientDisplayName,
+        firstName: usableFirstName ?? "",
+        greeting: greetingLine,
         position,
         roleType,
         reason: contactReason
@@ -1450,25 +1636,39 @@ export async function generateOutreachEmail(input: {
   });
 
   const subjectFixed = await ensureSubjectQuality(model as unknown as StructuredDraftModel, reviewed, {
-    target: { name: lead.name, industry: lead.industry, description: lead.description },
-    personLine: `Person being emailed: ${contact.fullName} (${position || "senior team member"}) at ${lead.name}.`,
+    target: { name: companyForPrompt.name, industry: companyFacts.industry, description: companyFacts.description },
+    personLine: companyForPrompt.name
+      ? `Person being emailed: ${recipientDisplayName} (${position || "senior team member"}) at ${companyForPrompt.name}. Recipient greeting: ${greetingLine}`
+      : `Person being emailed: ${recipientDisplayName} (${position || "senior team member"}). Recipient greeting: ${greetingLine}`,
     candidateLine: `Candidate: ${profile.fullName} — ${profile.headline}; roles: ${(profile.roles ?? []).join(", ")}; search intent: ${research.prompt || "Reach out about a relevant role or conversation."}`
   });
 
+  // Deterministic guard for the highest-risk identity error: no draft may
+  // mention a sibling domain of the company (taurgo.com when the recipient is
+  // at taurgo.in). Same-core TLD swaps are always a different company.
+  const clean = (value: string) => replaceSiblingDomains(value, recipientDomain);
+
   return {
-    subject: subjectFixed.subject,
-    body: ensureResumeAndThanks(
-      normalizeSignatureBlock(
-        ensureLinkLines(fixCandidateEmployerCity(reviewed.body, employerCities), []),
-        profile.fullName,
-        contactInfo.currentRole,
-        { email: contactInfo.email, phone: contactInfo.phone, links: resumeSignatureLinks(contactInfo.links) }
+    subject: clean(subjectFixed.subject),
+    body: clean(formatRawEmailBody(
+      ensureResumeAndThanks(
+        normalizeSignatureBlock(
+          ensureLinkLines(fixCandidateEmployerCity(reviewed.body, employerCities), []),
+          profile.fullName,
+          contactInfo.currentRole,
+          { email: contactInfo.email, phone: contactInfo.phone, links: resumeSignatureLinks(contactInfo.links) }
+        ),
+        { firstName: usableFirstName ?? "", mode: "draft" }
       ),
-      { firstName: firstNameOf(contact.fullName), mode: "draft" }
-    ),
-    coverLetter: ensureLinkLines(fixCandidateEmployerCity(reviewed.coverLetter?.trim() || reviewed.body, employerCities), []),
-    followUpSubject: reviewed.followUpSubject,
-    followUpBody: fixCandidateEmployerCity(reviewed.followUpBody, employerCities)
+      { greeting: greetingLine, thanksLine }
+    )),
+    coverLetter: clean(ensureLinkLines(fixCandidateEmployerCity(reviewed.coverLetter?.trim() || reviewed.body, employerCities), [])),
+    followUpSubject: clean(reviewed.followUpSubject),
+    // Hard length guard: a generated follow-up is never sent long.
+    followUpBody: clean(shortenFollowUpBody(
+      fixCandidateEmployerCity(reviewed.followUpBody, employerCities),
+      usableFirstName ?? ""
+    ))
   };
 }
 
@@ -1527,6 +1727,23 @@ export async function polishOutreachEmail(input: {
   const employerCities = employerLocationCities(resumeExcerpt, resumeProfile?.location);
   const locationRule = employerCityRule(employerCities);
 
+  const hasNamedCompany = lead.name.trim() !== NO_COMPANY_NAME;
+  const companyNameForPrompt = hasNamedCompany ? lead.name : "";
+  const usableFirstName = recipientFirstName(contact.fullName);
+  const greetingLine = usableFirstName ? `Hi ${usableFirstName},` : "Hello,";
+  const thanksLine = usableFirstName ? `Thanks for your time, ${usableFirstName}.` : "Thanks for your time.";
+  const recipientDisplayName = usableFirstName ? contact.fullName : "the hiring team";
+  // Same identity rule as drafting: the recipient's address must not be
+  // described with a same-name company's facts from another domain.
+  const emailDomain = companyDomainFromEmail(contact.email);
+  const leadDomain = lead.website ? registrableDomain(lead.website) : null;
+  const recipientDomain = hasNamedCompany && emailDomain && domainNameMatchesCompany(emailDomain, lead.name)
+    ? emailDomain
+    : leadDomain;
+  const identityMismatch = Boolean(
+    recipientDomain && leadDomain && recipientDomain !== leadDomain && emailDomain === recipientDomain
+  );
+
   const originalWords = countWords(input.body);
   const targetWords = input.length === "much-shorter"
     ? Math.max(40, Math.round(originalWords * 0.6))
@@ -1553,10 +1770,10 @@ export async function polishOutreachEmail(input: {
     `TONE: ${polishToneInstructions[input.tone]}`,
     `LENGTH: ${polishLengthInstruction(input.length, originalWords, targetWords, maxBodyWords)}`,
     "Also fix grammar, awkward phrasing, repetition and overly long sentences. Keep plain text only: no markdown bold/headings in the body, bullets stay as `- ` lines. Keep the first-person voice.",
-    "Polish the follow-up in the same tone, keeping it a short 2-3 sentence nudge that is completely different from the main email: reference the earlier note, add at most one brief company/person-specific detail, and end with the single low-pressure ask. Remove any mention of the resume/attachments and any repeated Portfolio/GitHub/LinkedIn link lines from the follow-up. Improve the subject if it is vague, generic, or themed around the candidate's current industry instead of this company's industry — rewrite it under 9 words, specific to this company and person, using this company's industry/product vocabulary and the role being pursued.",
+    `Rewrite the follow-up to this exact style (shortening a long follow-up is required, not a substance change):\n${FOLLOW_UP_STYLE_RULES}\nImprove the subject if it is vague, generic, or themed around the candidate's current industry instead of this company's industry — rewrite it under 9 words, specific to this company and person, using this company's industry/product vocabulary and the role being pursued.`,
     "Return JSON with subject, body, followUpSubject and followUpBody. Leave coverLetter empty.",
     "",
-    `Recipient: ${contact.fullName} (${contact.position ?? "senior team member"}) at ${lead.name}.`,
+    `Recipient: ${recipientDisplayName} (${contact.position ?? "senior team member"})${companyNameForPrompt ? ` at ${companyNameForPrompt}` : ""}. Greeting: ${greetingLine}`,
     `Current subject: ${input.subject}`,
     `Current body:\n${input.body}`,
     `Current follow-up subject: ${input.followUpSubject ?? ""}`,
@@ -1578,6 +1795,7 @@ export async function polishOutreachEmail(input: {
   const reviewed = await runReviewPasses(model as unknown as StructuredDraftModel, {
     mode: "polish",
     employerCities,
+    firstName: usableFirstName,
     maxBodyWords: reviewMaxBodyWords,
     current: {
       subject: draft.subject?.trim() || input.subject,
@@ -1587,7 +1805,7 @@ export async function polishOutreachEmail(input: {
       followUpBody: draft.followUpBody?.trim() || (input.followUpBody ?? "")
     },
     sourceOfTruth: [
-      `Recipient: ${contact.fullName} (${contact.position ?? "senior team member"}) at ${lead.name}.`,
+      `Recipient: ${recipientDisplayName} (${contact.position ?? "senior team member"})${companyNameForPrompt ? ` at ${companyNameForPrompt}` : ""}. Greeting: ${greetingLine}`,
       `ORIGINAL subject (preserve in substance): ${input.subject}`,
       `ORIGINAL body (preserve every fact, link line and the sign-off; only wording/flow may change, plus the mandatory remote-work location correction):\n${input.body}`,
       `ORIGINAL follow-up subject: ${input.followUpSubject ?? ""}`,
@@ -1597,30 +1815,114 @@ export async function polishOutreachEmail(input: {
   });
 
   const subjectFixed = await ensureSubjectQuality(model as unknown as StructuredDraftModel, reviewed, {
-    target: { name: lead.name, industry: lead.industry, description: lead.description },
-    personLine: `Recipient: ${contact.fullName} (${contact.position ?? "senior team member"}) at ${lead.name}.`,
+    target: {
+      name: companyNameForPrompt,
+      industry: identityMismatch ? null : lead.industry,
+      description: identityMismatch ? null : lead.description
+    },
+    personLine: `Recipient: ${recipientDisplayName} (${contact.position ?? "senior team member"})${companyNameForPrompt ? ` at ${companyNameForPrompt}` : ""}. Greeting: ${greetingLine}`,
     candidateLine: `Candidate: ${resumeProfile?.fullName ?? ""} — ${resumeProfile?.currentRole || resumeProfile?.headline || ""}; roles: ${(resumeProfile?.roles ?? []).join(", ")}`
   });
 
+  // Never let a same-name sibling domain survive a polish pass.
+  const clean = (value: string) => replaceSiblingDomains(value, recipientDomain);
+
   return {
-    subject: subjectFixed.subject || input.subject,
-    body: ensureResumeAndThanks(
-      resumeProfile && contactInfo
-        ? normalizeSignatureBlock(
-            ensureLinkLines(fixCandidateEmployerCity(reviewed.body || input.body, employerCities), linksFromBody(input.body)),
-            resumeProfile.fullName,
-            contactInfo.currentRole,
-            { email: contactInfo.email, phone: contactInfo.phone, links: resumeSignatureLinks(contactInfo.links) }
-          )
-        : restoreMissingSignatureLines(
-            ensureLinkLines(fixCandidateEmployerCity(reviewed.body || input.body, employerCities), linksFromBody(input.body)),
-            input.body
-          ),
-      { firstName: firstNameOf(contact.fullName), mode: "polish", originalBody: input.body }
-    ),
-    followUpSubject: reviewed.followUpSubject || (input.followUpSubject ?? ""),
-    followUpBody: fixCandidateEmployerCity(reviewed.followUpBody || (input.followUpBody ?? ""), employerCities)
+    subject: clean(subjectFixed.subject || input.subject),
+    body: clean(formatRawEmailBody(
+      ensureResumeAndThanks(
+        resumeProfile && contactInfo
+          ? normalizeSignatureBlock(
+              ensureLinkLines(fixCandidateEmployerCity(reviewed.body || input.body, employerCities), linksFromBody(input.body)),
+              resumeProfile.fullName,
+              contactInfo.currentRole,
+              { email: contactInfo.email, phone: contactInfo.phone, links: resumeSignatureLinks(contactInfo.links) }
+            )
+          : restoreMissingSignatureLines(
+              ensureLinkLines(fixCandidateEmployerCity(reviewed.body || input.body, employerCities), linksFromBody(input.body)),
+              input.body
+            ),
+        { firstName: usableFirstName ?? "", mode: "polish", originalBody: input.body }
+      ),
+      { greeting: greetingLine, thanksLine }
+    )),
+    followUpSubject: clean(reviewed.followUpSubject || (input.followUpSubject ?? "")),
+    followUpBody: clean(shortenFollowUpBody(
+      fixCandidateEmployerCity(reviewed.followUpBody || (input.followUpBody ?? ""), employerCities),
+      usableFirstName ?? ""
+    ))
   };
+}
+
+/**
+ * Auto-save a direct (non-campaign) email draft for one person. Exactly one
+ * direct draft is kept per contact: repeated saves update the same DRAFT
+ * row, so closing, discarding, switching person or reloading never loses
+ * written work. Identical re-saves are no-ops; clearing both subject and
+ * body removes the draft. Campaign drafts (metadata.campaignDraft) are
+ * never touched here.
+ */
+export async function saveDirectDraft(input: {
+  userId: string;
+  leadId: string;
+  contactId: string;
+  subject: string;
+  body: string;
+  followUpSubject?: string;
+  followUpBody?: string;
+}) {
+  const contact = await prisma.contact.findFirst({
+    where: { id: input.contactId, userId: input.userId, companyLeadId: input.leadId },
+    select: { id: true, email: true }
+  });
+  if (!contact) throw new Error("Contact not found for this company.");
+
+  const subject = input.subject.trim();
+  const body = input.body.trim();
+  const draftMetadata = {
+    direct: true,
+    directDraft: true,
+    recipientEmail: contact.email ?? undefined,
+    followUpSubject: input.followUpSubject?.trim() ?? "",
+    followUpBody: input.followUpBody?.trim() ?? ""
+  };
+  const metadata = draftMetadata as unknown as Prisma.InputJsonValue;
+
+  const recentDrafts = await prisma.outreachMessage.findMany({
+    where: { contactId: contact.id, status: "DRAFT" },
+    include: { followUps: true },
+    orderBy: { updatedAt: "desc" },
+    take: 5
+  });
+  const existing = recentDrafts.find((item) => {
+    const meta = item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata)
+      ? item.metadata as Record<string, unknown>
+      : {};
+    return meta.directDraft === true;
+  });
+
+  if (!subject && !body) {
+    if (existing) await prisma.outreachMessage.delete({ where: { id: existing.id } });
+    return { draft: null as null | { id: string; subject: string; body: string; followUpSubject: string; followUpBody: string; updatedAt: Date } };
+  }
+
+  if (existing && existing.subject.trim() === subject && existing.body.trim() === body) {
+    const meta = existing.metadata as Record<string, unknown>;
+    if ((meta.followUpSubject ?? "") === draftMetadata.followUpSubject && (meta.followUpBody ?? "") === draftMetadata.followUpBody) {
+      return { draft: existing };
+    }
+  }
+
+  const saved = existing
+    ? await prisma.outreachMessage.update({
+        where: { id: existing.id },
+        data: { subject, body, metadata }
+      })
+    : await prisma.outreachMessage.create({
+        data: { contactId: contact.id, subject, body, status: "DRAFT", metadata }
+      });
+
+  return { draft: saved };
 }
 
 export async function getFreshGmailCredentials(account: {
@@ -1665,6 +1967,13 @@ export async function sendOutreachEmail(input: {
   followUpSubject?: string;
   followUpBody?: string;
   followUpDays?: number;
+  /**
+   * Send this one email to several of the person's saved addresses in a
+   * single action. Each address gets its own message (with the resume)
+   * and its own follow-up pinned to that address. Must be a subset of the
+   * contact's saved addresses; omitted means just the primary address.
+   */
+  recipients?: string[];
 }) {
   const contact = await prisma.contact.findFirst({
     where: { id: input.contactId, userId: input.userId, companyLeadId: input.leadId },
@@ -1678,26 +1987,25 @@ export async function sendOutreachEmail(input: {
     throw new Error("This contact has no email yet. Find or add an email before sending.");
   }
 
+  // Resolve who receives this send: the ticked saved addresses, or just the
+  // primary. Anything not saved on this contact is rejected outright.
+  const savedEmails = [...new Set(
+    [contact.email, ...(contact.emails ?? [])]
+      .filter((value): value is string => Boolean(value))
+      .map((value) => value.trim().toLowerCase())
+  )];
+  const requested = (input.recipients ?? [])
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const recipients = requested.length > 0 ? [...new Set(requested)] : [contact.email.trim().toLowerCase()];
+  const unknownRecipient = recipients.find((email) => !savedEmails.includes(email));
+  if (unknownRecipient) {
+    throw new Error(`"${unknownRecipient}" isn't one of this person's saved email addresses. Tick the addresses shown on the left, then send again.`);
+  }
+
   const account = contact.user.emailAccount;
   if (!account || !account.isActive) {
     throw new Error("Connect Gmail in Settings before sending outreach.");
-  }
-
-  // Guard against a double-click / retry sending the same email twice:
-  // the identical subject+body to the same person within 5 minutes is a
-  // duplicate, not a new send.
-  const recentDuplicate = await prisma.outreachMessage.findFirst({
-    where: {
-      contactId: contact.id,
-      status: "SENT",
-      subject: input.subject.trim(),
-      body: input.body.trim(),
-      sentAt: { gte: new Date(Date.now() - 5 * 60 * 1000) }
-    },
-    select: { id: true }
-  });
-  if (recentDuplicate) {
-    throw new Error("This exact email was just sent to this person. Please wait a few minutes before sending it again.");
   }
 
   const resume = contact.user.resume;
@@ -1722,72 +2030,160 @@ export async function sendOutreachEmail(input: {
       links: contactInfo ? resumeSignatureLinks(contactInfo.links) : []
     }
   });
-  const result = await sendGmailMessage(credentials, {
-    to: contact.email,
-    subject: input.subject,
-    body: rendered.text,
-    attachments: resumeAttachment ? [resumeAttachment] : undefined
-  });
+  type RecipientResult = {
+    email: string;
+    status: "SENT" | "FAILED" | "DUPLICATE";
+    messageId: string | null;
+    error?: string;
+  };
+  const recipientResults: RecipientResult[] = [];
+  let firstMessage: Awaited<ReturnType<typeof prisma.outreachMessage.create>> | null = null;
+  let firstFollowUp: Awaited<ReturnType<typeof scheduleFollowUpOnce>> = null;
 
-  const sentAt = new Date();
-  const message = await prisma.outreachMessage.create({
-    data: {
-      contactId: contact.id,
-      subject: input.subject,
-      body: input.body,
-      status: "SENT",
-      messageId: result.messageId,
-      threadId: result.threadId,
-      sentAt,
-      metadata: {
-        direct: true,
-        plainText: true,
-        resumeAttached: Boolean(resumeAttachment),
-        resumeFileName: resumeAttachment?.filename ?? null,
-        renderedBody: rendered.text
-      } as unknown as Prisma.InputJsonValue
-    }
-  });
-
-  let followUp = null;
-  if (input.followUpBody?.trim()) {
-    const days = Math.min(30, Math.max(1, input.followUpDays ?? 4));
-    const scheduledFor = new Date(sentAt.getTime() + days * 24 * 60 * 60 * 1000);
-    // Exactly one sanitized follow-up per message (unique in the DB);
-    // returns null if the body is empty after cleaning or identical to
-    // the original email.
-    followUp = await scheduleFollowUpOnce({
-      messageId: message.id,
-      scheduledFor,
-      subject: input.followUpSubject?.trim() || `Re: ${input.subject}`,
-      body: input.followUpBody.trim(),
-      originalBody: input.body
+  for (const recipient of recipients) {
+    // Double-click/retry guard, per address: the identical email already
+    // sent to THIS address within 5 minutes is a duplicate, not a resend.
+    // (Checked per recipient so sending copies to several of the person's
+    // own addresses in one go never blocks itself.)
+    const recent = await prisma.outreachMessage.findMany({
+      where: {
+        contactId: contact.id,
+        status: "SENT",
+        subject: input.subject.trim(),
+        body: input.body.trim(),
+        sentAt: { gte: new Date(Date.now() - 5 * 60 * 1000) }
+      },
+      select: { metadata: true },
+      take: 10
     });
+    if (recent.some((item) => messageRecipientEmail(item.metadata, contact.email) === recipient)) {
+      recipientResults.push({
+        email: recipient,
+        status: "DUPLICATE",
+        messageId: null,
+        error: "This exact email was just sent to this address."
+      });
+      continue;
+    }
+
+    try {
+      const result = await sendGmailMessage(credentials, {
+        to: recipient,
+        subject: input.subject,
+        body: rendered.text,
+        attachments: resumeAttachment ? [resumeAttachment] : undefined
+      });
+
+      const sentAt = new Date();
+      const message = await prisma.outreachMessage.create({
+        data: {
+          contactId: contact.id,
+          subject: input.subject,
+          body: input.body,
+          status: "SENT",
+          messageId: result.messageId,
+          threadId: result.threadId,
+          sentAt,
+          metadata: {
+            direct: true,
+            plainText: true,
+            recipientEmail: recipient,
+            ...(recipients.length > 1 ? { multiRecipient: true, recipientCount: recipients.length } : {}),
+            resumeAttached: Boolean(resumeAttachment),
+            resumeFileName: resumeAttachment?.filename ?? null,
+            renderedBody: rendered.text
+          } as unknown as Prisma.InputJsonValue
+        }
+      });
+
+      let followUp = null;
+      if (input.followUpBody?.trim()) {
+        const days = Math.min(30, Math.max(1, input.followUpDays ?? 4));
+        const scheduledFor = new Date(sentAt.getTime() + days * 24 * 60 * 60 * 1000);
+        // Exactly one sanitized follow-up per message (unique in the DB);
+        // returns null if the body is empty after cleaning or identical to
+        // the original email. The follow-up worker sends it to this
+        // message's pinned recipientEmail above.
+        followUp = await scheduleFollowUpOnce({
+          messageId: message.id,
+          scheduledFor,
+          subject: input.followUpSubject?.trim() || `Re: ${input.subject}`,
+          body: input.followUpBody.trim(),
+          originalBody: input.body
+        });
+      }
+
+      if (!firstMessage) {
+        firstMessage = message;
+        firstFollowUp = followUp;
+      }
+      recipientResults.push({ email: recipient, status: "SENT", messageId: message.id });
+    } catch (sendError) {
+      // One bad address must not block the person's other addresses.
+      recipientResults.push({
+        email: recipient,
+        status: "FAILED",
+        messageId: null,
+        error: sendError instanceof Error ? sendError.message : "Send failed."
+      });
+    }
+  }
+
+  if (!firstMessage) {
+    const duplicate = recipientResults.find((item) => item.status === "DUPLICATE");
+    const failed = recipientResults.find((item) => item.status === "FAILED");
+    throw new Error(
+      duplicate && !failed
+        ? "This exact email was just sent to this person. Please wait a few minutes before sending it again."
+        : failed?.error || "Could not send this email."
+    );
+  }
+
+  // The send supersedes any auto-saved direct draft for this person —
+  // delete it so reopening the composer never resurrects sent text.
+  const leftoverDrafts = await prisma.outreachMessage.findMany({
+    where: { contactId: contact.id, status: "DRAFT" },
+    select: { id: true, metadata: true },
+    take: 5
+  });
+  const staleDraftIds = leftoverDrafts
+    .filter((item) => {
+      const meta = item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata)
+        ? item.metadata as Record<string, unknown>
+        : {};
+      return meta.directDraft === true;
+    })
+    .map((item) => item.id);
+  if (staleDraftIds.length > 0) {
+    await prisma.outreachMessage.deleteMany({ where: { id: { in: staleDraftIds } } });
   }
 
   await prisma.companyLead.updateMany({
     where: { id: input.leadId, userId: input.userId },
     data: { status: "CONTACTED" }
   });
+  await bumpCacheVersion("leads", input.userId);
 
-  return { message, followUp };
+  return { message: firstMessage, followUp: firstFollowUp, recipients: recipientResults };
 }
 
 export async function getCompanyOutreachDetail(userId: string, leadId: string) {
-  const lead = await prisma.companyLead.findFirst({
-    where: { id: leadId, userId },
-    include: {
-      contacts: {
-        orderBy: [
-          { confidence: { sort: "desc", nulls: "last" } },
-          { createdAt: "desc" }
-        ]
+  // The lead lookup used to run first and block seven independent lookups
+  // behind it (a full remote round-trip of dead time). Everything here only
+  // depends on userId/leadId, so run all eight queries together and bail
+  // afterwards if the lead does not belong to this user.
+  const [lead, research, messages, emailAccount, apiKey, contactOutCredit, resume, premium] = await Promise.all([
+    prisma.companyLead.findFirst({
+      where: { id: leadId, userId },
+      include: {
+        contacts: {
+          orderBy: [
+            { confidence: { sort: "desc", nulls: "last" } },
+            { createdAt: "desc" }
+          ]
+        }
       }
-    }
-  });
-  if (!lead) return null;
-
-  const [research, messages, emailAccount, apiKey, contactOutCredit, resume, premium] = await Promise.all([
+    }),
     getResearchContext(userId, leadId),
     prisma.outreachMessage.findMany({
       where: { contact: { userId, companyLeadId: leadId } },
@@ -1813,6 +2209,7 @@ export async function getCompanyOutreachDetail(userId: string, leadId: string) {
     }),
     hasPremiumAccess(userId)
   ]);
+  if (!lead) return null;
 
   const contactOutMetadata =
     contactOutCredit?.metadata &&

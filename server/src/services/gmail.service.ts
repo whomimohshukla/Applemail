@@ -488,3 +488,82 @@ export async function hasThreadReplies(
     return false;
   }
 }
+
+function messageHeaderValue(headers: Array<{ name?: string | null; value?: string | null }> | undefined, name: string): string {
+  const found = headers?.find((header) => header.name?.toLowerCase() === name.toLowerCase());
+  return found?.value?.trim() ?? "";
+}
+
+function emailAddressOf(fromHeader: string): string {
+  const angle = /<([^>]+)>/.exec(fromHeader);
+  return (angle?.[1] ?? fromHeader).trim().toLowerCase();
+}
+
+function isAutomatedMail(headers: Array<{ name?: string | null; value?: string | null }> | undefined): boolean {
+  // Vacation responders and mailing-list/bulk mail are not a human reply —
+  // they must never cancel (or fake-cancel) a follow-up.
+  if (messageHeaderValue(headers, "X-Autoreply") || messageHeaderValue(headers, "X-Automated-Reply")) return true;
+  const submitted = messageHeaderValue(headers, "Auto-Submitted").toLowerCase();
+  if (submitted && submitted !== "no") return true;
+  const precedence = messageHeaderValue(headers, "Precedence").toLowerCase();
+  if (["bulk", "junk", "list"].includes(precedence)) return true;
+  if (messageHeaderValue(headers, "List-Id")) return true;
+  return false;
+}
+
+/**
+ * Did this recipient reply to us since the original email was sent?
+ * Two independent signals, either is enough:
+ *  1. Thread: any other message in the Gmail thread of the original send
+ *     (covers normal Re: replies, including the user replying themselves).
+ *  2. Sender: any later INBOX message actually From this exact address
+ *     (covers replies that start a brand-new thread). Automated mail
+ *     (vacation responders, lists, bulk) doesn't count as a reply.
+ * Fails open (false) on Gmail errors, matching hasThreadReplies.
+ */
+export async function hasRecipientReplied(
+  credentials: GmailCredentials,
+  input: { threadId?: string | null; originalMessageId?: string | null; recipientEmail: string; since: Date }
+): Promise<boolean> {
+  const recipient = input.recipientEmail.trim().toLowerCase();
+  try {
+    if (input.threadId && input.originalMessageId) {
+      try {
+        const threadMessages = await getThread(credentials, input.threadId);
+        if (threadMessages.some((msg) => msg.id !== input.originalMessageId)) return true;
+      } catch {
+        // Thread gone/unreadable (deleted mail, stale id) — fall through
+        // to the sender check instead of giving up entirely.
+      }
+    }
+
+    const oauth2Client = createOAuth2Client(credentials);
+    const gmail = google.gmail({ version: "v1", auth: oauth2Client });
+    const afterEpoch = Math.floor(input.since.getTime() / 1000);
+    const list = await gmail.users.messages.list({
+      userId: "me",
+      q: `from:${recipient} after:${afterEpoch}`,
+      maxResults: 5
+    });
+    for (const stub of list.data.messages ?? []) {
+      if (!stub?.id || stub.id === input.originalMessageId) continue;
+      const detail = await gmail.users.messages.get({
+        userId: "me",
+        id: stub.id,
+        format: "metadata",
+        metadataHeaders: ["From", "Auto-Submitted", "X-Autoreply", "X-Automated-Reply", "Precedence", "List-Id"]
+      });
+      const headers = detail.data.payload?.headers ?? [];
+      if (emailAddressOf(messageHeaderValue(headers, "From")) !== recipient) continue;
+      if (!(detail.data.labelIds ?? []).includes("INBOX")) continue;
+      const receivedAt = Number(detail.data.internalDate ?? 0);
+      if (receivedAt && receivedAt <= input.since.getTime()) continue;
+      if (isAutomatedMail(headers)) continue;
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error("Failed to check recipient replies:", error);
+    return false;
+  }
+}
