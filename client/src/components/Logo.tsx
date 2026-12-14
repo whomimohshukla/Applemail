@@ -8,9 +8,9 @@ type LogoMarkProps = {
 /**
  * ApplyEmail brand mark.
  *
- * A single confident glyph: the "A" is drawn as an envelope flap, with the
- * sage crossbar acting as the fold line. Geometric, high-contrast and still
- * legible at 16px.
+ * A bold "A" whose crossbar is replaced by the V-fold of an envelope
+ * (sage), tipped with an orange spark at the apex. Geometric,
+ * high-contrast and still legible at 16px.
  */
 export function LogoMark({ size = 32, className = "", tone = "dark" }: LogoMarkProps) {
   const tile = tone === "dark" ? "#15130F" : "#FFFFFF";
@@ -29,13 +29,20 @@ export function LogoMark({ size = 32, className = "", tone = "dark" }: LogoMarkP
     >
       <rect width="40" height="40" rx="11" fill={tile} />
       <path
-        d="M11.6 28.6 20 11.4l8.4 17.2"
+        d="M11 29.5 20 10.5l9 19"
         stroke={glyph}
-        strokeWidth="3"
+        strokeWidth="3.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path d="M14.9 23.1h10.2" stroke={accent} strokeWidth="3" strokeLinecap="round" />
+      <path
+        d="M15 20.8 20 24.6l5-3.8"
+        stroke={accent}
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="20" cy="8.6" r="1.8" fill="#F4976C" />
     </svg>
   );
 }
@@ -46,9 +53,9 @@ export function LogoMark({ size = 32, className = "", tone = "dark" }: LogoMarkP
  */
 export function Wordmark({ className = "" }: { className?: string }) {
   return (
-    <span className={`font-sans font-semibold tracking-[-.05em] ${className}`}>
+    <span className={`font-sans font-semibold tracking-[-.04em] ${className}`}>
       apply
-      <span className="ml-[0.05em] font-accent text-[1.16em] font-normal italic tracking-[-.02em]">email</span>
+      <span className="ml-[0.06em] font-script text-[1.4em] font-semibold leading-none text-[#b74b22]">email</span>
     </span>
   );
 }
