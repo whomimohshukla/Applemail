@@ -5,8 +5,12 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.log
 *.tsbuildinfo
 .DS_Store
 uploads/
 dump.rdb
+mobile-expo/
+*.pem
+*.key
