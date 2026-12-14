@@ -34,6 +34,14 @@ export function PromptEditor({
 }) {
   const [draft, setDraft] = useState(value);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Keep the latest callbacks/draft in refs so the keyboard listener never
+  // needs re-registering on every keystroke (and never captures a stale draft).
+  const draftRef = useRef(draft);
+  const onCloseRef = useRef(onClose);
+  const onSaveRef = useRef(onSave);
+  draftRef.current = draft;
+  onCloseRef.current = onClose;
+  onSaveRef.current = onSave;
 
   useEffect(() => {
     if (!open) return;
@@ -50,23 +58,25 @@ export function PromptEditor({
       window.clearTimeout(timer);
       document.body.style.overflow = previous;
     };
-  }, [open, value]);
+    // Re-sync only when the editor opens; `value` is read on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
-        onSave(draft.trim());
+        onSaveRef.current(draftRef.current.trim());
       }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, draft, onClose, onSave]);
+  }, [open]);
 
   if (!open) return null;
 
