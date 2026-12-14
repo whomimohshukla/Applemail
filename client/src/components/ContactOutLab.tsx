@@ -404,8 +404,7 @@ export function ContactOutLab({ hasSavedKey }: { hasSavedKey: boolean }) {
           disabled={running || !hasSavedKey || loadingLead}
           className="btn-primary btn-sm"
         >
-          {running ? <span className="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : null}
-          {running ? "Running test..." : `Run ${active.label.toLowerCase()}`}
+          {`Run ${active.label.toLowerCase()}`}
         </button>
         {loadingLead && <span className="text-[11px] text-neutral-500">Loading researched people...</span>}
       </div>
