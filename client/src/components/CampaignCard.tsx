@@ -25,6 +25,7 @@ const statusDot: Record<string, string> = {
 };
 
 export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
+  const company = campaign.company ?? campaign.contacts?.[0]?.contact.companyLead ?? null;
   const replyRate = campaign.sentCount > 0
     ? Math.round((campaign.replyCount / campaign.sentCount) * 100)
     : 0;
@@ -34,7 +35,7 @@ export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
 
   return (
     <article
-      className="card-dark group relative cursor-pointer overflow-hidden p-5 shadow-sm animate-in"
+      className="card-dark group relative cursor-pointer overflow-hidden p-5 shadow-sm outline-none animate-in focus-visible:ring-2 focus-visible:ring-[#a4b885] focus-visible:ring-offset-2"
       onClick={() => onView(campaign)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -49,6 +50,11 @@ export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-semibold text-neutral-900">{campaign.name}</h3>
+          {company && (
+            <p className="mt-0.5 truncate text-[11px] font-semibold uppercase tracking-[.12em] text-[#6b7a52]">
+              {company.name}
+            </p>
+          )}
           <p className="mt-1 line-clamp-1 text-sm text-neutral-600">{campaign.subject}</p>
         </div>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ring-1 ring-inset ${statusStyles[campaign.status] ?? statusStyles.DRAFT}`}>
