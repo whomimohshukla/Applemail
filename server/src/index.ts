@@ -27,8 +27,8 @@ process.on("SIGTERM", () => void shutdown().then(() => process.exit(0)));
 void Promise.all([/*startEmailWorker(), startCampaignWorker()*/])
   .then(() => {
     if (shuttingDown) return;
-    server = app.listen(env.PORT, () => {
-      console.log(`ApplyEmail API listening on http://localhost:${env.PORT}`);
+    server = app.listen(env.PORT, env.HOST, () => {
+      console.log(`ApplyEmail API listening on http://${env.HOST}:${env.PORT}`);
       // Start workers after server is up (non-blocking)
       setTimeout(() => {
         startEmailWorker().catch(err => console.error("Email worker failed:", err));
