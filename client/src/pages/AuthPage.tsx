@@ -24,15 +24,6 @@ function oauthErrorMessage(code: string) {
   return oauthErrorMessages[code] ?? "Sign-in could not be completed. Please try again.";
 }
 
-function LoadingSpinner() {
-  return (
-    <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle className="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" />
-      <path className="opacity-90" fill="currentColor" d="M12 3a9 9 0 0 1 9 9h-3a6 6 0 0 0-6-6V3Z" />
-    </svg>
-  );
-}
-
 export function AuthPage({
   mode,
   error,
@@ -130,7 +121,7 @@ export function AuthPage({
             <p className="eyebrow">
               {step === "code" ? "STEP 2 OF 2 · EMAIL VERIFICATION" : isSignup ? "STEP 1 OF 2 · CREATE YOUR ACCOUNT" : "STEP 1 OF 2 · WELCOME BACK"}
             </p>
-            <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-.055em]">
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-.045em] sm:text-4xl">
               {step === "code" ? "Check your inbox" : isSignup ? "Start with a clear next step." : "Sign in to ApplyEmail."}
             </h1>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-neutral-500">
@@ -212,9 +203,8 @@ export function AuthPage({
                   aria-busy={busy}
                   className="btn-primary mt-1 w-full"
                 >
-                  {busy && <LoadingSpinner />}
-                  {busy ? "Sending code..." : isSignup ? "Create account" : "Continue with email"}
-                  {!busy && <ArrowRight />}
+                  {isSignup ? "Create account" : "Continue with email"}
+                  <ArrowRight />
                 </button>
               </form>
             </>
@@ -249,17 +239,15 @@ export function AuthPage({
                 aria-busy={busy}
                 className="btn-primary w-full"
               >
-                {busyAction === "verify" && <LoadingSpinner />}
-                {busyAction === "verify" ? "Verifying code..." : "Verify and continue"}
-                {busyAction !== "verify" && <ArrowRight />}
+                Verify and continue
+                <ArrowRight />
               </button>
               <div className="flex items-center justify-between gap-3 text-xs text-neutral-500">
                 <button type="button" className="rounded py-1 underline-offset-4 hover:text-neutral-800 hover:underline" onClick={() => { setStep("details"); setCode(""); setFormError(""); setStatus(""); }}>
                   Use a different email
                 </button>
                 <button type="button" className="rounded py-1 underline-offset-4 hover:text-neutral-800 hover:underline disabled:cursor-not-allowed disabled:text-neutral-400" disabled={busy || resendIn > 0} onClick={() => void sendCode()}>
-                  {busyAction === "send" && <LoadingSpinner />}
-                  {busyAction === "send" ? "Sending new code..." : resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
+                  {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
                 </button>
               </div>
             </form>
