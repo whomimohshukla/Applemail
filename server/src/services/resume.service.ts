@@ -98,7 +98,7 @@ export type ExtractedResumeContact = {
   links: ResumeLinks;
 };
 
-const emptyResumeLinks: ResumeLinks = { portfolio: "", github: "", linkedin: "", website: "" };
+const emptyResumeLinks: ResumeLinks = { portfolio: "", github: "", linkedin: "", website: "", twitter: "", facebook: "", instagram: "", youtube: "", blog: "", medium: "", devto: "", dribbble: "", behance: "", codepen: "", stackoverflow: "", kaggle: "", leetcode: "" };
 
 function decodeHtmlEntities(value: string): string {
   return value
@@ -183,12 +183,35 @@ export function extractLinksFromAnchors(anchors: AnchoredLink[]): {
       consider("github", url, (segments.length === 1 ? 100 : 20) + labelBonus("github") + tieBreak);
       return;
     }
-    if (/(^|\.)(twitter\.com|x\.com|facebook\.com|instagram\.com|youtube\.com|tiktok\.com)$/.test(hostname)) return;
+    // Every other profile a resume may link — classified by host so no
+    // link type is silently dropped (labels boost the score).
+    const socialHost: Array<[RegExp, keyof ResumeLinks, string]> = [
+      [/^(twitter\.com|x\.com)$/, "twitter", "twitter"],
+      [/^facebook\.com$/, "facebook", "facebook"],
+      [/^instagram\.com$/, "instagram", "instagram"],
+      [/^(youtube\.com|youtu\.be)$/, "youtube", "youtube"],
+      [/^(medium\.com|.*\.medium\.com)$/, "medium", "medium"],
+      [/^dev\.to$/, "devto", "dev"],
+      [/^dribbble\.com$/, "dribbble", "dribbble"],
+      [/^behance\.net$/, "behance", "behance"],
+      [/^codepen\.io$/, "codepen", "codepen"],
+      [/^stackoverflow\.com$/, "stackoverflow", "stack overflow"],
+      [/^kaggle\.com$/, "kaggle", "kaggle"],
+      [/^leetcode\.com$/, "leetcode", "leetcode"]
+    ];
+    const social = socialHost.find(([pattern]) => pattern.test(hostname));
+    if (social) {
+      consider(social[1], url, 100 + labelBonus(social[2]) + tieBreak);
+      return;
+    }
+    if (/(^|\.)tiktok\.com$/.test(hostname)) return;
 
     const isPortfolioHost = /\.(vercel\.app|netlify\.app|github\.io|web\.app|pages\.dev)$/.test(hostname);
     const shallow = segments.length <= 1;
     if (lowerText.includes("portfolio")) {
       consider("portfolio", url, 100 + (shallow ? 20 : 0) + tieBreak);
+    } else if (lowerText.includes("blog") || lowerText.includes("writing")) {
+      consider("blog", url, 90 + tieBreak);
     } else if (lowerText.includes("website") || lowerText === "site" || lowerText.includes("resume") || lowerText === "cv") {
       consider("website", url, 80 + tieBreak);
     } else if (isPortfolioHost && shallow) {

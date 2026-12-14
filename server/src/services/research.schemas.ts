@@ -9,7 +9,22 @@ export const resumeLinksSchema = z.object({
   portfolio: z.string().max(300).default(""),
   github: z.string().max(300).default(""),
   linkedin: z.string().max(300).default(""),
-  website: z.string().max(300).default("")
+  website: z.string().max(300).default(""),
+  // Every other profile link a resume may carry — extracted deterministically
+  // so signature blocks never silently drop part of the candidate's links.
+  twitter: z.string().max(300).default(""),
+  facebook: z.string().max(300).default(""),
+  instagram: z.string().max(300).default(""),
+  youtube: z.string().max(300).default(""),
+  blog: z.string().max(300).default(""),
+  medium: z.string().max(300).default(""),
+  devto: z.string().max(300).default(""),
+  dribbble: z.string().max(300).default(""),
+  behance: z.string().max(300).default(""),
+  codepen: z.string().max(300).default(""),
+  stackoverflow: z.string().max(300).default(""),
+  kaggle: z.string().max(300).default(""),
+  leetcode: z.string().max(300).default("")
 });
 
 export const resumeProfileSchema = z.object({
@@ -29,7 +44,11 @@ export const resumeProfileSchema = z.object({
   location: z.string().max(160),
   yearsExperience: z.number().int().min(0).max(80).nullable(),
   // Optional so resumes saved before this field existed still parse cleanly.
-  links: resumeLinksSchema.default({ portfolio: "", github: "", linkedin: "", website: "" })
+  links: resumeLinksSchema.default({
+    portfolio: "", github: "", linkedin: "", website: "", twitter: "", facebook: "", instagram: "",
+    youtube: "", blog: "", medium: "", devto: "", dribbble: "", behance: "", codepen: "",
+    stackoverflow: "", kaggle: "", leetcode: ""
+  })
 });
 
 export const researchFiltersSchema = z.object({

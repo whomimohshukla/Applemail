@@ -1,4 +1,5 @@
 import dns from "node:dns/promises";
+import { isIP } from "node:net";
 
 /**
  * Official-website verification for researched companies.
@@ -52,12 +53,145 @@ export function isDirectoryHost(hostOrUrl: string | null | undefined): boolean {
   return domain ? DIRECTORY_HOSTS.has(domain) : false;
 }
 
+/**
+ * Public mailbox providers. An address here says nothing about the
+ * recipient's employer, so it must never be used as a company anchor.
+ */
+const PUBLIC_EMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "yahoo.co.uk", "ymail.com",
+  "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "msn.com", "outlook.in",
+  "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me",
+  "gmx.com", "gmx.net", "mail.com", "zoho.com", "zohomail.com", "yandex.com", "yandex.ru",
+  "fastmail.com", "hey.com", "tutanota.com", "rediffmail.com", "hushmail.com", "mail.ru",
+  "qq.com", "163.com", "126.com", "naver.com"
+]);
+
+/**
+ * The company domain implied by a recipient address, or null for public
+ * mailbox providers. This is the strongest available identity signal: the
+ * same brand can exist on several TLDs (taurgo.in vs taurgo.com) and they are
+ * different companies, so callers must anchor on the exact registrable
+ * domain rather than on a name match.
+ */
+export function companyDomainFromEmail(email: string | null | undefined): string | null {
+  const at = email?.lastIndexOf("@") ?? -1;
+  if (at < 0) return null;
+  const domain = email!.slice(at + 1).trim().toLowerCase();
+  if (!domain) return null;
+  const registrable = registrableDomain(domain);
+  if (!registrable || PUBLIC_EMAIL_DOMAINS.has(registrable)) return null;
+  return registrable;
+}
+
+/** The name part of a registrable domain: "taurgo.co.uk" → "taurgo". */
+export function domainCore(domainOrUrl: string | null | undefined): string | null {
+  const registrable = registrableDomain(domainOrUrl);
+  if (!registrable) return null;
+  const parts = registrable.split(".");
+  const genericSecond = ["co", "com", "org", "net", "ac", "gov", "edu"];
+  const coreParts = parts.length >= 3 && genericSecond.includes(parts[parts.length - 2]!) && parts[parts.length - 1]!.length === 2
+    ? parts.slice(0, -2)
+    : parts.slice(0, -1);
+  return coreParts.join("") || null;
+}
+
+/**
+ * Pick the authoritative company domain from all identity signals in one
+ * place, so Quick Send, the draft pipeline and the writer agree.
+ *
+ * Priority:
+ *  1. the recipient's email domain when it names the company (the person you
+ *     are emailing cannot work at a same-name company on another TLD),
+ *  2. a domain named in the post text that names the company,
+ *  3. the company website extracted from the post,
+ *  4. nothing (an agency/recruiter address must not become the company).
+ */
+export function chooseCompanyAnchorDomain(input: {
+  companyName?: string | null;
+  email?: string | null;
+  text?: string | null;
+  explicitWebsite?: string | null;
+}): string | null {
+  const name = input.companyName?.trim() ?? "";
+  const nameKey = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const emailDomain = companyDomainFromEmail(input.email);
+  const explicitDomain = registrableDomain(input.explicitWebsite ?? null);
+  const matchesName = (domain: string) =>
+    Boolean(nameKey) && (domainCore(domain) === nameKey || domainNameMatchesCompany(domain, name));
+
+  if (emailDomain && (matchesName(emailDomain) || !nameKey)) return emailDomain;
+  if (nameKey) {
+    const textMatch = domainsMentionedInText(input.text ?? "").find((domain) => matchesName(domain));
+    if (textMatch) return textMatch;
+  }
+  if (explicitDomain && !isDirectoryHost(explicitDomain)) return explicitDomain;
+  return null;
+}
+
+/** Human-readable company name derived from a domain, used only as a last resort. */
+export function companyNameFromDomain(domain: string): string {
+  const core = domainCore(domain);
+  if (!core) return "";
+  return core
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+const TEXT_DOMAIN_PATTERN = /\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})\b/gi;
+const TEXT_EMAIL_PATTERN = /[a-z0-9._%+-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})/gi;
+
+/**
+ * Domains explicitly present in the user's text (URLs, email addresses or
+ * bare hostnames). Used to pin a company to the exact domain the user gave
+ * instead of letting a same-name company on another TLD win a search.
+ */
+export function domainsMentionedInText(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(TEXT_EMAIL_PATTERN)) {
+    const registrable = registrableDomain(match[1] ?? "");
+    if (registrable && !PUBLIC_EMAIL_DOMAINS.has(registrable) && !DIRECTORY_HOSTS.has(registrable)) {
+      found.add(registrable);
+    }
+  }
+  for (const match of text.matchAll(TEXT_DOMAIN_PATTERN)) {
+    const registrable = registrableDomain(match[1] ?? "");
+    if (registrable && !PUBLIC_EMAIL_DOMAINS.has(registrable) && !DIRECTORY_HOSTS.has(registrable)) {
+      found.add(registrable);
+    }
+  }
+  return [...found];
+}
+
+/**
+ * Deterministic save: if the text mentions a sibling of the company's own
+ * domain (same name, different TLD — e.g. taurgo.com when the recipient is on
+ * taurgo.in), the sibling is almost always a same-name company and never this
+ * one. Rewrite it to the anchor rather than letting it reach the recipient.
+ */
+export function replaceSiblingDomains(text: string, anchorDomain: string | null | undefined): string {
+  const anchor = registrableDomain(anchorDomain ?? null);
+  if (!text || !anchor) return text;
+  const anchorCore = domainCore(anchor);
+  if (!anchorCore) return text;
+  return text.replace(TEXT_DOMAIN_PATTERN, (match) => {
+    const domain = match.toLowerCase();
+    if (domain === anchor || domain.endsWith(`.${anchor}`)) return match;
+    const registrable = registrableDomain(domain);
+    if (!registrable || domainCore(registrable) !== anchorCore) return match;
+    const prefix = domain.slice(0, domain.length - registrable.length).replace(/\.$/, "");
+    return prefix ? `${prefix}.${anchor}` : anchor;
+  });
+}
+
 function parseCandidate(candidate: string): URL | null {
   const trimmed = candidate.trim();
   if (!trimmed) return null;
   try {
     const url = /^https?:\/\//i.test(trimmed) ? new URL(trimmed) : new URL(`https://${trimmed}`);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
     if (!url.hostname.includes(".")) return null;
     return url;
   } catch {
@@ -65,24 +199,120 @@ function parseCandidate(candidate: string): URL | null {
   }
 }
 
-async function hostResolves(hostname: string): Promise<boolean> {
-  try {
-    const records = await dns.lookup(hostname, { all: true });
-    if (records.length > 0) return true;
-  } catch {
-    // fall through to DNS-record probes
+/** Hostnames that must never be fetched, regardless of what DNS says. */
+const BLOCKED_HOSTNAMES = new Set([
+  "localhost",
+  "metadata",
+  "instance-data",
+  "metadata.google.internal"
+]);
+const BLOCKED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa"];
+
+function isPrivateIpv4(address: string): boolean {
+  const octets = address.split(".").map((part) => Number(part));
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
   }
+  const [a, b, c] = octets as [number, number, number, number];
+  return a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224;
+}
+
+function isPrivateIpv6(address: string): boolean {
+  const value = address.toLowerCase().split("%")[0] ?? "";
+  if (!value) return true;
+  if (value === "::" || value === "::1") return true;
+  // IPv4-mapped (::ffff:203.0.113.5) and IPv4-compatible (::203.0.113.5).
+  const mapped = value.match(/^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return isPrivateIpv4(mapped[1]!);
+  if (/^f[cd]/.test(value)) return true; // fc00::/7 unique-local
+  if (/^fe[89ab]/.test(value)) return true; // fe80::/10 link-local
+  if (value.startsWith("ff")) return true; // multicast
+  if (value.startsWith("2001:db8")) return true; // documentation
+  if (value.startsWith("64:ff9b:")) return true; // NAT64 can reach private IPv4
+  return false;
+}
+
+/**
+ * True only when a hostname resolves exclusively to public addresses.
+ *
+ * This is the SSRF boundary for AI/search-supplied websites: on a cloud VM,
+ * an unguarded fetch could reach the instance metadata service
+ * (169.254.169.254), Redis/Postgres on loopback, or private VPC services.
+ */
+export async function isPublicHttpHost(hostname: string): Promise<boolean> {
+  const host = hostname.replace(/\.$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host || host.includes("..")) return false;
+  if (BLOCKED_HOSTNAMES.has(host)) return false;
+  if (BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return false;
+
+  const literal = isIP(host);
+  if (literal === 4) return !isPrivateIpv4(host);
+  if (literal === 6) return !isPrivateIpv6(host);
+
   try {
-    const a = await dns.resolve4(hostname);
-    if (a.length > 0) return true;
-  } catch { /* try next */ }
-  try {
-    const aaaa = await dns.resolve6(hostname);
-    return aaaa.length > 0;
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (records.length === 0) return false;
+    return records.every((record) =>
+      record.family === 4 ? !isPrivateIpv4(record.address) : !isPrivateIpv6(record.address)
+    );
   } catch {
     return false;
   }
 }
+
+class BlockedUrlError extends Error {}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Fetch with redirects followed manually so every hop is re-validated.
+ * Node's `redirect: "follow"` would make the private-host check useless
+ * because a public URL could redirect straight to 169.254.169.254.
+ */
+async function fetchPublicHtml(start: URL): Promise<{ response: Response; finalUrl: URL }> {
+  let current = start;
+  for (let hop = 0; hop <= 3; hop += 1) {
+    if (!(await isPublicHttpHost(current.hostname))) throw new BlockedUrlError("Private host");
+    const response = await fetch(current, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+        accept: "text/html,application/xhtml+xml"
+      }
+    });
+    if (!REDIRECT_STATUSES.has(response.status)) {
+      return { response, finalUrl: current };
+    }
+    const location = response.headers.get("location");
+    await response.body?.cancel().catch(() => undefined);
+    if (!location) return { response, finalUrl: current };
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw new BlockedUrlError("Invalid redirect");
+    }
+    if (next.protocol !== "http:" && next.protocol !== "https:") {
+      throw new BlockedUrlError("Unsupported redirect protocol");
+    }
+    current = next;
+  }
+  throw new BlockedUrlError("Too many redirects");
+}
+
 
 const websiteCache = new Map<string, Promise<string | null>>();
 
@@ -121,26 +351,14 @@ export function verifyCompanyWebsite(
     const corroborated = evidenceDomains.has(registrable);
     const nameMatches = domainNameMatchesCompany(registrable, companyName);
 
-    if (!(await hostResolves(url.hostname))) return null;
+    if (!(await isPublicHttpHost(url.hostname))) return null;
 
     try {
-      const response = await fetch(url.origin, {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-          accept: "text/html,application/xhtml+xml"
-        }
-      });
-      const finalRegistrable = registrableDomain(response.url);
+      const { response, finalUrl } = await fetchPublicHtml(url);
+      const finalRegistrable = registrableDomain(finalUrl.hostname);
       if (finalRegistrable && finalRegistrable !== registrable) return null;
       if (response.status >= 200 && response.status < 400) {
-        try {
-          return new URL(response.url).origin;
-        } catch {
-          return url.origin;
-        }
+        return finalUrl.origin;
       }
       if (response.status === 401 || response.status === 403 || response.status === 429) {
         // Bot-blocked (e.g. Cloudflare): the domain demonstrably serves
@@ -150,7 +368,10 @@ export function verifyCompanyWebsite(
       }
       // 404/5xx on the root: parked/broken/wrong unless evidence proves it.
       return corroborated && response.status < 500 ? url.origin : null;
-    } catch {
+    } catch (error) {
+      // A redirect/host that crossed into a private address is never a
+      // legitimate company website, even if search evidence mentions it.
+      if (error instanceof BlockedUrlError) return null;
       // TLS/timeout/connection failure despite resolving DNS: accept
       // only with independent corroboration (evidence or name match).
       return corroborated || nameMatches ? url.origin : null;

@@ -4,14 +4,16 @@ import type { Prisma } from "@prisma/client";
 import { getWritingChatModel } from "./resume.service.js";
 import { searchTavily, type SearchEvidence } from "./company-research.agent.js";
 import { findOrCreateCompanyLead } from "./company-leads.service.js";
-import { normalizeCompanyName } from "./company-identity.service.js";
+import { NO_COMPANY_NAME, normalizeCompanyName } from "./company-identity.service.js";
 import {
+  chooseCompanyAnchorDomain,
+  companyNameFromDomain,
   domainNameMatchesCompany,
   isDirectoryHost,
   registrableDomain,
   verifyCompanyWebsite
 } from "./website-verify.service.js";
-import { generateOutreachEmail, resolveOutreachModelId } from "./outreach.service.js";
+import { generateOutreachEmail, recipientFirstName, resolveOutreachModelId } from "./outreach.service.js";
 
 /**
  * Quick send: the user pastes the text of a job post, a LinkedIn post or a
@@ -68,6 +70,7 @@ export type QuickPostAnalysis = {
   company: {
     name: string;
     website: string;
+    domain: string;
     industry: string;
     description: string;
     location: string;
@@ -88,6 +91,7 @@ export type QuickDraftInput = {
   phone?: string;
   companyName: string;
   website?: string;
+  domain?: string;
   industry?: string;
   description?: string;
   location?: string;
@@ -169,20 +173,29 @@ function isSocialOrDirectory(url: string) {
  * Choose a website we can actually defend: an explicitly pasted URL is
  * verified as-is, while search-result domains must also name-match the
  * company so a news article about the company never becomes its website.
+ *
+ * When `requiredDomain` is set (the recipient's email domain, or a domain the
+ * post itself named), every candidate must live on that exact registrable
+ * domain. Same-name companies on other TLDs are different companies, so no
+ * fallback is allowed.
  */
 async function chooseVerifiedWebsite(input: {
   companyName: string;
   explicitCandidates: string[];
+  strictCandidates?: string[];
   searchResults: SearchEvidence[];
+  requiredDomain?: string | null;
 }): Promise<string | null> {
   const evidenceUrls = input.searchResults.map((result) => result.url);
   const seen = new Set<string>();
+  const required = registrableDomain(input.requiredDomain ?? null);
 
   const tryCandidate = async (candidate: string, allowNameMismatch: boolean) => {
     const origin = safeOrigin(candidate);
     if (!origin) return null;
     const domain = registrableDomain(origin);
     if (!domain || seen.has(domain) || isSocialOrDirectory(domain)) return null;
+    if (required && domain !== required) return null;
     seen.add(domain);
     if (!allowNameMismatch && !domainNameMatchesCompany(domain, input.companyName)) return null;
     return verifyCompanyWebsite(origin, evidenceUrls, input.companyName).catch(() => null);
@@ -193,11 +206,30 @@ async function chooseVerifiedWebsite(input: {
     if (verified) return verified;
   }
 
-  const homepages = input.searchResults
-    .slice(0, 6)
-    .map((result) => safeOrigin(result.url))
-    .filter((value): value is string => Boolean(value));
-  for (const candidate of homepages) {
+  if (required) {
+    // The anchor domain is authoritative even when no search result mentions
+    // it; verify it directly instead of borrowing another company's site.
+    return tryCandidate(`https://${required}`, true);
+  }
+
+  const strictCandidates = [
+    ...(input.strictCandidates ?? []),
+    ...input.searchResults
+      .slice(0, 6)
+      .map((result) => safeOrigin(result.url))
+      .filter((value): value is string => Boolean(value))
+  ];
+  // More than one live domain whose name matches the company means the name
+  // is ambiguous. Pick none rather than guessing the wrong same-name company.
+  const nameMatchedDomains = new Set(
+    strictCandidates
+      .map((candidate) => registrableDomain(safeOrigin(candidate)))
+      .filter((domain): domain is string => Boolean(domain))
+      .filter((domain) => domainNameMatchesCompany(domain, input.companyName))
+  );
+  if (nameMatchedDomains.size > 1) return null;
+
+  for (const candidate of strictCandidates) {
     const verified = await tryCandidate(candidate, false);
     if (verified) return verified;
   }
@@ -318,31 +350,66 @@ export async function analyzePastedPost(input: {
     warnings.push("No email address was found in the text. Add the recipient's email below before writing.");
   }
 
-  const companyName = merged.companyName.trim();
+  // Company identity anchor, strongest signal first: a domain the post itself
+  // names for this company, then the recipient's email domain, then the
+  // website extracted from the post. Same-name companies on other TLDs are
+  // different companies, so every later step is pinned to this exact domain.
+  const extractedName = merged.companyName.trim();
+  const anchorDomain = chooseCompanyAnchorDomain({
+    companyName: extractedName,
+    email: primaryEmail,
+    text,
+    explicitWebsite: merged.companyWebsite
+  });
+  const companyName = extractedName || (anchorDomain ? companyNameFromDomain(anchorDomain) : "");
   if (!companyName) {
-    warnings.push("We could not identify the company. Add it below so the email can be specific.");
+    warnings.push("The post doesn't name a company, so the email will focus on the role and your resume.");
   }
 
   const rawSearchResults = companyName ? await searchCompany(companyName, merged.hiringRole) : [];
   const searchResults = companyName
-    ? rawSearchResults.filter((result) => matchesCompanyEvidence(result, companyName))
+    ? rawSearchResults.filter((result) =>
+        anchorDomain
+          // Same-name companies on other TLDs are different companies:
+          // only evidence from this exact domain may shape the email.
+          ? registrableDomain(result.url) === anchorDomain
+          : matchesCompanyEvidence(result, companyName)
+      )
     : [];
   if (companyName && searchResults.length === 0) {
     warnings.push(
-      rawSearchResults.length > 0
-        ? "Live search didn't return anything specific to this company, so the email will rely on the post's own details."
-        : "Live company lookup was unavailable. Add a short description below so the email stays specific."
+      anchorDomain
+        ? `No outside facts were found on ${anchorDomain}, so the email will rely on the post's own details.`
+        : rawSearchResults.length > 0
+          ? "Live search didn't return anything specific to this company, so the email will rely on the post's own details."
+          : "Live company lookup was unavailable. Add a short description below so the email stays specific."
     );
   }
 
   const website = await chooseVerifiedWebsite({
     companyName,
-    explicitCandidates: [merged.companyWebsite, ...deterministic.urls],
-    searchResults
+    explicitCandidates: [
+      ...(anchorDomain ? [`https://${anchorDomain}`] : []),
+      merged.companyWebsite
+    ],
+    strictCandidates: deterministic.urls,
+    searchResults,
+    requiredDomain: anchorDomain
   });
   if (companyName && !website) {
     warnings.push("No verified company website was found, so the draft will rely on the post's own details.");
   }
+
+  // Outside facts are only allowed when they belong to the verified company:
+  // anchor-domain evidence, or pages on the selected website. With no verified
+  // domain, a same-name company's search results must not shape the email.
+  const scopedSearchResults = companyName
+    ? anchorDomain
+      ? searchResults
+      : website
+        ? searchResults.filter((result) => registrableDomain(result.url) === registrableDomain(website))
+        : []
+    : [];
 
   let profile = companyProfileSchema.parse({
     industry: merged.companyIndustry,
@@ -350,17 +417,18 @@ export async function analyzePastedPost(input: {
     location: merged.companyLocation,
     hiringRole: merged.hiringRole
   });
-  if (companyName && searchResults.length > 0) {
+  if (companyName && scopedSearchResults.length > 0) {
     try {
       const model = getWritingChatModel(modelId).withStructuredOutput(companyProfileSchema);
       const synthesized = await model.invoke([
         "You summarise a company for a candidate writing one personal cold email. Use ONLY the search evidence below; never add facts, funding, headcount, customers or news that the evidence does not state.",
+        anchorDomain ? `This company is ${anchorDomain}. Never describe a same-name company on another domain.` : "",
         "description: 1-2 plain sentences on what the company builds and who it serves. industry: a short label (for example 'property technology', 'healthcare software'). location: headquarters or primary market only if stated. hiringRole: the specific open role if the post or evidence names one, otherwise empty.",
         "If the evidence does not support a field, return an empty string for it.",
         `Company: ${companyName}`,
         `Role the candidate is replying about: ${merged.hiringRole || "not stated"}`,
         `Post text:\n${text.slice(0, 4_000)}`,
-        `Search evidence:\n${searchResults.map((result, index) => `${index + 1}. ${result.title} (${result.url})\n${result.content.slice(0, 900)}`).join("\n\n")}`
+        `Search evidence:\n${scopedSearchResults.map((result, index) => `${index + 1}. ${result.title} (${result.url})\n${result.content.slice(0, 900)}`).join("\n\n")}`
       ].join("\n\n"));
       profile = companyProfileSchema.parse({
         industry: synthesized.industry || profile.industry,
@@ -386,13 +454,14 @@ export async function analyzePastedPost(input: {
     company: {
       name: companyName,
       website: website ?? "",
+      domain: anchorDomain ?? "",
       industry: profile.industry,
       description: profile.description,
       location: profile.location
     },
     hiringRole: profile.hiringRole,
     postSummary: merged.postSummary,
-    evidence: asEvidence(searchResults),
+    evidence: asEvidence(scopedSearchResults),
     warnings: uniqueStrings(warnings),
     modelId
   };
@@ -407,11 +476,21 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
   if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
     throw new Error("Add a valid recipient email address.");
   }
-  const companyName = input.companyName.trim();
-  if (!companyName) throw new Error("Add the company name.");
+  const anchorDomain = chooseCompanyAnchorDomain({
+    companyName: input.companyName,
+    email,
+    text: input.postText,
+    explicitWebsite: input.website || (input.domain ? `https://${input.domain}` : "")
+  });
+  const companyName = input.companyName.trim()
+    || (anchorDomain ? companyNameFromDomain(anchorDomain) : "")
+    || NO_COMPANY_NAME;
 
   const evidence = (input.evidence ?? [])
     .filter((item) => item.url && item.title)
+    // Evidence about a same-name company on another TLD must never leak into
+    // this email (taurgo.com facts in a note to someone at taurgo.in).
+    .filter((item) => !anchorDomain || registrableDomain(item.url) === anchorDomain)
     .slice(0, 8)
     .map((item) => ({
       title: item.title.slice(0, 300),
@@ -419,13 +498,20 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
       content: item.content.slice(0, 1200)
     }));
 
+  // The recipient's email domain is authoritative. A client-supplied website
+  // on a different domain is discarded instead of being sent to the writer.
+  const websiteCandidate = anchorDomain ? `https://${anchorDomain}` : input.website?.trim() || null;
   const verifiedWebsite = await verifyCompanyWebsite(
-    input.website?.trim() || null,
+    websiteCandidate,
     evidence.map((item) => item.url),
     companyName
   ).catch(() => null);
 
-  const personName = input.personName.trim() || emailLocalPart(email);
+  // A generic mailbox word (contact@/careers@/hr@) is not a person's name:
+  // label the contact "Hiring team" so greetings stay a plain "Hello,".
+  const localPartName = emailLocalPart(email);
+  const personName = input.personName.trim()
+    || (recipientFirstName(localPartName) ? localPartName : "Hiring team");
   const { firstName, lastName } = splitName(personName);
   const roleLine = input.hiringRole?.trim() || "";
   const summary = input.postSummary?.trim() || "";
@@ -434,6 +520,7 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     findOrCreateCompanyLead(transaction, input.userId, {
       name: companyName,
       website: verifiedWebsite,
+      identityWebsite: anchorDomain ? `https://${anchorDomain}` : null,
       description: input.description?.trim() || null,
       industry: input.industry?.trim() || null,
       location: input.location?.trim() || null,
@@ -456,7 +543,7 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     companyLeadId: lead.id,
     firstName: hasNewName ? firstName : existing?.firstName || firstName,
     lastName: hasNewName ? lastName : existing?.lastName || lastName,
-    fullName: personName || existing?.fullName || emailLocalPart(email),
+    fullName: hasNewName ? personName : existing?.fullName || personName,
     email,
     emails: uniqueStrings([...(existing?.emails ?? []), email]),
     emailVerified: true,
@@ -469,8 +556,9 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     apiCreditsUsed: 0,
     sourceData: {
       ...existingSourceData,
-      reason: summary || `Saw their post about ${companyName}.`,
+      reason: summary || (companyName === NO_COMPANY_NAME ? "Saw their post." : `Saw their post about ${companyName}.`),
       foundVia: "pasted-post",
+      companyDomain: anchorDomain || null,
       hiringRole: roleLine || null,
       postExcerpt: input.postText?.trim().slice(0, 2_000) ?? null
     } as unknown as Prisma.InputJsonValue
@@ -483,6 +571,9 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
   const modelId = await resolveOutreachModelId(input.userId, lead.id, input.modelId ?? null);
   const intent = [
     "Replying directly to a post the recipient (or their company) published.",
+    anchorDomain
+      ? `Company identity: the recipient's address is on ${anchorDomain}, so this company's domain is ${anchorDomain}. Never mention, link or imply any other domain for them — a same-name company on a different domain or TLD is a different company.`
+      : "",
     roleLine ? `The post is about the ${roleLine} role.` : "",
     summary ? `Post gist: ${summary}` : "",
     input.postText?.trim() ? `Original post (use only its stated facts):\n${input.postText.trim().slice(0, 2_500)}` : ""
