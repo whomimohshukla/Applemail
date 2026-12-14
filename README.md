@@ -114,6 +114,12 @@ before those provider options can be used. In production, serve the client and
 API over HTTPS and configure the API's `CLIENT_URL`, `API_URL`, and
 `DATABASE_URL` accordingly.
 
+For the free-tier AWS EC2 deployment (nginx + PM2 + Let's Encrypt + GitHub
+Actions), follow **[DEPLOYMENT.md](DEPLOYMENT.md)**. The short version:
+`deploy/setup-ec2.sh` bootstraps the instance, `.github/workflows/deploy.yml`
+ships every push to `main`, and `.github/workflows/ci.yml` gates typecheck,
+build, dependency, and secret scans.
+
 The public landing page keeps product information separate from authentication.
 Use `/signup` to create an account with a name and verified email, or `/login`
 to sign in with a verified email. Both screens also offer Google and LinkedIn.
