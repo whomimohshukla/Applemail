@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { SiteHeader } from "../components/SiteHeader.js";
 import { Glyph } from "../components/Glyph.js";
-import { ArrowUpRight, Check, Fingerprint, FlaskConical, KeyRound, Mail, Trash2, UserRound } from "lucide-react";
+import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { ArrowLeft, ArrowUpRight, Check, Fingerprint, FlaskConical, KeyRound, Mail, Trash2, UserRound } from "lucide-react";
 import { GmailConnectButton } from "../components/GmailConnectButton.js";
 import { ContactOutLab } from "../components/ContactOutLab.js";
 import { getEmailAccount, getApiKey, getGmailAuthUrl, disconnectEmail, setApiKey } from "../lib/integrations-api.js";
 import { GoogleIcon, LinkedInIcon } from "../components/Icons.js";
 import { linkAuthUrl, request } from "../lib/api.js";
+import { toast } from "../lib/feedback.js";
 import type { User } from "../types/user.js";
 
 function providerName(provider: string) {
@@ -73,6 +74,8 @@ export function SettingsPage({
   const [accountNotice, setAccountNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     loadIntegrations();
@@ -162,17 +165,21 @@ export function SettingsPage({
   }
 
   async function handleDisconnectGmail() {
-    if (!confirm("Disconnect Gmail from ApplyEmail?")) return;
+    setDisconnectOpen(false);
+    setDisconnecting(true);
     try {
       await disconnectEmail();
       setGmailConnected(false);
       setGmailEmail("");
       setGmailNotice({ tone: "success", text: "Gmail disconnected. You can reconnect at any time." });
+      toast.success("Gmail disconnected.");
     } catch (error) {
       setGmailNotice({
         tone: "error",
         text: error instanceof Error ? error.message : "Could not disconnect Gmail."
       });
+    } finally {
+      setDisconnecting(false);
     }
   }
 
@@ -193,11 +200,13 @@ export function SettingsPage({
       } else {
         setContactOutTone("success");
         setContactOutMessage("ContactOut API key saved successfully!");
+        toast.success("ContactOut API key saved.");
         setTimeout(() => setContactOutMessage(""), 3000);
       }
     } catch (error: any) {
       setContactOutTone("error");
       setContactOutMessage(error.message || "Failed to save API key");
+      toast.error(error.message || "Failed to save API key");
     } finally {
       setSavingContactOut(false);
     }
@@ -242,10 +251,10 @@ export function SettingsPage({
           <div className="mt-5 flex justify-end">
             <button
               type="submit"
-              className="btn-primary btn-sm"
+              className="btn-primary btn-sm max-sm:w-full max-sm:justify-center"
               disabled={busy || name.trim() === user.name}
             >
-              {busy ? "Saving…" : "Save changes"}
+              <Glyph icon={Check} size={14} strokeWidth={2.5} /> Save changes
             </button>
           </div>
         </form>
@@ -261,14 +270,13 @@ export function SettingsPage({
         <>
           {accountNotice && (
             <div
-              className={`mb-3 rounded-xl border px-4 py-3 text-sm shadow-sm ${
-                accountNotice.tone === "success"
-                  ? "border-emerald-100 bg-emerald-50 text-emerald-900"
-                  : "border-rose-100 bg-rose-50 text-rose-900"
-              }`}
+              className={`alert mb-3 ${accountNotice.tone === "success" ? "alert-success" : "alert-error"}`}
               role={accountNotice.tone === "error" ? "alert" : "status"}
             >
-              {accountNotice.text}
+              <p>{accountNotice.text}</p>
+              <button type="button" onClick={() => setAccountNotice(null)} className="alert-dismiss">
+                Dismiss
+              </button>
             </div>
           )}
           <ul className="grid gap-2">
@@ -318,14 +326,13 @@ export function SettingsPage({
         <>
           {gmailNotice && (
             <div
-              className={`mb-3 rounded-xl border px-4 py-3 text-sm shadow-sm ${
-                gmailNotice.tone === "success"
-                  ? "border-emerald-100 bg-emerald-50 text-emerald-900"
-                  : "border-rose-100 bg-rose-50 text-rose-900"
-              }`}
-              role="status"
+              className={`alert mb-3 ${gmailNotice.tone === "success" ? "alert-success" : "alert-error"}`}
+              role={gmailNotice.tone === "error" ? "alert" : "status"}
             >
-              {gmailNotice.text}
+              <p>{gmailNotice.text}</p>
+              <button type="button" onClick={() => setGmailNotice(null)} className="alert-dismiss">
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -352,10 +359,11 @@ export function SettingsPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleDisconnectGmail()}
-                  className="rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-[11px] font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-300"
+                  onClick={() => setDisconnectOpen(true)}
+                  disabled={disconnecting}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-[12px] font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-300 disabled:opacity-50"
                 >
-                  Disconnect
+                  {disconnecting ? "Disconnecting…" : "Disconnect"}
                 </button>
               </div>
             </div>
@@ -425,25 +433,22 @@ export function SettingsPage({
                 disabled={savingContactOut || !contactOutKey.trim()}
                 className="btn-primary btn-sm"
               >
-                {savingContactOut ? (
-                  <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                ) : null}
-                {savingContactOut ? "Saving…" : "Save key"}
+                Save key
               </button>
             </div>
 
             {contactOutMessage && (
               <div
-                className={`mt-2 rounded-xl border px-4 py-3 text-sm shadow-sm ${
+                className={`alert mt-2 ${
                   contactOutTone === "success"
-                    ? "border-emerald-100 bg-emerald-50 text-emerald-900"
+                    ? "alert-success"
                     : contactOutTone === "warning"
-                      ? "border-amber-200 bg-amber-50 text-amber-900"
-                      : "border-rose-100 bg-rose-50 text-rose-900"
+                      ? "alert-warning"
+                      : "alert-error"
                 }`}
                 role={contactOutTone === "error" ? "alert" : "status"}
               >
-                {contactOutMessage}
+                <p>{contactOutMessage}</p>
               </div>
             )}
 
@@ -523,8 +528,7 @@ export function SettingsPage({
   ];
 
   return (
-    <main className="workspace-ui app-aurora min-h-screen text-neutral-900">
-      <SiteHeader signedIn />
+    <main className="workspace-ui app-aurora min-h-screen pb-24 text-neutral-900 sm:pb-0">
 
       <section className="mx-auto w-full max-w-6xl px-6 py-10 max-sm:px-4 max-sm:py-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -535,16 +539,30 @@ export function SettingsPage({
               Manage your profile, connect Gmail to send outreach, and add your ContactOut key to discover contacts.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
             <button
               type="button"
               onClick={() => navigate("/workspace")}
-              className="btn-ghost btn-sm"
+              className="btn-ghost btn-sm max-sm:w-full max-sm:justify-center"
             >
-              Workspace
+              <Glyph icon={ArrowLeft} size={14} /> Workspace
             </button>
           </div>
         </div>
+
+        <nav className="mt-6 flex gap-2 overflow-x-auto pb-1 sm:hidden" aria-label="Settings sections">
+          {sections.map((section) => (
+            <button
+              key={section.title}
+              type="button"
+              onClick={() => document.getElementById(`settings-${section.title.toLowerCase().replace(/[^a-z]+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 text-[13px] font-medium text-neutral-700 shadow-sm transition hover:border-[#a4b885] hover:text-[#4f5f3c]"
+            >
+              <span className="text-neutral-400">{section.icon}</span>
+              {section.title}
+            </button>
+          ))}
+        </nav>
 
         <div className="mt-6 grid gap-5 sm:grid-cols-[230px_minmax(0,1fr)]">
           <aside className="sticky top-6 hidden sm:block">
@@ -568,14 +586,14 @@ export function SettingsPage({
                 <section
                   key={section.title}
                   id={`settings-${section.title.toLowerCase().replace(/[^a-z]+/g, "-")}`}
-                  className="card-dark border-dark animate-in scroll-mt-24 p-5 sm:p-6"
+                  className="card-dark border-dark animate-in scroll-mt-20 md:scroll-mt-6 p-5 sm:p-6"
                 >
                 <div className="flex items-start gap-3">
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-700 shadow-sm">
                     {section.icon}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-base font-semibold tracking-tight text-neutral-900">{section.title}</h2>
+                    <h2 className="text-xl font-semibold tracking-[-0.02em] text-neutral-900">{section.title}</h2>
                     <p className="mt-0.5 text-sm leading-6 text-neutral-500">{section.description}</p>
                   </div>
                 </div>
@@ -596,6 +614,17 @@ export function SettingsPage({
           </div>
         </div>
       </section>
+
+      <ConfirmDialog
+        open={disconnectOpen}
+        tone="danger"
+        title="Disconnect Gmail?"
+        description="Campaigns and direct sends will stop until you connect a Gmail account again. Emails already sent stay in your Sent history."
+        confirmLabel="Disconnect Gmail"
+        busy={disconnecting}
+        onConfirm={() => void handleDisconnectGmail()}
+        onCancel={() => setDisconnectOpen(false)}
+      />
     </main>
   );
 }
