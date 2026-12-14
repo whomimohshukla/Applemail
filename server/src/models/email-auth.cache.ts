@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { redis } from "../config/redis.js";
+import { cacheRedis } from "../config/redis.js";
 import { env } from "../config/env.js";
 
 const challengeLifetimeSeconds = 10 * 60;
@@ -60,7 +60,7 @@ export const emailAuthCache = {
     code: string;
   }) {
     const [challengeKey, cooldownKey] = getKeys(input.email);
-    const created = await redis.eval(
+    const created = await cacheRedis.eval(
       createChallengeScript,
       3,
       challengeKey,
@@ -78,7 +78,7 @@ export const emailAuthCache = {
 
   async consumeChallenge(email: string, codeHash: string) {
     const [challengeKey, cooldownKey] = getKeys(email);
-    const result = await redis.eval(
+    const result = await cacheRedis.eval(
       consumeChallengeScript,
       2,
       challengeKey,
@@ -102,12 +102,12 @@ export const emailAuthCache = {
 
   async isChallengeCurrent(email: string, codeHash: string) {
     const [challengeKey] = getKeys(email);
-    return await redis.hget(challengeKey, "codeHash") === codeHash;
+    return await cacheRedis.hget(challengeKey, "codeHash") === codeHash;
   },
 
   async deleteChallenge(email: string, codeHash: string, deliveryId: string) {
     const [challengeKey, cooldownKey] = getKeys(email);
-    await redis.eval(
+    await cacheRedis.eval(
       `
         if redis.call("HGET", KEYS[1], "codeHash") == ARGV[1] then
           redis.call("DEL", KEYS[1], KEYS[2], KEYS[3])
