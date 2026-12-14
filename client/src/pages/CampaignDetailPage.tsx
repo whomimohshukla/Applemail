@@ -1,15 +1,36 @@
-import { useEffect, useMemo, useState } from 'react';
-import { 
-  getCampaign, 
-  startCampaign, 
-  pauseCampaign, 
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getCampaign,
+  startCampaign,
+  pauseCampaign,
   deleteCampaign,
+  saveRecipientMessage,
+  generateRecipientMessage,
   type Campaign,
-  type CampaignStats 
+  type CampaignMessage,
+  type CampaignStats
 } from '../lib/campaigns-api';
-import { SiteHeader } from '../components/SiteHeader';
+import { toast } from '../lib/feedback.js';
+import { setPrimaryEmail } from '../lib/contacts-api.js';
+import { emailsOf } from '../lib/contact-emails.js';
 import { Glyph } from '../components/Glyph.js';
-import { ArrowLeft, Inbox } from 'lucide-react';
+import { CompanyLogo } from '../components/CompanyLogo.js';
+import { FullscreenModal } from '../components/FullscreenModal.js';
+import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { SendingOverlay } from '../components/SendingOverlay.js';
+import {
+  ArrowLeft,
+  Clock,
+  Inbox,
+  Mail,
+  Pause,
+  Paperclip,
+  Play,
+  Save,
+  Sparkles,
+  Trash2,
+  Users
+} from 'lucide-react';
 import { ArrowRight } from '../components/Icons.js';
 
 const statusColors: Record<string, string> = {
@@ -18,7 +39,15 @@ const statusColors: Record<string, string> = {
   RUNNING: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
   PAUSED: 'bg-amber-50 text-amber-800 ring-amber-200',
   COMPLETED: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
-  CANCELLED: 'bg-neutral-100 text-neutral-500 ring-neutral-200'
+  CANCELLED: 'bg-neutral-100 text-neutral-500 ring-neutral-200',
+  PENDING: 'bg-neutral-100 text-neutral-600 ring-neutral-200',
+  SENDING: 'bg-sky-50 text-sky-800 ring-sky-200',
+  SENT: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  FAILED: 'bg-rose-50 text-rose-800 ring-rose-200',
+  REPLIED: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
+  BOUNCED: 'bg-rose-50 text-rose-800 ring-rose-200',
+  OPENED: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  SKIPPED: 'bg-neutral-100 text-neutral-500 ring-neutral-200'
 };
 
 const statusDots: Record<string, string> = {
@@ -30,34 +59,100 @@ const statusDots: Record<string, string> = {
   CANCELLED: 'bg-neutral-300'
 };
 
-export default function CampaignDetailPage({ 
-  campaignId, 
-  navigate 
-}: { 
+type Recipient = NonNullable<Campaign['contacts']>[number];
+
+function firstNameOf(fullName: string) {
+  return fullName.trim().split(/\s+/)[0] ?? fullName;
+}
+
+function resolveTemplate(template: string, recipient: Recipient, campaign: Campaign) {
+  const contact = recipient.contact;
+  const company = contact.companyLead ?? campaign.company ?? null;
+  const values: Record<string, string> = {
+    firstName: firstNameOf(contact.fullName),
+    lastName: contact.fullName.trim().split(/\s+/).slice(1).join(' '),
+    fullName: contact.fullName,
+    position: contact.position ?? '',
+    email: contact.email ?? '',
+    companyName: company?.name ?? '',
+    companyWebsite: company?.website ?? '',
+    companyIndustry: company?.industry ?? '',
+    companyLocation: company?.location ?? ''
+  };
+  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => values[key] ?? '');
+}
+
+function latestMessageFor(
+  messages: CampaignMessage[] | undefined,
+  contactId: string
+): CampaignMessage | null {
+  if (!messages) return null;
+  const candidates = messages.filter(
+    (message) => message.contactId === contactId && message.status !== 'FAILED'
+  );
+  if (candidates.length === 0) return null;
+
+  const timeOf = (message: CampaignMessage) => {
+    const value = message.sentAt ?? message.updatedAt ?? message.createdAt;
+    const time = value ? new Date(value).getTime() : 0;
+    return Number.isNaN(time) ? 0 : time;
+  };
+  return candidates.slice().sort((a, b) => timeOf(b) - timeOf(a))[0] ?? null;
+}
+
+function formatDate(value: string | null | undefined, withTime = false) {
+  if (!value) return '';
+  return new Date(value).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {})
+  });
+}
+
+export default function CampaignDetailPage({
+  campaignId,
+  navigate
+}: {
   campaignId: string;
   navigate: (path: string) => void;
 }) {
-  
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [stats, setStats] = useState<CampaignStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [startBusy, setStartBusy] = useState(false);
+  const [primaryEmailBusy, setPrimaryEmailBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [confirmAction, setConfirmAction] = useState<'start' | 'delete' | null>(null);
+
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [draftSubject, setDraftSubject] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftFollowUp, setDraftFollowUp] = useState('');
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
+  const lastSavedCampaignSig = useRef("");
+  const [writingEmail, setWritingEmail] = useState(false);
+  const [emailError, setEmailError] = useState('');
 
   useEffect(() => {
-    if (campaignId) {
-      void loadCampaign();
-    }
+    if (campaignId) void loadCampaign();
   }, [campaignId]);
 
   async function loadCampaign() {
     if (!campaignId) return;
-    
+    setLoadError('');
     try {
       const result = await getCampaign(campaignId);
       setCampaign(result.campaign);
       setStats(result.stats);
     } catch (error) {
       setCampaign(null);
+      const status = (error as { status?: number }).status;
+      // A real 404 is a missing campaign, not an outage: show the calm
+      // not-found state instead of a retry loop that can never succeed.
+      setLoadError(status === 404 ? '' : error instanceof Error ? error.message : 'Could not load this campaign.');
     } finally {
       setLoading(false);
     }
@@ -65,30 +160,31 @@ export default function CampaignDetailPage({
 
   async function handleStart() {
     if (!campaignId || !campaign) return;
-    
-    if (!confirm('Start this campaign? Emails will be sent automatically from Gmail.')) return;
-    
+    setConfirmAction(null);
     setActionLoading(true);
+    setStartBusy(true);
     try {
       const result = await startCampaign(campaignId);
       setCampaign(result.campaign);
-      setStats((current) => current ? { ...current, status: result.campaign.status } : current);
-    } catch (error: any) {
-      alert(error.message || 'Failed to start campaign');
+      toast.success('Campaign started — emails are sending from your Gmail.');
+      await loadCampaign();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to start campaign');
     } finally {
+      setStartBusy(false);
       setActionLoading(false);
     }
   }
 
   async function handlePause() {
     if (!campaignId || !campaign) return;
-    
     setActionLoading(true);
     try {
       const result = await pauseCampaign(campaignId);
       setCampaign(result.campaign);
-    } catch (error: any) {
-      alert(error.message || 'Failed to pause campaign');
+      toast.success('Campaign paused.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to pause campaign');
     } finally {
       setActionLoading(false);
     }
@@ -96,37 +192,189 @@ export default function CampaignDetailPage({
 
   async function handleDelete() {
     if (!campaign) return;
-    
-    if (!confirm('Delete this campaign? This cannot be undone.')) return;
-    
+    setConfirmAction(null);
     setActionLoading(true);
     try {
       await deleteCampaign(campaignId);
+      toast.success('Campaign deleted.');
       navigate('/campaigns');
-    } catch (error: any) {
-      alert(error.message || 'Failed to delete campaign');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete campaign');
       setActionLoading(false);
     }
   }
 
+  const company = campaign?.company ?? campaign?.contacts?.[0]?.contact.companyLead ?? null;
+
+  function openRecipient(next: Recipient) {
+    if (!campaign) return;
+    const message = latestMessageFor(campaign.messages, next.contact.id);
+    const editable = campaign.status === 'DRAFT' && message?.status !== 'SENT';
+
+    setRecipient(next);
+    setEmailError('');
+    const initialSubject = message?.subject ?? resolveTemplate(campaign.subject, next, campaign);
+    const initialBody = editable
+      ? message?.body ?? resolveTemplate(campaign.templateBody, next, campaign)
+      : message?.metadata?.renderedBody ?? message?.body ?? resolveTemplate(campaign.templateBody, next, campaign);
+    const initialFollowUp =
+      (message?.metadata?.followUp as { body?: string } | null | undefined)?.body ??
+        message?.followUps?.[0]?.body ??
+        (campaign.followUpEnabled ? message?.metadata?.followUp?.body ?? '' : '');
+    setDraftSubject(initialSubject);
+    setDraftBody(initialBody);
+    setDraftFollowUp(initialFollowUp);
+    // Seed the auto-save signature with the opened values so merely
+    // opening a recipient never writes anything back.
+    lastSavedCampaignSig.current = [next.contact.id, initialSubject, initialBody, initialFollowUp].join("\u0001");
+    setDraftSavedAt(null);
+  }
+
+  function applyMessageToCampaign(message: CampaignMessage) {
+    setCampaign((current) => {
+      if (!current) return current;
+      const rest = (current.messages ?? []).filter((entry) => entry.contactId !== message.contactId);
+      return { ...current, messages: [message, ...rest] };
+    });
+  }
+
+  async function changeSendingEmail(email: string) {
+    if (!recipient || email === recipient.contact.email || primaryEmailBusy) return;
+    const contactId = recipient.contact.id;
+    setPrimaryEmailBusy(true);
+    setEmailError('');
+    try {
+      const { contact } = await setPrimaryEmail(contactId, email);
+      setCampaign((current) => current ? {
+        ...current,
+        contacts: current.contacts?.map((item) => item.contact.id === contactId
+          ? { ...item, contact: { ...item.contact, email: contact.email, emails: contact.emails ?? [] } }
+          : item)
+      } : current);
+      setRecipient((current) => current?.contact.id === contactId
+        ? { ...current, contact: { ...current.contact, email: contact.email, emails: contact.emails ?? [] } }
+        : current);
+      toast.success(`Sending to ${recipient.contact.fullName} now uses ${email}.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not change the sending email.';
+      setEmailError(message);
+      toast.error(message);
+    } finally {
+      setPrimaryEmailBusy(false);
+    }
+  }
+
+  async function saveEmail() {
+    if (!campaign || !recipient) return;
+    if (!draftSubject.trim() || !draftBody.trim()) {
+      setEmailError('Add a subject and message before saving.');
+      return;
+    }
+    setSavingEmail(true);
+    setEmailError('');
+    try {
+      const result = await saveRecipientMessage(campaign.id, recipient.contact.id, {
+        subject: draftSubject,
+        body: draftBody,
+        followUpBody: draftFollowUp
+      });
+      applyMessageToCampaign(result.message);
+      lastSavedCampaignSig.current = [recipient.contact.id, draftSubject, draftBody, draftFollowUp].join("\u0001");
+      setDraftSavedAt(new Date());
+      toast.success(`Email saved for ${recipient.contact.fullName}.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not save this email.';
+      setEmailError(message);
+      toast.error(message);
+    } finally {
+      setSavingEmail(false);
+    }
+  }
+
+  async function writeWithAi() {
+    if (!campaign || !recipient) return;
+    setWritingEmail(true);
+    setEmailError('');
+    try {
+      const result = await generateRecipientMessage(campaign.id, recipient.contact.id);
+      setDraftSubject(result.draft.subject);
+      setDraftBody(result.draft.body);
+      setDraftFollowUp(result.draft.followUpBody ?? '');
+      const refreshed = await getCampaign(campaign.id);
+      setCampaign(refreshed.campaign);
+      setStats(refreshed.stats);
+      toast.success(`A fresh email was written for ${recipient.contact.fullName}.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not write this email.';
+      setEmailError(message);
+      toast.error(message);
+    } finally {
+      setWritingEmail(false);
+    }
+  }
+
+  const recipients = campaign?.contacts ?? [];
+  const recipientMessage = recipient && campaign
+    ? latestMessageFor(campaign.messages, recipient.contact.id)
+    : null;
+  const recipientFollowUp = recipientMessage?.followUps?.[0] ?? null;
+  const recipientEditable = Boolean(campaign?.status === 'DRAFT' && recipientMessage?.status !== 'SENT');
+  const recipientSent = Boolean(recipientMessage?.sentAt);
+
+  // Auto-save the recipient draft as it is written (debounced, silent) —
+  // closing this popup or leaving the page never loses edits. The manual
+  // Save button still saves immediately with its confirmation toast.
+  useEffect(() => {
+    if (!campaign || !recipient || !recipientEditable || writingEmail) return;
+    if (!draftSubject.trim() || !draftBody.trim()) return;
+    const signature = [recipient.contact.id, draftSubject, draftBody, draftFollowUp].join("\u0001");
+    if (signature === lastSavedCampaignSig.current) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const result = await saveRecipientMessage(campaign.id, recipient.contact.id, {
+            subject: draftSubject,
+            body: draftBody,
+            followUpBody: draftFollowUp
+          });
+          lastSavedCampaignSig.current = signature;
+          setDraftSavedAt(new Date());
+          applyMessageToCampaign(result.message);
+        } catch {
+          // Signature stays stale so the next edit retries the save.
+        }
+      })();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [campaign, recipient, recipientEditable, draftSubject, draftBody, draftFollowUp, writingEmail]);
+
   const statsList = useMemo(() => {
     if (!stats) return [];
     return [
-      { label: 'Total contacts', value: stats.totalContacts, tone: 'text-neutral-900' },
-      { label: 'Sent', value: stats.sent, tone: 'text-indigo-700' },
-      { label: 'Bounced', value: stats.bounced, tone: 'text-rose-700' },
-      { label: 'Replies', value: stats.replied, tone: 'text-emerald-700' },
-      { label: 'Reply rate', value: stats.totalContacts > 0 ? Math.round((stats.replied / stats.totalContacts) * 100) + '%' : '0%', tone: 'text-sky-700' }
+      { label: 'Total contacts', value: stats.targetCount, tone: 'text-neutral-900' },
+      { label: 'Sent', value: stats.sentCount, tone: 'text-indigo-700' },
+      { label: 'Bounced', value: stats.bounceCount, tone: 'text-rose-700' },
+      { label: 'Replies', value: stats.replyCount, tone: 'text-emerald-700' },
+      {
+        label: 'Reply rate',
+        value: stats.targetCount > 0
+          ? Math.round((stats.replyCount / stats.targetCount) * 100) + '%'
+          : '0%',
+        tone: 'text-sky-700'
+      }
     ];
   }, [stats]);
 
   if (loading) {
     return (
-      <main className="workspace-ui app-aurora min-h-screen">
-        <SiteHeader signedIn />
-        <div className="flex items-center justify-center py-24 text-center">
-          <div className="w-10 h-10 border-4 border-slate-200 border-t-neutral-900 rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-sm text-neutral-500">Loading campaign...</p>
+      <main className="workspace-ui app-aurora min-h-screen pb-24 sm:pb-0">
+        <div className="mx-auto grid max-w-6xl gap-4 px-4 py-10 sm:px-6">
+          <div className="h-8 w-56 animate-pulse rounded-lg bg-neutral-200" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((item) => (
+              <div key={item} className="h-24 animate-pulse rounded-2xl border border-neutral-200 bg-white" />
+            ))}
+          </div>
         </div>
       </main>
     );
@@ -134,29 +382,47 @@ export default function CampaignDetailPage({
 
   if (!campaign) {
     return (
-      <main className="workspace-ui app-aurora min-h-screen">
-        <SiteHeader signedIn />
-        <div className="max-w-2xl mx-auto px-6 py-24 text-center">
-          <div className="grid size-20 place-items-center rounded-full bg-neutral-100 mb-4 mx-auto">
-            <span className="text-3xl">✉</span>
+      <main className="workspace-ui app-aurora min-h-screen pb-24 sm:pb-0">
+        <div className="mx-auto max-w-2xl px-6 py-24 text-center">
+          <div className="mx-auto mb-4 grid size-20 place-items-center rounded-full bg-neutral-100">
+            <span className="grid size-14 place-items-center rounded-full bg-neutral-100 text-neutral-500" aria-hidden="true">
+              <Glyph icon={Mail} size={26} />
+            </span>
           </div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-neutral-900">Campaign not found</h1>
-          <p className="mt-2 text-neutral-500">The campaign you requested could not be found.</p>
-          <button
-            type="button"
-            onClick={() => navigate('/campaigns')}
-            className="btn-primary btn-sm mt-6"
-          >
-            Back to campaigns <ArrowRight />
-          </button>
+          <h1 className="font-display text-3xl font-semibold tracking-[-.045em] text-neutral-900">
+            {loadError ? 'Campaign unavailable' : 'Campaign not found'}
+          </h1>
+          <p className="mx-auto mt-2 max-w-md text-neutral-500">
+            {loadError || 'The campaign you requested could not be found.'}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2 max-sm:flex-col max-sm:items-stretch">
+            {loadError && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void loadCampaign();
+                }}
+                className="btn-ghost btn-sm max-sm:w-full max-sm:justify-center"
+              >
+                Try again
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/campaigns')}
+              className="btn-primary btn-sm max-sm:w-full max-sm:justify-center"
+            >
+              Back to campaigns <ArrowRight />
+            </button>
+          </div>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="workspace-ui app-aurora min-h-screen text-neutral-900">
-      <SiteHeader signedIn />
+    <main className="workspace-ui app-aurora min-h-screen pb-24 text-neutral-900 sm:pb-0">
 
       <section className="mx-auto w-full max-w-6xl px-6 py-10 max-sm:px-4 max-sm:py-6">
         <button
@@ -168,19 +434,27 @@ export default function CampaignDetailPage({
         </button>
 
         <div className="mt-5 flex flex-wrap items-end justify-between gap-5">
-          <div>
+          <div className="min-w-0">
             <p className="eyebrow">Campaign details</p>
             <h1 className="page-title">{campaign.name}</h1>
-            <p className="mt-2 text-sm leading-6 text-neutral-500">
-              {campaign.subject}<br className="hidden sm:block" />
-              Created {new Date(campaign.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-neutral-500">
+              {company && (
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <CompanyLogo name={company.name} website={company.website ?? null} size="xs" />
+                  <span className="truncate font-semibold text-neutral-700">{company.name}</span>
+                </span>
+              )}
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
+              <span className="line-clamp-1">{campaign.subject}</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
+              <span>Created {formatDate(campaign.createdAt)}</span>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ring-1 ring-inset ${statusColors[campaign.status]}`}>
               {campaign.status}
             </span>
-            <span className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-neutral-600">
+            <span className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-neutral-600">
               <span className={`size-2 rounded-full ${statusDots[campaign.status]}`} />
               {campaign.status === 'RUNNING' ? 'Active' : campaign.status === 'PAUSED' ? 'Paused' : 'Idle'}
             </span>
@@ -197,19 +471,17 @@ export default function CampaignDetailPage({
         </div>
 
         <div className="mt-8 grid min-w-0 gap-5 lg:grid-cols-2">
-          {/* Action bar */}
           <section className="card-dark animate-in p-5 sm:p-6">
-            <h2 className="text-sm font-semibold text-neutral-900 mb-3">Campaign controls</h2>
+            <h2 className="mb-3 text-sm font-semibold text-neutral-900">Campaign controls</h2>
             <div className="flex flex-wrap gap-2">
               {campaign.status === 'DRAFT' && (
                 <button
                   type="button"
-                  onClick={handleStart}
+                  onClick={() => setConfirmAction('start')}
                   disabled={actionLoading}
-                  className="btn-primary btn-sm"
+                  className="btn-primary btn-sm max-sm:flex-1 max-sm:justify-center"
                 >
-                  {actionLoading && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                  {actionLoading ? 'Starting...' : 'Start campaign'} <ArrowRight />
+                  Start campaign <ArrowRight />
                 </button>
               )}
               {campaign.status === 'RUNNING' && (
@@ -217,109 +489,352 @@ export default function CampaignDetailPage({
                   type="button"
                   onClick={handlePause}
                   disabled={actionLoading}
-                  className="btn-ghost btn-sm"
+                  className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center"
                 >
-                  {actionLoading ? 'Pausing...' : 'Pause campaign'}
+                  <Glyph icon={Pause} size={14} /> Pause campaign
                 </button>
               )}
               {campaign.status === 'PAUSED' && (
                 <button
                   type="button"
-                  onClick={handleStart}
+                  onClick={() => setConfirmAction('start')}
                   disabled={actionLoading}
-                  className="btn-primary btn-sm"
+                  className="btn-primary btn-sm max-sm:flex-1 max-sm:justify-center"
                 >
-                  {actionLoading ? 'Resuming...' : 'Resume campaign'}
+                  <Glyph icon={Play} size={14} /> Resume campaign
                 </button>
               )}
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={() => setConfirmAction('delete')}
                 disabled={actionLoading}
-                className="btn-ghost btn-sm"
+                className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center !text-[#8a3012]"
               >
-                Delete campaign
+                <Glyph icon={Trash2} size={14} /> Delete campaign
               </button>
             </div>
+            {campaign.status === 'DRAFT' && (
+              <p className="mt-3 text-xs leading-5 text-neutral-500">
+                Open any recipient below to review or edit their email before starting. Emails are written for{' '}
+                {company?.name ?? 'the company'} and each person at once.
+              </p>
+            )}
           </section>
 
-          {/* Template */}
           <section className="card-dark animate-in delay-2 p-5 sm:p-6">
-            <h2 className="text-sm font-semibold text-neutral-900 mb-3">Email subject</h2>
-            <div className="mb-4 rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 text-sm text-neutral-800 whitespace-pre-wrap">{campaign.subject}</div>
+            <h2 className="mb-3 text-sm font-semibold text-neutral-900">Email subject</h2>
+            <div className="mb-4 whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 text-sm text-neutral-800">
+              {campaign.subject}
+            </div>
 
-            <h2 className="mt-6 text-sm font-semibold text-neutral-900 mb-3">Email body</h2>
-            <div className="rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 font-mono text-xs leading-relaxed text-neutral-700 whitespace-pre-wrap">{campaign.templateBody}</div>
+            <h2 className="mb-3 mt-6 text-sm font-semibold text-neutral-900">Email template</h2>
+            <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 font-mono text-xs leading-relaxed text-neutral-700">
+              {campaign.templateBody}
+            </div>
           </section>
         </div>
 
         <div className="mt-8 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-          {/* Settings */}
           <section className="card-dark animate-in delay-3 p-5 sm:p-6">
-            <h2 className="text-sm font-semibold text-neutral-900 mb-4">Campaign settings</h2>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
-                <span className="text-sm text-neutral-600">Include resume</span>
-                <span className={`font-medium text-sm px-2.5 py-0.5 rounded-full border ${campaign.includeResume ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
-                  {campaign.includeResume ? 'Attached' : 'Not attached'}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-neutral-900">Recipients ({recipients.length})</h2>
+              {campaign.status === 'DRAFT' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c]">
+                  <Glyph icon={Sparkles} size={11} /> Personal drafts ready
                 </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
-                <span className="text-sm text-neutral-600">Delay between emails</span>
-                <span className="font-medium text-sm text-neutral-900">{campaign.delayBetweenEmails}s</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-[#f8f6f1]">
-                <span className="text-sm text-neutral-600">Automatic follow-up</span>
-                <span className={`font-medium text-sm px-2.5 py-0.5 rounded-full border ${campaign.followUpEnabled ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
-                  {campaign.followUpEnabled ? `After ${campaign.followUpDays} days` : 'Off'}
-                </span>
-              </div>
-              {campaign.followUpTemplate && (
-                <div className="mt-3">
-                  <h3 className="text-xs font-medium text-neutral-600 mb-2">Follow-up template</h3>
-                  <div className="rounded-xl border border-slate-200 bg-[#f8f6f1] p-3 font-mono text-xs text-neutral-700 whitespace-pre-wrap">{campaign.followUpTemplate}</div>
-                </div>
               )}
             </div>
-          </section>
 
-          {/* Contacts */}
-          <section className="card-dark animate-in delay-4 p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-neutral-900">Recipients ({campaign.contacts?.length || 0})</h2>
-            </div>
-            {campaign.contacts && campaign.contacts.length > 0 ? (
-              <div className="space-y-2">
-                {campaign.contacts.map((cc) => (
-                  <div key={cc.id} className="card-compact animate-in flex items-center justify-between gap-3 p-3">
-                    <div className="grid size-8 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold text-neutral-600">
-                      {(cc.contact.fullName[0] ?? '?').toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <div className="truncate text-sm font-medium text-neutral-900">{cc.contact.fullName}</div>
-                        {cc.status === 'SENT' && <span className="size-1.5 rounded-full bg-emerald-500" aria-label="Sent" />}
-                        {cc.status === 'BOUNCED' && <span className="size-1.5 rounded-full bg-rose-500" aria-label="Bounced" />}
-                        {cc.status === 'REPLIED' && <span className="size-1.5 rounded-full bg-sky-500" aria-label="Replied" />}
+            {recipients.length > 0 ? (
+              <ul className="mt-4 grid gap-2">
+                {recipients.map((cc) => {
+                  const message = latestMessageFor(campaign.messages, cc.contact.id);
+                  const sent = Boolean(message?.sentAt);
+                  const status = message?.status ?? cc.status;
+                  return (
+                    <li key={cc.id}>
+                      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[11px] font-bold text-[#4f5f3c]">
+                          {cc.contact.fullName.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-neutral-900">{cc.contact.fullName}</p>
+                          <p className="truncate text-xs text-neutral-500">
+                            {cc.contact.position || 'Team member'}
+                            {emailsOf(cc.contact).length > 0
+                              ? ` · ${emailsOf(cc.contact).join(' · ')}`
+                              : ' · No email'}
+                          </p>
+                          {message && (
+                            <p className="mt-0.5 truncate text-[11px] text-neutral-400">
+                              {sent
+                                ? `Sent ${formatDate(message.sentAt, true)}`
+                                : message.status === 'SCHEDULED'
+                                  ? 'Scheduled'
+                                  : message.status === 'SENDING'
+                                    ? 'Sending'
+                                    : 'Draft ready'}
+                              {message.metadata?.resumeFileName ? ` · ${message.metadata.resumeFileName}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${statusColors[status] ?? statusColors.DRAFT}`}>
+                            {status}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openRecipient(cc)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]"
+                          >
+                            <Glyph icon={Mail} size={12} /> {sent ? 'View email' : 'Review / edit'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="truncate text-xs text-neutral-500">{cc.contact.email}</div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${cc.status === 'SENT' ? 'bg-emerald-50 text-emerald-800' : cc.status === 'BOUNCED' ? 'bg-rose-50 text-rose-800' : cc.status === 'REPLIED' ? 'bg-sky-50 text-sky-800' : 'bg-neutral-50 text-neutral-700'}`}>
-                      {cc.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                    </li>
+                  );
+                })}
+              </ul>
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-[#f8f6f1] p-6 text-center">
-                <span className="mx-auto grid size-12 place-items-center rounded-full bg-neutral-100 text-neutral-500" aria-hidden="true"><Glyph icon={Inbox} size={20} /></span>
+              <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-[#f8f6f1] p-6 text-center">
+                <span className="mx-auto grid size-12 place-items-center rounded-full bg-neutral-100 text-neutral-500" aria-hidden="true">
+                  <Glyph icon={Inbox} size={20} />
+                </span>
                 <h3 className="mt-3 font-medium text-neutral-900">No contacts yet</h3>
                 <p className="mt-1 text-xs text-neutral-500">Add contacts to this campaign to start sending.</p>
               </div>
             )}
           </section>
+
+          <section className="card-dark animate-in delay-4 p-5 sm:p-6">
+            <h2 className="mb-4 text-sm font-semibold text-neutral-900">Campaign settings</h2>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+                <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Paperclip} size={14} /> Resume</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium ring-1 ring-inset ${campaign.includeResume ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
+                  {campaign.includeResume ? 'Attached' : 'Not attached'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+                <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Clock} size={14} /> Delay between emails</span>
+                <span className="text-sm font-medium text-neutral-900">{campaign.delayBetweenEmails}s</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+                <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Users} size={14} /> Follow-up</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium ring-1 ring-inset ${campaign.followUpEnabled ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
+                  {campaign.followUpEnabled ? `After ${campaign.followUpDays} days` : 'Off'}
+                </span>
+              </div>
+            </div>
+          </section>
         </div>
       </section>
+
+      <FullscreenModal
+        open={Boolean(recipient)}
+        onClose={() => setRecipient(null)}
+        eyebrow={recipientSent ? 'SENT EMAIL' : 'RECIPIENT EMAIL'}
+        title={recipient?.contact.fullName ?? 'Recipient email'}
+        subtitle={
+          recipient
+            ? `${recipient.contact.position || 'Team member'}${company ? ` · ${company.name}` : ''}${recipient.contact.email ? ` · ${recipient.contact.email}` : ''}`
+            : undefined
+        }
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-500">
+              {recipientMessage?.metadata?.resumeFileName ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 font-semibold text-[#4f5f3c]">
+                  <Glyph icon={Paperclip} size={11} /> {recipientMessage.metadata.resumeFileName}
+                </span>
+              ) : campaign.includeResume ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 font-semibold text-[#4f5f3c]">
+                  <Glyph icon={Paperclip} size={11} /> Resume attached on send
+                </span>
+              ) : (
+                <span>No resume attached</span>
+              )}
+              {recipientSent && <span>· Sent {formatDate(recipientMessage?.sentAt, true)}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {recipientEditable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void writeWithAi()}
+                    disabled={writingEmail || savingEmail}
+                    className="btn-ghost btn-sm disabled:opacity-50"
+                  >
+                    <Glyph icon={Sparkles} size={13} /> {writingEmail ? 'Writing…' : 'Write with AI'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveEmail()}
+                    disabled={savingEmail || writingEmail}
+                    className="btn-primary btn-sm disabled:opacity-50"
+                  >
+                    <Glyph icon={Save} size={13} /> {savingEmail ? 'Saving…' : 'Save email'}
+                  </button>
+                </>
+              )}
+              {!recipientEditable && (
+                <button type="button" onClick={() => setRecipient(null)} className="btn-secondary btn-sm">
+                  Close
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        {recipient && (
+          <div className="grid gap-4">
+            {emailError && (
+              <div className="alert alert-error" role="alert">
+                {emailError}
+              </div>
+            )}
+
+            {recipientEditable && emailsOf(recipient.contact).length > 1 && (
+              <div className="rounded-xl border border-[#dbe4c4] bg-[#f6f8ef] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#55613f]">Send to</p>
+                <p className="mt-1 text-[11px] leading-5 text-[#55613f]">
+                  All saved addresses are listed. Choose the one that should receive this email; follow-ups use the same address.
+                </p>
+                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {emailsOf(recipient.contact).map((email) => (
+                    <button
+                      key={email}
+                      type="button"
+                      disabled={primaryEmailBusy || email === recipient.contact.email}
+                      onClick={() => void changeSendingEmail(email)}
+                      className={`flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition disabled:cursor-default ${
+                        email === recipient.contact.email
+                          ? 'border-[#a4b885] bg-white font-semibold text-[#41502f]'
+                          : 'border-transparent bg-white/70 text-neutral-600 hover:border-[#c5d3a5]'
+                      }`}
+                    >
+                      <span className={`size-2 shrink-0 rounded-full ${email === recipient.contact.email ? 'bg-[#5f7247]' : 'bg-neutral-300'}`} aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{email}</span>
+                      {email === recipient.contact.email && <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-[#5f7247]">Sending</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-2">
+              <label htmlFor="recipient-subject" className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                Subject
+              </label>
+              {recipientEditable ? (
+                <input
+                  id="recipient-subject"
+                  className="field-input"
+                  value={draftSubject}
+                  onChange={(event) => setDraftSubject(event.target.value)}
+                  maxLength={200}
+                />
+              ) : (
+                <p className="rounded-xl border border-neutral-200 bg-[#fbfaf6] px-3.5 py-2.5 text-sm font-semibold text-neutral-900">
+                  {draftSubject || recipientMessage?.subject}
+                </p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="recipient-body" className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                  {recipientEditable ? 'Message' : 'What was sent'}
+                </label>
+                <span className="text-[11px] text-neutral-400">
+                  {draftSavedAt ? `Draft saved ${draftSavedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ` : ''}{draftBody.trim() ? `${draftBody.trim().split(/\s+/).length} words` : 'No body'}
+                </span>
+              </div>
+              {recipientEditable ? (
+                <textarea
+                  id="recipient-body"
+                  className="min-h-72 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3.5 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                  value={draftBody}
+                  onChange={(event) => setDraftBody(event.target.value)}
+                  maxLength={12000}
+                />
+              ) : (
+                <div className="whitespace-pre-wrap break-words rounded-xl border border-neutral-200 bg-[#fbfaf6] p-4 text-sm leading-7 text-neutral-800 [overflow-wrap:anywhere]">
+                  {draftBody}
+                </div>
+              )}
+            </div>
+
+            {recipientEditable && campaign.followUpEnabled && (
+              <div className="grid gap-2">
+                <label htmlFor="recipient-follow-up" className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                  Follow-up after {campaign.followUpDays} days (optional)
+                </label>
+                <textarea
+                  id="recipient-follow-up"
+                  className="min-h-24 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                  value={draftFollowUp}
+                  onChange={(event) => setDraftFollowUp(event.target.value)}
+                  placeholder="2–3 short sentences: check in gently and offer to help. No resume or links."
+                  maxLength={4000}
+                />
+              </div>
+            )}
+
+            {!recipientEditable && recipientFollowUp && (
+              <div className="rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3.5 text-xs leading-5 text-neutral-600">
+                <p className="font-semibold text-neutral-800">Follow-up · {recipientFollowUp.status}</p>
+                <p className="mt-1">
+                  {recipientFollowUp.sentAt
+                    ? `Sent ${formatDate(recipientFollowUp.sentAt, true)}`
+                    : recipientFollowUp.scheduledFor
+                      ? `Scheduled for ${formatDate(recipientFollowUp.scheduledFor, true)}`
+                      : 'Not scheduled'}
+                </p>
+                {recipientFollowUp.body && (
+                  <p className="mt-2 whitespace-pre-wrap text-neutral-700">{recipientFollowUp.body}</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </FullscreenModal>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        tone={confirmAction === 'delete' ? 'danger' : 'default'}
+        title={
+          confirmAction === 'delete'
+            ? 'Delete this campaign?'
+            : campaign.status === 'PAUSED'
+              ? 'Resume this campaign?'
+              : 'Start sending this campaign?'
+        }
+        description={
+          confirmAction === 'delete'
+            ? 'The campaign and its prepared emails will be removed. Messages already sent stay in your Sent history. This cannot be undone.'
+            : `ApplyEmail will send the prepared emails to ${recipients.length} ${recipients.length === 1 ? 'person' : 'people'} from your connected Gmail, with a ${campaign.delayBetweenEmails}-second gap between sends. Make sure you have reviewed each email first.`
+        }
+        confirmLabel={confirmAction === 'delete' ? 'Delete campaign' : campaign.status === 'PAUSED' ? 'Resume sending' : 'Start sending'}
+        busy={actionLoading}
+        onConfirm={() => {
+          if (confirmAction === 'delete') void handleDelete();
+          else void handleStart();
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
+
+      <SendingOverlay
+        open={startBusy}
+        title="Starting your campaign"
+        subtitle={`Scheduling ${recipients.length} ${recipients.length === 1 ? 'email' : 'emails'} from your Gmail`}
+        steps={[
+          'Checking your Gmail connection',
+          'Preparing each recipient email',
+          'Scheduling sends and follow-ups',
+          'Almost there'
+        ]}
+      />
     </main>
   );
 }
