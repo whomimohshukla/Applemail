@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import {
@@ -18,6 +18,7 @@ import {
   isEmailDeliveryConfigured
 } from "../services/email.service.js";
 import { queueLoginNotification, queueVerificationEmail, queueWelcomeEmail } from "../services/email-queue.service.js";
+import { cached } from "../services/cache.service.js";
 
 const emailCodeRequestSchema = z.object({
   intent: z.enum(["login", "signup"]),
@@ -34,6 +35,21 @@ const oauthProviderSchema = z.enum(["google", "linkedin"]);
 
 function toPublicUser(user: { id: string; email: string; name: string }, providers: string[]) {
   return { id: user.id, email: user.email, name: user.name, providers };
+}
+
+/**
+ * Native apps cannot read `Set-Cookie` from a fetch response. We sign the
+ * session id exactly like express-session's cookie signer so the app can send
+ * it back as a normal `Cookie` header. Logout, expiry and the Postgres session
+ * store keep working unchanged.
+ */
+function signSessionId(sessionId: string, secret: string) {
+  const mac = createHmac("sha256", secret).update(sessionId).digest("base64").replace(/=+$/, "");
+  return `s:${sessionId}.${mac}`;
+}
+
+function isMobileClient(req: Parameters<RequestHandler>[0]) {
+  return (req.header("x-client-platform") ?? "").toLowerCase() === "mobile";
 }
 
 async function establishSession(req: Parameters<RequestHandler>[0], userId: string) {
@@ -317,7 +333,12 @@ export const verifyEmailCode: RequestHandler = async (req, res, next) => {
     await establishSession(req, result.user.id);
     notifySuccessfulLogin(result.user.email, result.user.name, "Email");
     if (result.created) notifyWelcome(result.user.email, result.user.name);
-    res.json({ user: toPublicUser(result.user, ["email"]) });
+    res.json({
+      user: toPublicUser(result.user, ["email"]),
+      ...(isMobileClient(req)
+        ? { sessionCookie: `applyemail.sid=${signSessionId(req.sessionID, env.SESSION_SECRET)}` }
+        : {})
+    });
   } catch (error) {
     next(error);
   }
@@ -329,13 +350,21 @@ export const getCurrentUser: RequestHandler = async (req, res, next) => {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    const user = await userModel.findById(req.session.userId);
-    if (!user) {
+    const userId = req.session.userId;
+    // /auth/me runs on every app boot (and several pages refetch it), so the
+    // public profile is cached briefly. Name changes invalidate it in the
+    // profile-update handler.
+    const payload = await cached(`me:${userId}`, 60, async () => {
+      const found = await userModel.findById(userId);
+      if (!found) return null;
+      return { user: toPublicUser(found, found.identities.map((identity) => identity.provider)) };
+    });
+    if (!payload) {
       req.session.userId = undefined;
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    res.json({ user: toPublicUser(user, user.identities.map((identity) => identity.provider)) });
+    res.json(payload);
   } catch (error) {
     next(error);
   }

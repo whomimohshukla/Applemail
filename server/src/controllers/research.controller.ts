@@ -31,35 +31,58 @@ import {
   deleteResumeFile,
   saveResumeFile
 } from "../services/resume-storage.service.js";
+import { assertResearchAllowed, invalidateBillingCache, ResearchLimitError } from "../services/subscription.service.js";
+import { bumpCacheVersion, cacheDel, cached, cachedVersioned } from "../services/cache.service.js";
 
 const resumeFileNameSchema = z.string().trim().min(1).max(180).refine(
   (fileName) => /\.(pdf|docx)$/i.test(fileName),
   "Upload a PDF or DOCX resume."
 );
+
+/**
+ * The Content-Type header is client-controlled, so also check the bytes.
+ * A PDF must carry the `%PDF-` header and a DOCX must be a ZIP archive.
+ * This keeps arbitrary/executable uploads out of the resume pipeline.
+ */
+function hasValidDocumentSignature(buffer: Buffer, mimeType: string): boolean {
+  if (mimeType === "application/pdf") {
+    return buffer.subarray(0, 1024).includes(Buffer.from("%PDF-"));
+  }
+  return buffer.length > 4 &&
+    buffer[0] === 0x50 && buffer[1] === 0x4b &&
+    buffer[2] === 0x03 && buffer[3] === 0x04;
+}
 export const getModels: RequestHandler = (_req, res) => {
+  // Model readiness only changes when server env changes (a restart), so it
+  // is safe for the browser to keep for a minute.
+  res.set("Cache-Control", "private, max-age=60");
   res.json(getModelReadiness());
 };
 
 export const getResume: RequestHandler = async (req, res, next) => {
   try {
-    const resume = await prisma.resume.findUnique({
-      where: { userId: req.session.userId! },
-      select: { fileName: true, profile: true, updatedAt: true }
-    });
-    if (!resume) {
-      res.json({ resume: null });
-      return;
-    }
-
-    const profile = resumeProfileSchema.parse(resume.profile);
-    res.json({
-      resume: {
-        fileName: resume.fileName,
-        profile,
-        suggestedPrompt: draftResearchPrompt(profile),
-        updatedAt: resume.updatedAt
+    const userId = req.session.userId!;
+    // The parsed profile is re-read on every workspace/quick-send/supply
+    // load; cache the wire payload and invalidate on upload/edit below.
+    const payload = await cached(`resume:${userId}`, 60, async () => {
+      const resume = await prisma.resume.findUnique({
+        where: { userId },
+        select: { fileName: true, profile: true, updatedAt: true }
+      });
+      if (!resume) {
+        return { resume: null };
       }
+      const profile = resumeProfileSchema.parse(resume.profile);
+      return {
+        resume: {
+          fileName: resume.fileName,
+          profile,
+          suggestedPrompt: draftResearchPrompt(profile),
+          updatedAt: resume.updatedAt
+        }
+      };
     });
+    res.json(payload);
   } catch (error) {
     next(error);
   }
@@ -81,6 +104,7 @@ export const updateResumeProfile: RequestHandler = async (req, res, next) => {
       where: { userId },
       data: { profile: profile.data }
     });
+    await cacheDel(`resume:${userId}`);
     const storedProfile = resumeProfileSchema.parse(resume.profile);
     res.json({
       resume: {
@@ -97,20 +121,24 @@ export const updateResumeProfile: RequestHandler = async (req, res, next) => {
 
 export const getResearchPreferences: RequestHandler = async (req, res, next) => {
   try {
-    const preferences = await prisma.researchPreferences.findUnique({
-      where: { userId: req.session.userId! }
+    const userId = req.session.userId!;
+    const payload = await cached(`preferences:${userId}`, 60, async () => {
+      const preferences = await prisma.researchPreferences.findUnique({
+        where: { userId }
+      });
+      return {
+        preferences: preferences
+          ? {
+              maxTeamSize: preferences.maxTeamSize,
+              industries: preferences.industries,
+              locations: preferences.locations,
+              remoteFriendly: preferences.remoteFriendly,
+              resultLimit: Math.max(10, preferences.resultLimit)
+            }
+          : { maxTeamSize: null, industries: [], locations: [], remoteFriendly: false, resultLimit: 10 }
+      };
     });
-    res.json({
-      preferences: preferences
-        ? {
-            maxTeamSize: preferences.maxTeamSize,
-            industries: preferences.industries,
-            locations: preferences.locations,
-            remoteFriendly: preferences.remoteFriendly,
-            resultLimit: Math.max(10, preferences.resultLimit)
-          }
-        : { maxTeamSize: null, industries: [], locations: [], remoteFriendly: false, resultLimit: 10 }
-    });
+    res.json(payload);
   } catch (error) {
     next(error);
   }
@@ -128,6 +156,7 @@ export const updateResearchPreferences: RequestHandler = async (req, res, next) 
       create: { userId: req.session.userId!, ...preferences.data },
       update: preferences.data
     });
+    await cacheDel(`preferences:${req.session.userId!}`);
     res.json({
       preferences: {
         maxTeamSize: saved.maxTeamSize,
@@ -184,6 +213,10 @@ export const uploadResume: RequestHandler = async (req, res, next) => {
       res.status(400).json({ error: "The file extension and file type do not match." });
       return;
     }
+    if (!hasValidDocumentSignature(req.body, mimeType)) {
+      res.status(400).json({ error: "This file does not look like a valid PDF or DOCX document." });
+      return;
+    }
 
     const document = await extractResumeDocument(req.body, mimeType);
     const text = document.text;
@@ -220,6 +253,7 @@ export const uploadResume: RequestHandler = async (req, res, next) => {
       },
       select: { fileName: true, profile: true, chunks: true, updatedAt: true }
     });
+    await cacheDel(`resume:${userId}`);
     const storedProfile = resumeProfileSchema.parse(resume.profile);
     res.status(201).json({
       resume: {
@@ -244,6 +278,19 @@ export const runResearch: RequestHandler = async (req, res, next) => {
     if (!input.success) {
       res.status(400).json({ error: "Check the prompt, selected model, and research filters." });
       return;
+    }
+    try {
+      await assertResearchAllowed(req.session.userId!);
+    } catch (limitError) {
+      if (limitError instanceof ResearchLimitError) {
+        res.status(limitError.status).json({
+          error: limitError.message,
+          code: limitError.code,
+          details: limitError.details
+        });
+        return;
+      }
+      throw limitError;
     }
     if (!isModelConfigured(input.data.modelId)) {
       res.status(400).json({ error: "The selected model's provider API key is not configured in server/.env." });
@@ -273,6 +320,9 @@ export const runResearch: RequestHandler = async (req, res, next) => {
         status: "PENDING"
       }
     });
+    // The new run changes the sidebar list and the quota usage counts.
+    await bumpCacheVersion("runs", req.session.userId!);
+    await invalidateBillingCache(req.session.userId!);
     // Every search should feel fresh: exclude companies the user already has
     // and tell the research model to surface only new ones.
     const previouslySeen = await prisma.companyLead.findMany({
@@ -316,6 +366,7 @@ export const runResearch: RequestHandler = async (req, res, next) => {
         where: { id: researchRun.id },
         data: { status: "FAILED", error: errorMessage }
       });
+      await bumpCacheVersion("runs", req.session.userId!);
       res.status(502).json({
         error: errorMessage
       });
@@ -389,6 +440,9 @@ export const runResearch: RequestHandler = async (req, res, next) => {
         }
       });
     }, { maxWait: 10_000, timeout: 30_000 });
+    // Completed runs add companies and change run counts everywhere.
+    await bumpCacheVersion("runs", req.session.userId!);
+    await bumpCacheVersion("leads", req.session.userId!);
     res.status(201).json({
       run,
       providersUsed: researchResult.providersUsed,
@@ -402,38 +456,46 @@ export const runResearch: RequestHandler = async (req, res, next) => {
 
 export const getResearchRuns: RequestHandler = async (req, res, next) => {
   try {
-    await prisma.researchRun.updateMany({
-      where: {
-        userId: req.session.userId!,
-        status: "PENDING",
-        createdAt: { lt: new Date(Date.now() - 30 * 60 * 1000) }
-      },
-      data: {
-        status: "FAILED",
-        error: "This research run did not finish. You can reopen it and try again."
-      }
+    const userId = req.session.userId!;
+    // This list is fetched by both the sidebar (recent chats) and the
+    // Research page on every load. The versioned cache collapses those
+    // duplicate reads; the stale-PENDING cleanup now runs at most once per
+    // cache window instead of as a write query on every GET.
+    const payload = await cachedVersioned("runs", userId, "list", 30, async () => {
+      await prisma.researchRun.updateMany({
+        where: {
+          userId,
+          status: "PENDING",
+          createdAt: { lt: new Date(Date.now() - 30 * 60 * 1000) }
+        },
+        data: {
+          status: "FAILED",
+          error: "This research run did not finish. You can reopen it and try again."
+        }
+      });
+      const runs = await prisma.researchRun.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          prompt: true,
+          filters: true,
+          modelId: true,
+          status: true,
+          error: true,
+          createdAt: true,
+          _count: { select: { companies: true } }
+        }
+      });
+      return {
+        runs: runs.map(({ _count, ...run }) => ({
+          ...run,
+          companyCount: _count.companies
+        }))
+      };
     });
-    const runs = await prisma.researchRun.findMany({
-      where: { userId: req.session.userId! },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: {
-        id: true,
-        prompt: true,
-        filters: true,
-        modelId: true,
-        status: true,
-        error: true,
-        createdAt: true,
-        _count: { select: { companies: true } }
-      }
-    });
-    res.json({
-      runs: runs.map(({ _count, ...run }) => ({
-        ...run,
-        companyCount: _count.companies
-      }))
-    });
+    res.json(payload);
   } catch (error) {
     next(error);
   }
