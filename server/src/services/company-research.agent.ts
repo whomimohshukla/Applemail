@@ -8,7 +8,13 @@ import {
   type ResumeProfile
 } from "./research.schemas.js";
 import { companyMatches, normalizeCompanyName } from "./company-identity.service.js";
-import { registrableDomain, sanitizeSocialUrl, verifyCompanyWebsites } from "./website-verify.service.js";
+import {
+  domainNameMatchesCompany,
+  domainsMentionedInText,
+  registrableDomain,
+  sanitizeSocialUrl,
+  verifyCompanyWebsites
+} from "./website-verify.service.js";
 import {
   configuredSearchProviders,
   getWebSearchErrorMessage,
@@ -393,10 +399,25 @@ function sameCompanyName(
   return Boolean(leftName) && leftName === normalizeCompanyName(right.name);
 }
 
+/**
+ * Same-name companies on different known domains are different businesses
+ * (taurgo.in vs taurgo.com). Only fall back to a name match when at least one
+ * side has no known domain.
+ */
+function sameResearchCompany(
+  left: Pick<ResearchedCompany, "name" | "website">,
+  right: { name: string; website?: string | null }
+) {
+  const leftDomain = registrableDomain(left.website ?? null);
+  const rightDomain = registrableDomain(right.website ?? null);
+  if (leftDomain && rightDomain) return leftDomain === rightDomain;
+  return companyMatches(left, right) || sameCompanyName(left, right);
+}
+
 function isExcludedCompany(company: Pick<ResearchedCompany, "name" | "website">, exclude: ExcludedCompany[]) {
-  // Match on domain, and also on normalised name so a user never sees the
-  // same company name twice with slightly different domains or spellings.
-  return exclude.some((seen) => companyMatches(company, seen) || sameCompanyName(company, seen));
+  // Match on domain, and on normalised name only when a domain is unknown, so
+  // a same-name company on a different domain is not silently hidden.
+  return exclude.some((seen) => sameResearchCompany(company, seen));
 }
 
 function emptyEnrichment(): CompanyEnrichment {
@@ -805,7 +826,7 @@ export async function researchCompanies(input: {
     const uniqueCompanies: typeof allowedEvidence = [];
     for (const company of allowedEvidence) {
       const duplicateIndex = uniqueCompanies.findIndex((existing) =>
-        companyMatches(company, existing) || sameCompanyName(company, existing)
+        sameResearchCompany(company, existing)
       );
       if (duplicateIndex === -1) {
         uniqueCompanies.push(company);
@@ -843,7 +864,7 @@ export async function researchCompanies(input: {
       ]);
       for (const company of retried) {
         if (!companies.some((existing) =>
-          companyMatches(company, existing) || sameCompanyName(company, existing)
+          sameResearchCompany(company, existing)
         )) {
           companies.push(company);
         }
@@ -868,7 +889,7 @@ export async function researchCompanies(input: {
       for (const company of more) {
         if (isExcludedCompany(company, excluded)) continue;
         if (companies.some((existing) =>
-          companyMatches(company, existing) || sameCompanyName(company, existing)
+          sameResearchCompany(company, existing)
         )) continue;
         companies.push(company);
         added += 1;
@@ -891,7 +912,7 @@ export async function researchCompanies(input: {
       );
       for (const company of breadth) {
         if (companies.some((existing) =>
-          companyMatches(company, existing) || sameCompanyName(company, existing)
+          sameResearchCompany(company, existing)
         )) continue;
         companies.push(company);
       }
@@ -916,10 +937,23 @@ export async function researchCompanies(input: {
   // shown. Unverified websites become "" — never a wrong link. Social /
   // careers enrichment URLs are likewise host-checked.
   const evidenceUrls = [...allEvidence.values()].map((e) => e.url);
-  const verifiedWebsites = await verifyCompanyWebsites(
-    companies.map((company) => ({ website: company.website, name: company.name })),
-    evidenceUrls
-  );
+  // When the user's prompt names a domain (an email address, a URL, or a bare
+  // hostname such as "taurgo.in"), pin the matching company to that exact
+  // domain. Otherwise a same-name company on another TLD can win verification
+  // and every downstream email inherits the wrong company.
+  const promptDomains = domainsMentionedInText(input.prompt);
+  const websiteCandidates = companies.map((company) => {
+    const anchor = promptDomains.find((domain) => domainNameMatchesCompany(domain, company.name));
+    const companyDomain = registrableDomain(company.website);
+    // Pin only when the model gave no website or already named this exact
+    // domain. A known sibling domain (taurgo.com) stays separate instead of
+    // being relabelled as taurgo.in — two domains, two companies.
+    if (anchor && (!companyDomain || companyDomain === anchor)) {
+      return { website: `https://${anchor}`, name: company.name };
+    }
+    return { website: company.website, name: company.name };
+  });
+  const verifiedWebsites = await verifyCompanyWebsites(websiteCandidates, evidenceUrls);
   companies = companies.map((company, index) => {
     const website = verifiedWebsites[index] ?? "";
     const enrichment = company.enrichment;

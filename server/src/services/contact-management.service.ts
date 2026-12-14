@@ -327,8 +327,43 @@ export async function maskContactsForPlan<T extends {
   }));
 }
 
+export type ContactStatusFilter = "ALL" | "VERIFIED" | "READY" | "MISSING";
+
+type ContactListRow = Prisma.ContactGetPayload<{
+  include: {
+    companyLead: {
+      select: { id: true; name: true; website: true };
+    };
+  };
+}>;
+
+export type ContactSearchResult = {
+  contacts: Array<ContactListRow & { emailLocked?: boolean }>;
+  total: number;
+  page: number;
+  limit: number;
+  pageCount: number;
+  stats: {
+    total: number;
+    verified: number;
+    ready: number;
+    companies: number;
+  };
+};
+
 /**
- * Search contacts
+ * Search contacts, optionally paginated.
+ *
+ * The Contacts page used to download every contact and search/filter/page in
+ * the browser, so cost grew with the directory. Search, status filtering,
+ * counting, and stats now run in Postgres in parallel, and only one page of
+ * rows crosses the wire. Callers that pass no pagination keep the legacy
+ * "return everything" behaviour (the mobile app and campaign builder rely
+ * on it).
+ *
+ * Free-plan masking semantics are preserved: without Full Access the old UI
+ * saw every email as missing, so READY/VERIFIED match nothing, MISSING
+ * matches everyone, and text search never matches hidden email addresses.
  */
 export async function searchContacts(
   userId: string,
@@ -337,38 +372,114 @@ export async function searchContacts(
     email?: string;
     position?: string;
     hasEmail?: boolean;
-  }
-) {
-  const where: any = { userId };
+    query?: string;
+    statusFilter?: ContactStatusFilter;
+  },
+  pagination?: { page: number; limit: number }
+): Promise<ContactSearchResult> {
+  const premium = await hasPremiumAccess(userId);
 
+  const where: any = { userId };
   if (filters.companyLeadId) {
     where.companyLeadId = filters.companyLeadId;
   }
-
   if (filters.email) {
     where.email = { contains: filters.email, mode: "insensitive" };
   }
-
   if (filters.position) {
     where.position = { contains: filters.position, mode: "insensitive" };
   }
-
   if (filters.hasEmail !== undefined) {
     where.email = filters.hasEmail ? { not: null } : null;
   }
 
-  const contacts = await prisma.contact.findMany({
-    where,
-    include: {
-      companyLead: {
-        select: {
-          id: true,
-          name: true,
-          website: true,
+  const and: any[] = [where];
+
+  const needle = filters.query?.trim();
+  if (needle) {
+    and.push({
+      OR: [
+        { fullName: { contains: needle, mode: "insensitive" } },
+        { position: { contains: needle, mode: "insensitive" } },
+        { companyLead: { name: { contains: needle, mode: "insensitive" } } },
+        // Never let a free account probe hidden email addresses by search.
+        ...(premium ? [{ email: { contains: needle, mode: "insensitive" } }] : [])
+      ]
+    });
+  }
+
+  switch (filters.statusFilter) {
+    case "VERIFIED":
+      and.push(premium ? { emailVerified: true } : { id: { in: [] } });
+      break;
+    case "READY":
+      and.push(premium ? { email: { not: null } } : { id: { in: [] } });
+      break;
+    case "MISSING":
+      if (premium) and.push({ email: null });
+      break;
+    default:
+      break;
+  }
+
+  const combinedWhere = and.length === 1 ? where : { AND: and };
+  const page = pagination?.page ?? 1;
+  const limit = pagination?.limit ?? null;
+
+  // Global directory stats in ONE aggregate round-trip (FILTER counts +
+  // COUNT DISTINCT) instead of four separate count queries. All of these
+  // run in parallel, so the page costs ~2 remote round-trips total rather
+  // than stacking them.
+  const statsQuery = prisma.$queryRaw<Array<{
+    total: number;
+    verified: number;
+    ready: number;
+    companies: number;
+  }>>`
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE "emailVerified")::int AS verified,
+      COUNT(*) FILTER (WHERE email IS NOT NULL)::int AS ready,
+      COUNT(DISTINCT "companyLeadId")::int AS companies
+    FROM "Contact"
+    WHERE "userId" = ${userId}
+  `;
+
+  const [total, rows, statsRow] = await Promise.all([
+    prisma.contact.count({ where: combinedWhere }),
+    prisma.contact.findMany({
+      where: combinedWhere,
+      include: {
+        companyLead: {
+          select: {
+            id: true,
+            name: true,
+            website: true,
+          },
         },
       },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  return maskContactsForPlan(userId, contacts);
+      orderBy: { createdAt: "desc" },
+      ...(limit ? { skip: (page - 1) * limit, take: limit } : {})
+    }),
+    statsQuery
+  ]);
+
+  const contacts = await maskContactsForPlan(userId, rows);
+  const effectiveLimit = limit ?? Math.max(rows.length, 1);
+  const stats = statsRow[0] ?? { total: 0, verified: 0, ready: 0, companies: 0 };
+
+  return {
+    contacts,
+    total,
+    page,
+    limit: effectiveLimit,
+    pageCount: Math.max(1, Math.ceil(total / effectiveLimit)),
+    stats: {
+      total: stats.total,
+      // Free accounts see masked contacts, so their visible stats are 0.
+      verified: premium ? stats.verified : 0,
+      ready: premium ? stats.ready : 0,
+      companies: stats.companies
+    }
+  };
 }

@@ -10,6 +10,9 @@ const smtpConfigurationError = !env.SMTP_HOST?.trim() || !env.SMTP_FROM?.trim()
     ? "Set both SMTP_USER and SMTP_PASSWORD in server/.env, or leave both blank for an unauthenticated SMTP server."
     : null;
 const smtpConfigured = smtpConfigurationError === null;
+// Never send SMTP credentials over an unencrypted channel in production.
+// Explicit SMTP_REQUIRE_TLS=false is available for a trusted local relay.
+const requireSmtpTls = env.SMTP_REQUIRE_TLS ?? env.NODE_ENV === "production";
 
 const transporter = smtpConfigured
   ? nodemailer.createTransport({
@@ -19,6 +22,7 @@ const transporter = smtpConfigured
       pool: true,
       maxConnections: 5,
       maxMessages: 100,
+      ...(requireSmtpTls && !env.SMTP_SECURE ? { requireTLS: true } : {}),
       ...(hasSmtpUser && smtpPassword
         ? { auth: { user: env.SMTP_USER, pass: smtpPassword } }
         : {})
