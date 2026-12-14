@@ -23,7 +23,7 @@ export type EmailSignature = {
   links?: SignatureLink[];
 };
 
-const LINK_LINE = /^(portfolio|github|linkedin|website|blog|twitter|x|email|phone)\s*:\s*(.+)$/i;
+const LINK_LINE = /^(portfolio|github|linkedin|website|blog|twitter|x|facebook|instagram|youtube|medium|dev\.to|dribbble|behance|codepen|stack overflow|stackoverflow|kaggle|leetcode|email|phone)\s*:\s*(.+)$/i;
 const CLOSING_LINE = /^(best regards|kind regards|warm regards|regards|sincerely|best|thanks|thank you|cheers)[,!.]?$/i;
 
 function escapeHtml(value: string) {
@@ -97,6 +97,18 @@ const CANONICAL_LINK_LABELS: Record<string, string> = {
   blog: "Blog",
   twitter: "Twitter",
   x: "X",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  medium: "Medium",
+  "dev.to": "Dev.to",
+  dribbble: "Dribbble",
+  behance: "Behance",
+  codepen: "CodePen",
+  "stack overflow": "Stack Overflow",
+  stackoverflow: "Stack Overflow",
+  kaggle: "Kaggle",
+  leetcode: "LeetCode",
   email: "Email",
   phone: "Phone",
 };
@@ -188,7 +200,20 @@ export function resumeSignatureLinks(links?: Partial<ResumeLinks> | null): Signa
     ["github", "GitHub"],
     ["linkedin", "LinkedIn"],
     ["portfolio", "Portfolio"],
-    ["website", "Website"]
+    ["website", "Website"],
+    ["twitter", "Twitter"],
+    ["facebook", "Facebook"],
+    ["instagram", "Instagram"],
+    ["youtube", "YouTube"],
+    ["blog", "Blog"],
+    ["medium", "Medium"],
+    ["devto", "Dev.to"],
+    ["dribbble", "Dribbble"],
+    ["behance", "Behance"],
+    ["codepen", "CodePen"],
+    ["stackoverflow", "Stack Overflow"],
+    ["kaggle", "Kaggle"],
+    ["leetcode", "LeetCode"]
   ];
   return ordered.flatMap(([key, label]) => {
     const value = links[key];

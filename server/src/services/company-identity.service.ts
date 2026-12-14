@@ -27,6 +27,13 @@ const directoryDomains = [
   "theorg.com"
 ];
 
+/**
+ * Stored name for a lead created from a post that names no company. It keeps
+ * the contact/draft pipeline intact while signalling to the writer that there
+ * are no company facts to claim.
+ */
+export const NO_COMPANY_NAME = "No company listed";
+
 export function normalizeCompanyName(value: string) {
   const normalized = value
     .normalize("NFKD")
@@ -80,9 +87,11 @@ export function companyMatches(
   const leftDomain = companyDomain(left.website);
   const rightDomain = companyDomain(right.website);
   if (leftDomain && rightDomain && leftDomain === rightDomain) return true;
+  // Two different live domains are two different companies, even when the
+  // names look alike (taurgo.in and taurgo.com are not the same business).
+  if (leftDomain && rightDomain && leftDomain !== rightDomain) return false;
   const leftNames = companyIdentityKeys(left.name).filter((key) => key.startsWith("name:"));
   const rightNames = new Set(companyIdentityKeys(right.name).filter((key) => key.startsWith("name:")));
   const sharesName = leftNames.some((key) => rightNames.has(key));
-  if (!leftDomain || !rightDomain) return sharesName;
-  return sharesName && (/(?:\/|\||\bor\b)/i.test(left.name) || /(?:\/|\||\bor\b)/i.test(right.name));
+  return sharesName;
 }

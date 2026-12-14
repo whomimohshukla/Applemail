@@ -1,11 +1,11 @@
 import { prisma } from "../config/database.js";
 import type { Prisma } from "@prisma/client";
-import { 
-  sendGmailMessage, 
-  hasThreadReplies,
-  type GmailCredentials, 
+import {
+  sendGmailMessage,
+  hasRecipientReplied,
+  type GmailCredentials,
   type EmailMessage,
-  GmailError 
+  GmailError
 } from "./gmail.service.js";
 import {
   getFreshGmailCredentials,
@@ -14,7 +14,7 @@ import {
   resolveOutreachModelId
 } from "./outreach.service.js";
 import { renderPlainTextEmail, resumeSignatureLinks } from "./email-template.service.js";
-import { scheduleFollowUpOnce, sanitizeFollowUpBody, normalizeForComparison } from "./followup.service.js";
+import { scheduleFollowUpOnce, sanitizeFollowUpBody, normalizeForComparison, messageRecipientEmail } from "./followup.service.js";
 import type { ResumeProfile } from "./research.schemas.js";
 import fs from "fs/promises";
 
@@ -476,11 +476,13 @@ export async function getSentOutreach(userId: string) {
     status: string;
     sentAt: string;
     bodyIncludesSignature: boolean;
+    recipientEmail: string | null;
     campaign: { id: string; name: string; status: string } | null;
     resumeAttached: boolean;
     resumeFileName: string | null;
     coverLetterAttached: boolean;
     followUp: {
+      id: string;
       status: string;
       scheduledFor: string;
       sentAt: string | null;
@@ -558,6 +560,7 @@ export async function getSentOutreach(userId: string) {
       status: message.status,
       sentAt,
       bodyIncludesSignature: typeof meta.renderedBody === "string" && Boolean(meta.renderedBody.trim()),
+      recipientEmail: messageRecipientEmail(message.metadata, message.contact.email),
       campaign: message.campaign
         ? { id: message.campaign.id, name: message.campaign.name, status: message.campaign.status }
         : null,
@@ -567,6 +570,7 @@ export async function getSentOutreach(userId: string) {
       coverLetterAttached: meta.coverLetterAttached === true,
       followUp: followUpRecord
         ? {
+            id: followUpRecord.id,
             status: followUpRecord.status,
             scheduledFor: followUpRecord.scheduledFor.toISOString(),
             sentAt: followUpRecord.sentAt?.toISOString() ?? null,
@@ -1090,10 +1094,77 @@ export async function cancelCampaign(campaignId: string, userId: string) {
 }
 
 /**
+ * Early reply sweep: a follow-up that isn't due yet is cancelled as soon
+ * as the recipient replies — not only when its due time arrives — so its
+ * status in Sent/activity is truthful and it can never fire afterwards.
+ * Bounded to the 10 soonest-due pending rows per run (the worker ticks
+ * every 10 minutes); atomic status flips avoid racing the due processor
+ * or a manual cancel.
+ */
+async function cancelRepliedPendingFollowUps(now: Date) {
+  const pending = await prisma.followUp.findMany({
+    where: { status: "PENDING", scheduledFor: { gt: now } },
+    include: {
+      message: {
+        include: {
+          contact: {
+            include: {
+              user: { include: { emailAccount: true } }
+            }
+          }
+        }
+      }
+    },
+    orderBy: { scheduledFor: "asc" },
+    take: 10
+  });
+
+  const credentialsByAccount = new Map<string, Promise<GmailCredentials>>();
+  for (const followUp of pending) {
+    try {
+      const account = followUp.message.contact.user.emailAccount;
+      if (!account?.isActive) continue;
+      const recipientEmail = messageRecipientEmail(followUp.message.metadata, followUp.message.contact.email);
+      if (!recipientEmail) continue;
+
+      const cacheKey = account.email;
+      let credentialsPromise = credentialsByAccount.get(cacheKey);
+      if (!credentialsPromise) {
+        credentialsPromise = getFreshGmailCredentials(account);
+        credentialsByAccount.set(cacheKey, credentialsPromise);
+      }
+      const credentials = await credentialsPromise;
+
+      const replied = await hasRecipientReplied(credentials, {
+        threadId: followUp.message.threadId,
+        originalMessageId: followUp.message.messageId,
+        recipientEmail,
+        since: followUp.message.sentAt ?? followUp.message.createdAt
+      });
+      if (!replied) continue;
+
+      const cancelled = await prisma.followUp.updateMany({
+        where: { id: followUp.id, status: "PENDING" },
+        data: { status: "SKIPPED", cancelReason: "Reply detected — follow-up cancelled before it was due", cancelledAt: now }
+      });
+      if (cancelled.count > 0) {
+        await prisma.outreachMessage.updateMany({
+          where: { id: followUp.messageId, status: { not: "REPLIED" } },
+          data: { status: "REPLIED", repliedAt: now }
+        });
+      }
+    } catch (error) {
+      console.error(`Early reply sweep failed for follow-up ${followUp.id}:`, error);
+    }
+  }
+}
+
+/**
  * Process due follow-ups
  */
 export async function processFollowUps() {
   const now = new Date();
+  await cancelRepliedPendingFollowUps(now);
   // A row stuck in SCHEDULED (claimed) for over 15 minutes means the
   // claiming run died mid-send; it may be claimed again. Fresh claims
   // are never touched, so a live sender is never duplicated.
@@ -1155,33 +1226,37 @@ export async function processFollowUps() {
         continue;
       }
 
-      if (!followUp.message.contact.email) {
+      // Multi-address sends pin their exact recipient on the message; the
+      // follow-up must go to that same address, not whichever address is
+      // primary by the time it fires.
+      const recipientEmail = messageRecipientEmail(followUp.message.metadata, followUp.message.contact.email);
+      if (!recipientEmail) {
         await skip("Contact has no email address");
         continue;
       }
 
       const credentials = await getFreshGmailCredentials(emailAccount);
 
-      // Never follow up on a thread the person already replied to.
-      if (followUp.message.threadId && followUp.message.messageId) {
-        const replied = await hasThreadReplies(
-          credentials,
-          followUp.message.threadId,
-          followUp.message.messageId
-        );
-        if (replied) {
-          await prisma.$transaction([
-            prisma.followUp.update({
-              where: { id: followUp.id },
-              data: { status: "SKIPPED", cancelReason: "Reply detected in the email thread" }
-            }),
-            prisma.outreachMessage.update({
-              where: { id: followUp.messageId },
-              data: { status: "REPLIED", repliedAt: new Date() }
-            })
-          ]);
-          continue;
-        }
+      // Never follow up if the person already replied — in this thread or
+      // in a brand-new one (vacation/automated mail doesn't count).
+      const replied = await hasRecipientReplied(credentials, {
+        threadId: followUp.message.threadId,
+        originalMessageId: followUp.message.messageId,
+        recipientEmail,
+        since: followUp.message.sentAt ?? followUp.message.createdAt
+      });
+      if (replied) {
+        await prisma.$transaction([
+          prisma.followUp.update({
+            where: { id: followUp.id },
+            data: { status: "SKIPPED", cancelReason: "Reply detected — follow-up cancelled" }
+          }),
+          prisma.outreachMessage.update({
+            where: { id: followUp.messageId },
+            data: { status: "REPLIED", repliedAt: new Date() }
+          })
+        ]);
+        continue;
       }
 
       const profile = followUp.message.contact.user.resume?.profile as ResumeProfile | null | undefined;
@@ -1231,16 +1306,27 @@ export async function processFollowUps() {
 
       // No attachments and no HTML — a follow-up never carries the resume.
       const emailMessage: EmailMessage = {
-        to: followUp.message.contact.email,
+        to: recipientEmail,
         subject: personalizedSubject || `Re: ${followUp.message.subject}`,
         body: rendered.text,
         threadId: followUp.message.threadId || undefined,
       };
 
+      // Last-second re-check: a manual cancel (or the early reply sweep)
+      // may have landed while this run was preparing the message. Never
+      // send over a cancelled follow-up.
+      const currentStatus = await prisma.followUp.findUnique({
+        where: { id: followUp.id },
+        select: { status: true }
+      });
+      if (!currentStatus || currentStatus.status === "CANCELLED" || currentStatus.status === "SKIPPED") {
+        continue;
+      }
+
       await sendGmailMessage(credentials, emailMessage);
 
-      await prisma.followUp.update({
-        where: { id: followUp.id },
+      await prisma.followUp.updateMany({
+        where: { id: followUp.id, status: "SCHEDULED" },
         data: {
           status: "SENT",
           sentAt: new Date(),
@@ -1253,8 +1339,8 @@ export async function processFollowUps() {
       // accepted the message before the error surfaced, retrying could
       // deliver a duplicate. Exactly-once takes priority over retrying
       // a follow-up.
-      await prisma.followUp.update({
-        where: { id: followUp.id },
+      await prisma.followUp.updateMany({
+        where: { id: followUp.id, status: "SCHEDULED" },
         data: {
           status: "SKIPPED",
           cancelReason: error instanceof Error ? error.message : "Unknown error",
