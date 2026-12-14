@@ -8,6 +8,7 @@ const API_BASE = '/api/v1';
 export interface Contact {
   id: string;
   email: string | null;
+  emails?: string[];
   firstName: string;
   lastName: string;
   fullName: string;
@@ -67,6 +68,33 @@ export async function enrichContact(data: EnrichContactRequest): Promise<EnrichC
   return response.json();
 }
 
+/**
+ * Choose which saved address becomes the sending address for a contact.
+ * All send jobs use `contact.email`, so this is the only call needed to move
+ * an already-saved address into the To field.
+ */
+export async function setPrimaryEmail(
+  contactId: string,
+  email: string
+): Promise<{ contact: Contact }> {
+  const response = await fetch(
+    `${API_BASE}/contacts/${encodeURIComponent(contactId)}/primary-email`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email })
+    }
+  );
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(error?.error || 'Could not change the sending email.');
+  }
+
+  return response.json();
+}
+
 export async function enrichCompanyContacts(data: {
   companyLeadId: string;
   companyDomain: string;
@@ -93,15 +121,41 @@ export async function enrichCompanyContacts(data: {
   return response.json();
 }
 
+export interface ContactsStats {
+  total: number;
+  verified: number;
+  ready: number;
+  companies: number;
+}
+
+export interface ContactsPageResult {
+  contacts: Contact[];
+  total: number;
+  page: number;
+  limit: number;
+  pageCount: number;
+  stats: ContactsStats;
+}
+
 export async function getContacts(filters?: {
   companyLeadId?: string;
   email?: string;
   position?: string;
-}): Promise<{ contacts: Contact[] }> {
+  /** Free-text search across name, role, company, and (paid) email. */
+  q?: string;
+  /** Status filter matching the Contacts directory pills. */
+  filter?: 'ALL' | 'VERIFIED' | 'READY' | 'MISSING';
+  page?: number;
+  limit?: number;
+}): Promise<{ contacts: Contact[] } & Partial<ContactsPageResult>> {
   const params = new URLSearchParams();
   if (filters?.companyLeadId) params.append('companyLeadId', filters.companyLeadId);
   if (filters?.email) params.append('email', filters.email);
   if (filters?.position) params.append('position', filters.position);
+  if (filters?.q) params.append('q', filters.q);
+  if (filters?.filter && filters.filter !== 'ALL') params.append('filter', filters.filter);
+  if (filters?.page !== undefined) params.append('page', String(filters.page));
+  if (filters?.limit !== undefined) params.append('limit', String(filters.limit));
 
   const response = await fetch(`${API_BASE}/contacts/search?${params}`, {
     credentials: 'include',
