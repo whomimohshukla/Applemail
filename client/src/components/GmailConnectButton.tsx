@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react';
 import { getEmailAccount, getGmailAuthUrl, disconnectEmail } from '../lib/integrations-api';
 import { GmailIcon } from './Icons.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
+import { toast } from '../lib/feedback.js';
 
 export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState<string>('');
   const [connecting, setConnecting] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     checkConnection();
@@ -21,6 +25,7 @@ export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
       }
     } catch (error) {
       console.error('Failed to check email connection:', error);
+      toast.error('Could not check your Gmail connection. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -33,32 +38,31 @@ export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
       window.location.href = authUrl;
     } catch (error) {
       console.error('Failed to connect Gmail:', error);
-      alert(error instanceof Error ? error.message : 'Failed to connect Gmail. Please try again.');
+      toast.error(error instanceof Error ? error.message : 'Failed to connect Gmail. Please try again.');
       setConnecting(false);
     }
   }
 
   async function handleDisconnect() {
-    if (!confirm('Are you sure you want to disconnect your Gmail account?')) {
-      return;
-    }
-
+    setDisconnectOpen(false);
+    setDisconnecting(true);
     try {
       await disconnectEmail();
       setConnected(false);
       setEmail('');
-      alert('Gmail disconnected successfully');
+      toast.success('Gmail disconnected.');
     } catch (error) {
       console.error('Failed to disconnect Gmail:', error);
-      alert('Failed to disconnect Gmail. Please try again.');
+      toast.error('Failed to disconnect Gmail. Please try again.');
+    } finally {
+      setDisconnecting(false);
     }
   }
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-sm text-neutral-600">
-        <div className="w-4 h-4 border-2 border-neutral-300 border-t-neutral-600 rounded-full animate-spin"></div>
-        Checking connection...
+      <div className="flex items-center gap-2 text-sm text-neutral-600" role="status">
+        Checking connection…
       </div>
     );
   }
@@ -72,32 +76,37 @@ export function GmailConnectButton({ returnTo }: { returnTo?: string }) {
           <span className="text-sm text-neutral-800">Connected: {email}</span>
         </div>
         <button
-          onClick={handleDisconnect}
-          className="px-3 py-1 text-sm text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
+          type="button"
+          onClick={() => setDisconnectOpen(true)}
+          disabled={disconnecting}
+          className="rounded px-3 py-1 text-sm text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
         >
-          Disconnect
+          {disconnecting ? "Disconnecting…" : "Disconnect"}
         </button>
+        <ConfirmDialog
+          open={disconnectOpen}
+          tone="danger"
+          title="Disconnect Gmail?"
+          description="Campaigns and direct sends will stop until you connect a Gmail account again. Emails already sent stay in your Sent history."
+          confirmLabel="Disconnect Gmail"
+          busy={disconnecting}
+          onConfirm={() => void handleDisconnect()}
+          onCancel={() => setDisconnectOpen(false)}
+        />
       </div>
     );
   }
 
   return (
     <button
+      type="button"
       onClick={handleConnect}
       disabled={connecting}
+      aria-busy={connecting}
       className="btn-primary btn-sm"
     >
-      {connecting ? (
-        <>
-          <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-          Connecting...
-        </>
-      ) : (
-        <>
-          <GmailIcon className="size-5" />
-          Connect Gmail
-        </>
-      )}
+      <GmailIcon className="size-5" />
+      {connecting ? "Connecting…" : "Connect Gmail"}
     </button>
   );
 }
