@@ -221,7 +221,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
 
   const slides = useMemo(() => DEMO_SLIDES, []);
 
-  // Let other parts of the app open the assistant (e.g. header "Ask Ava").
+  // Let other parts of the app open the assistant via this event.
   useEffect(() => {
     const openChat = () => {
       setOpen(true);
