@@ -32,6 +32,41 @@ const providerOptions = [
       apiKey: getGeminiApiKey(),
       temperature: options.temperature ?? 0
     })
+  },
+  {
+    // Free-tier eligible on Google's Gemini API (rate-limited); the strongest
+    // Flash-class model for research synthesis and email writing.
+    id: "google/gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
+    provider: "Google",
+    configured: () => Boolean(getGeminiApiKey()),
+    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
+      model: "gemini-3.8-flash",
+      apiKey: getGeminiApiKey(),
+      temperature: options.temperature ?? 0
+    })
+  },
+  {
+    id: "google/gemini-3.6-flash",
+    label: "Gemini 3.6 Flash",
+    provider: "Google",
+    configured: () => Boolean(getGeminiApiKey()),
+    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
+      model: "gemini-3.6-flash",
+      apiKey: getGeminiApiKey(),
+      temperature: options.temperature ?? 0
+    })
+  },
+  {
+    id: "google/gemini-2.5-flash-lite",
+    label: "Gemini 2.5 Flash-Lite",
+    provider: "Google",
+    configured: () => Boolean(getGeminiApiKey()),
+    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
+      model: "gemini-2.5-flash-lite",
+      apiKey: getGeminiApiKey(),
+      temperature: options.temperature ?? 0
+    })
   }
 ] as const;
 
