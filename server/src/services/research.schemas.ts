@@ -2,7 +2,10 @@ import { z } from "zod";
 
 export const modelIdSchema = z.enum([
   "openai/gpt-4.1-mini",
-  "google/gemini-2.5-flash"
+  "google/gemini-2.5-flash",
+  "google/gemini-3.8-flash",
+  "google/gemini-3.6-flash",
+  "google/gemini-2.5-flash-lite"
 ]);
 
 export const resumeLinksSchema = z.object({
