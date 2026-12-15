@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../components/Glyph.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
+import { SendingOverlay } from "../components/SendingOverlay.js";
 import { toast } from "../lib/feedback.js";
 import { request, uploadFile } from "../lib/api.js";
 import { getEmailAccount } from "../lib/integrations-api.js";
@@ -27,7 +28,8 @@ import {
   Send,
   Sparkles,
   Upload,
-  UserRound
+  UserRound,
+  X
 } from "lucide-react";
 
 type Tone = "warm" | "professional" | "concise" | "direct";
@@ -115,7 +117,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [lastSent, setLastSent] = useState<{ name: string; email: string } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -185,26 +187,25 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
   }
 
   useEffect(() => {
-    quickDraftSnapshotRef.current = draft && result && !sent
+    quickDraftSnapshotRef.current = draft && result
       ? { leadId: result.leadId, contactId: result.contactId, draft }
       : null;
-  }, [draft, result, sent]);
+  }, [draft, result]);
 
   useEffect(() => {
-    if (!draft || !result || sent || polishing || sending) return;
+    if (!draft || !result || polishing || sending) return;
     if (!draft.subject.trim() && !draft.body.trim()) return;
     const timer = window.setTimeout(() => {
       void saveQuickDraftNow(result.leadId, result.contactId, draft);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [draft, result, sent, polishing, sending]);
+  }, [draft, result, polishing, sending]);
 
   function resetOutcome() {
     flushQuickDraft();
     setResult(null);
     setDraft(null);
     setPolishSnapshot(null);
-    setSent(false);
     setNotice("");
     setShowFollowUp(false);
   }
@@ -216,6 +217,29 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
     setForm(null);
     resetOutcome();
     setError("");
+    setLastSent(null);
+  }
+
+  /**
+   * A successful send deletes this person's saved draft on the server, so the
+   * page can return to the start without flushing another draft. Keep a small
+   * "done" banner instead of leaving the sent message on screen.
+   */
+  function resetAfterSend(name: string, email: string) {
+    quickDraftSnapshotRef.current = null;
+    lastSavedQuickSig.current = "";
+    setPostText("");
+    setAnalysis(null);
+    setWarnings([]);
+    setForm(null);
+    setError("");
+    setResult(null);
+    setDraft(null);
+    setPolishSnapshot(null);
+    setNotice("");
+    setShowFollowUp(false);
+    setLastSent({ name, email });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function handleAnalyze() {
@@ -226,6 +250,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
     setAnalyzing(true);
     setError("");
     setNotice("");
+    setLastSent(null);
     resetOutcome();
     try {
       const { analysis: found } = await analyzeQuickPost(postText, modelId || undefined);
@@ -302,7 +327,6 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
       setResult(created);
       setDraft(created.draft);
       setPolishSnapshot(null);
-      setSent(false);
       toast.success("Email ready to review.");
       window.setTimeout(() => draftRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     } catch (draftError) {
@@ -386,10 +410,12 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
           })
         }
       );
-      setSent(true);
-      setNotice("");
-      toast.success(`Email sent to ${form?.personName || result.contact.fullName}.`, {
-        description: "A follow-up is scheduled in 4 days if there's no reply."
+      const recipientName = form?.personName || result.contact.fullName;
+      const recipientEmail = form?.email || result.contact.email || "";
+      const resumeNote = resume ? "Your resume was attached" : "Your email was sent as plain text";
+      resetAfterSend(recipientName, recipientEmail);
+      toast.success(`Email sent to ${recipientName}.`, {
+        description: `${resumeNote} and a follow-up is scheduled in 4 days. This page is cleared — paste the next post whenever you're ready.`
       });
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : "Could not send this email.");
@@ -487,6 +513,39 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
         {notice && (
           <div className="alert alert-success mt-5" role="status">
             <p>{notice}</p>
+          </div>
+        )}
+
+        {lastSent && (
+          <div
+            className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#dbe4c4] bg-[#f4f8ec] p-4 shadow-[0_18px_40px_-38px_rgba(35,32,22,0.5)] sm:flex-row sm:items-center sm:gap-4"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#e2eccc] text-[#4f6238]">
+              <Check size={18} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-neutral-900">Sent to {lastSent.name}</p>
+              <p className="mt-0.5 text-[11px] leading-5 text-neutral-500">
+                {lastSent.email ? `${lastSent.email} · ` : ""}
+                {resume ? "resume attached" : "plain-text email"}, follow-up scheduled in 4 days. The page is cleared —
+                start fresh below with the next post.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-ghost btn-sm" onClick={() => navigate("/sent")}>
+                View sent mail
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss sent confirmation"
+                className="grid size-8 place-items-center rounded-lg text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
+                onClick={() => setLastSent(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -805,27 +864,8 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
               </span>
             </div>
 
-            {sent ? (
-              <div className="mt-5 rounded-2xl border border-[#dbe4c4] bg-[#f4f8ec] p-5 text-center">
-                <span className="mx-auto grid size-11 place-items-center rounded-full bg-[#e2eccc] text-[#4f6238]">
-                  <Check size={20} />
-                </span>
-                <h3 className="mt-3 text-base font-semibold text-neutral-900">Sent to {form?.personName || result.contact.fullName}</h3>
-                <p className="mx-auto mt-1 max-w-md text-[12px] leading-5 text-neutral-500">
-                  Your resume was attached, and a follow-up is scheduled in 4 days if there's no reply.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button type="button" className="btn-primary btn-sm" onClick={clearAll}>
-                    Send another
-                  </button>
-                  <button type="button" className="btn-ghost btn-sm" onClick={() => navigate("/sent")}>
-                    View sent mail
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="mt-4">
+            <>
+              <div className="mt-4">
                   <Field label="Subject">
                     <input
                       className="field-input"
@@ -964,7 +1004,6 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                   </div>
                 </div>
               </>
-            )}
           </div>
         )}
 
@@ -974,6 +1013,42 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
           </p>
         )}
       </section>
+
+      <SendingOverlay
+        open={analyzing}
+        eyebrow="READING POST"
+        icon={Sparkles}
+        title="Reading the post"
+        subtitle="Pulling out the person, company and email from the text — this can take a moment."
+        steps={[
+          "Reading the pasted post",
+          "Finding the person and company",
+          "Verifying the email address",
+          "Preparing the details"
+        ]}
+        stepIntervalMs={1400}
+      />
+
+      <SendingOverlay
+        open={drafting}
+        eyebrow="WRITING DRAFT"
+        icon={PenLine}
+        title={form?.personName ? `Writing ${form.personName}'s email` : "Writing your email"}
+        subtitle={`Using the post and your resume${form?.companyName ? ` for ${form.companyName}` : ""}. This usually takes a few seconds.`}
+        steps={[
+          "Reading the post and your resume",
+          "Finding the strongest overlap",
+          "Writing a personal note",
+          "Checking the details"
+        ]}
+        stepIntervalMs={1500}
+      />
+
+      <SendingOverlay
+        open={sending}
+        title="Sending your email"
+        subtitle={`To ${form?.personName || result?.contact.fullName || "your contact"} at ${form?.email || result?.contact.email || "the selected address"}`}
+      />
 
       <ConfirmDialog
         open={confirmOpen}
