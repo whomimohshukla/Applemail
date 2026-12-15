@@ -58,19 +58,19 @@ function readResearchDraft(key: string): ResearchDraft | null {
 const briefPresets = [
   {
     label: "Remote SaaS",
-    text: "Find remote-friendly B2B SaaS startups where a full-stack engineer can own product features end to end and work directly with product and design."
+    text: "Find 10-15 remote-friendly B2B SaaS product companies (Seed to Series B) where a full-stack TypeScript/React/Node engineer can own features end to end and work directly with product and design. Skip agencies, consultancies and outsourcing shops."
   },
   {
     label: "Climate tech",
-    text: "Find early-stage climate and energy software companies where my full-stack TypeScript, React and Node.js experience can make a practical impact."
+    text: "Find early-stage climate and energy software product companies building for renewable energy, the grid or decarbonisation, where full-stack TypeScript, React and Node.js experience is directly useful. Skip consultancies and non-software companies."
   },
   {
     label: "AI products",
-    text: "Find product companies building practical AI applications where I can contribute across backend systems, frontend product work and third-party integrations."
+    text: "Find product companies building practical AI applications where I can contribute across backend systems, frontend product work and third-party model integrations. Prefer small teams shipping a real product; skip AI consultancies and agencies."
   },
   {
     label: "Fintech",
-    text: "Find growing fintech companies where my TypeScript, React, Node.js, PostgreSQL and AWS experience fits their product and platform work."
+    text: "Find growing fintech product companies where my TypeScript, React, Node.js, PostgreSQL and AWS experience fits their platform work. Prefer real product teams over agencies, staffing firms and consultancies."
   }
 ];
 
@@ -654,7 +654,7 @@ export function ResearchPage({
           </div>
           <button type="button" onClick={onOpenCompanies} className="btn-ghost !min-h-11 w-full justify-center !text-sm sm:w-auto">
             <Glyph icon={Building2} size={15} />
-            Saved companies{runs.length > 0 ? ` · ${runs.reduce((total, run) => total + run.companyCount, 0)} recent matches` : ""}
+            Saved companies{runs.length > 0 ? ` · ${runs.reduce((total, run) => total + run.companyCount, 0)} results from ${runs.length} ${runs.length === 1 ? "search" : "searches"}` : ""}
           </button>
         </div>
 
@@ -952,7 +952,7 @@ export function ResearchPage({
               <div className="mt-3 flex items-start justify-between gap-3">
                 <label className="sr-only" htmlFor="research-prompt">Research prompt</label>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-neutral-500">Describe the company, role fit, stage, or market. The more specific, the better the match.</p>
+                  <p className="text-[11px] text-neutral-500">Name the stage, market and must-haves, and say what to skip (agencies, consultancies, job boards). Specific briefs produce stronger matches.</p>
                 </div>
                 <button
                   type="button"
@@ -978,7 +978,7 @@ export function ResearchPage({
                   onChange={(event) => setPrompt(event.target.value)}
                   minLength={10}
                   maxLength={3000}
-                  placeholder="Find small, remote-friendly climate technology companies where my product and engineering experience could be valuable..."
+                  placeholder="Find 10-15 remote-friendly B2B SaaS product companies (Seed to Series B) where a full-stack TypeScript/React/Node engineer can own features end to end. Skip agencies and consultancies."
                   required
                 />
                 <div className="pointer-events-none absolute bottom-3 right-3 hidden rounded-md bg-[#f7f5ee] px-2 py-1 text-[10px] font-medium text-neutral-500 opacity-0 transition duration-200 group-hover:opacity-100 sm:block">
@@ -1577,7 +1577,7 @@ export function ResearchPage({
         value={prompt}
         maxLength={3000}
         saveLabel="Use this brief"
-        placeholder="Find small, remote-friendly climate technology companies where my product and engineering experience could be valuable..."
+        placeholder="Find 10-15 remote-friendly B2B SaaS product companies (Seed to Series B) where a full-stack TypeScript/React/Node engineer can own features end to end. Skip agencies and consultancies."
         presets={briefPresets}
       />
 

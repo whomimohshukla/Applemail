@@ -51,14 +51,14 @@ export const FOLLOW_UP_STYLE_RULES = [
   "It does only two things: (1) gently check whether they saw the earlier email or where things stand, in passing; (2) offer help or ask for a tiny update — for example that you are happy to send anything else that would help, there is anything else you can do, or you would love to hear where things landed whenever they get a moment.",
   "Sound human: contractions, plain words, warm and zero-pressure ('no rush at all' energy). NEVER use corporate filler: 'following up', 'bumping this', 'circling back', 'touching base', 'per my last email', 'hope you are doing well', 'just wanted to reach out', or guilt about timing.",
   "NEVER re-sell: no experience, skills, achievements, metrics, company/product praise, role-fit pitch, or repeating the main email's ask in fancier words. No resume/CV/attachment mentions, no links, no bullets, no sign-off block (the system appends the sender's name).",
-  "Good shape (vary wording every time; never copy a sentence from the main email): \"Hi Priya,\\n\\nJust checking you saw my note on the role — no rush at all. If it's helpful I can send anything else, and I'd love to hear where things landed whenever you get a moment.\""
+  "Good shape (vary wording every time; never copy a sentence from the main email): \"Hi Priya,\\n\\nWanted to make sure my note didn't get buried — no rush at all. If it helps, I'm happy to send anything else, and I'd love to hear where things landed when you have a moment.\""
 ].join("\n");
 
 const FALLBACK_FOLLOW_UPS = [
-  (greeting: string) => `${greeting},\n\nJust checking you saw my note — no rush at all. Is there anything else I can do on my end? Happy to send over whatever would help.`,
-  (greeting: string) => `${greeting},\n\nWanted to check my email didn't get buried. If there's anything else I can do, just let me know — happy to help either way.`,
-  (greeting: string) => `${greeting},\n\nJust seeing where things stand on my earlier note — no rush at all. Happy to send anything else that would help.`,
-  (greeting: string) => `${greeting},\n\nQuick check-in on my email below. Would love a quick update whenever you get a moment, and I'm happy to share anything else that's useful.`
+  (greeting: string) => `${greeting},\n\nWanted to make sure my note didn't get buried — no rush at all. If it helps, I'm happy to send anything else, and I'd love to hear where things landed.`,
+  (greeting: string) => `${greeting},\n\nQuick check-in on my email below — no pressure either way. Let me know if there's anything else I can send, or where things stand when you get a moment.`,
+  (greeting: string) => `${greeting},\n\nJust seeing where things stand on my earlier note — no rush at all. Happy to share anything else that would help, and grateful for a quick update whenever it's easy.`,
+  (greeting: string) => `${greeting},\n\nDid my note reach you? No rush at all on a reply. If there's anything else useful I can send in the meantime, just say the word.`
 ];
 
 /**

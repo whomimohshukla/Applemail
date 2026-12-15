@@ -64,7 +64,7 @@ const appUrl = env.CLIENT_URL.replace(/\/$/, "");
 const billingUrl = `${appUrl}/billing`;
 const workspaceUrl = `${appUrl}/workspace`;
 const trialLine = env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
-  ? "Upgrade any time for $19/month."
+  ? "Plans start at ₹249/month."
   : "Try Full Access free — no card needed.";
 
 /** Shared shell so every email has the same warm, solid-color ApplyEmail look. */

@@ -164,7 +164,7 @@
   --color-neutral-100: #f1f0ea;
   --color-neutral-200: #e5e2d9;
   --color-neutral-300: #d3cfc4;
-  --color-neutral-400: #827c6e;
+  --color-neutral-400: #78725f;
   --color-neutral-500: #5d574c;
   --color-neutral-600: #423e36;
   --color-neutral-700: #37342d;
@@ -1868,6 +1868,50 @@ body:has(.modal-overlay) .chat-panel {
   background: #fff;
   box-shadow: 0 40px 100px -30px rgba(17, 16, 9, 0.5);
   animation: chat-panel-in 300ms cubic-bezier(.2,.7,.2,1) both;
+}
+
+/*
+ * Keep the assistant out of the way of real actions. On phones the launcher
+ * sits above the thumb zone; when a page shows a fixed bottom action bar
+ * (for example the contact selection bar) both the launcher and the panel
+ * lift above it instead of covering the primary button.
+ */
+body:has(.workspace-bottom-bar) .chat-launcher {
+  bottom: 96px;
+}
+
+body:has(.workspace-bottom-bar) .chat-panel {
+  bottom: 166px;
+}
+
+@media (max-width: 767px) {
+  .chat-launcher {
+    right: 14px;
+    bottom: 84px;
+    width: 52px;
+    height: 52px;
+  }
+
+  .chat-panel {
+    right: 14px;
+    bottom: 148px;
+    max-height: calc(100vh - 170px);
+  }
+
+  body:has(.workspace-bottom-bar) .chat-launcher {
+    bottom: 96px;
+  }
+
+  body:has(.workspace-bottom-bar) .chat-panel {
+    bottom: 160px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-launcher,
+  .chat-launcher::after {
+    animation: none;
+  }
 }
 
 @keyframes chat-panel-in {

@@ -250,7 +250,7 @@ function buildSearchQueries(input: {
     `site:ycombinator.com/companies ${industryFocus} ${locationFocus}`,
     `site:linkedin.com/company ${industryFocus} ${locationFocus}`,
     `site:producthunt.com ${industryFocus} ${locationFocus}`,
-    `${industryFocus} startup directory companies ${locationFocus}`
+    `site:crunchbase.com/organization ${industryFocus} ${locationFocus}`
   ];
   const fundingPool = [
     `${industryFocus} startup raises seed series A ${locationFocus} site:techcrunch.com`,
@@ -370,9 +370,7 @@ function coerceCandidate(raw: unknown): unknown {
   if (out.evidence && !Array.isArray(out.evidence)) out.evidence = [out.evidence];
 
   if (typeof out.description !== "string" || !out.description.trim()) {
-    out.description = typeof out.name === "string" && out.name.trim()
-      ? `${out.name.trim()} is a company you could work with.`
-      : "Company";
+    out.description = "No verified description available.";
   }
   if (typeof out.fitReason !== "string" || !out.fitReason.trim()) {
     out.fitReason = "The company's work appears relevant to the skills and roles in your resume.";
@@ -418,6 +416,47 @@ function isExcludedCompany(company: Pick<ResearchedCompany, "name" | "website">,
   // Match on domain, and on normalised name only when a domain is unknown, so
   // a same-name company on a different domain is not silently hidden.
   return exclude.some((seen) => sameResearchCompany(company, seen));
+}
+
+/**
+ * Deterministic quality guard for research results. The prompt already asks
+ * for real product companies, but models occasionally slip in recruitment
+ * agencies, outsourcing shops, job boards, directories or listicle pages.
+ * Those are never useful outreach targets, and a filled card with a fake
+ * "company" is worse than a shorter shortlist. Keep this conservative:
+ * reject only when the name/description makes the category explicit.
+ */
+const HARD_EXCLUDE_COMPANY_TEXT = new RegExp(
+  [
+    "job\\s*board", "job\\s*(listing|listings|search|site)", "recruit(ment|ing)?\\s+(agency|firm|company|platform|service)",
+    "staffing\\s+(agency|firm|company|service)", "talent\\s+(agency|acquisition\\s+firm)",
+    "headhunt(ing|er)", "outsourc(ing|ed)\\s+(company|firm|services|partner)",
+    "it\\s+(services|consulting|consultancy)\\s+(company|firm)",
+    "software\\s+(development|outsourcing)\\s+(agency|company|firm)",
+    "digital\\s+(marketing|design|web)?\\s*agency", "web\\s+design\\s+agency", "marketing\\s+agency",
+    "holding\\s+company", "shell\\s+company",
+    "top\\s+\\d+\\s+.*companies", "best\\s+.*companies\\s+to\\s+work", "companies\\s+to\\s+watch",
+    "directory\\s+of\\s+.*companies", "list\\s+of\\s+.*companies", "startup\\s+directory"
+  ].join("|"),
+  "i"
+);
+
+export function isLowQualityCompany(company: Pick<ResearchedCompany, "name" | "description" | "industry">): boolean {
+  const name = company.name.trim();
+  const description = company.description.trim();
+  if (!name || !/[a-z0-9]/i.test(name)) return true;
+  if (/^company$/i.test(name)) return true;
+  if (/is a company you could work with/i.test(description)) return true;
+  if (/no verified (company )?description/i.test(description)) return true;
+  const combined = `${name} ${description} ${company.industry}`;
+  if (HARD_EXCLUDE_COMPANY_TEXT.test(combined)) return true;
+  // A name that is explicitly a jobs/careers/recruiting brand is only kept
+  // when the description does not confirm that it is the product category.
+  if (/\b(jobs?|careers?|recruit(ing|ment)?|staffing|hiring)\b/i.test(name) &&
+    /\b(job board|job listings?|job search|recruit(ing|ment)?|staffing|hiring platform|careers site|placement)\b/i.test(description)) {
+    return true;
+  }
+  return false;
 }
 
 function emptyEnrichment(): CompanyEnrichment {
@@ -632,14 +671,17 @@ export async function researchCompanies(input: {
       "You are ApplyEmail's evidence-first deep company research analyst.",
       "You are researching real companies for a person who may apply or contact them directly, including when no job is advertised.",
       "Use only the supplied live web search results. Do not invent company names, domains, facts, team sizes, funding, investors, founders, hiring status, or technologies. If a fact is not supported by the evidence, return null (or an empty array) for it.",
-      "Find as many distinct, real companies as the evidence supports, aiming for at least 10 and up to the requested count. Evidence may come from official company sites, Wellfound, Y Combinator, LinkedIn company pages, TechCrunch/funding coverage, Product Hunt, and job boards. Cite exact URLs copied from the supplied results.",
-      "A company must have evidence that it exists and what it builds. Prefer its official website plus a credible independent profile or job-board source when available. Do not treat an unverified directory mention as proof.",
+      "QUALITY BAR — this is a shortlist, not a link dump: return only companies a thoughtful person would actually want to work at or contact. A smaller list of strong, real product companies beats a long list of weak matches. Return at least 8 distinct companies when the evidence supports them, up to the requested count.",
+      "ONLY INCLUDE a company when the evidence shows (a) it is a real operating business, (b) what product or service it builds, and (c) an official website or a credible independent profile. Prefer its official site plus a credible independent source (funding coverage, YC/Wellfound profile, company LinkedIn, or a specific job posting).",
+      "EXCLUDE these — they are not employers the candidate should cold-email: recruitment/staffing/talent agencies, outsourcing or dev shops, IT services/consultancies, web/design/marketing agencies, holding companies and shell entities, job boards, directories and listicle/“top companies” pages, media/blogs/newsletters, course/coaching/bootcamp businesses, and crypto/DAO projects with no real product or team. Also exclude companies whose only presence is a profile page or a single directory mention.",
+      "DIVERSITY: return distinct companies, not ten variations of the same business, subsidiary, product line or rebrand. Never return the same company twice under different names, domains or descriptions.",
       "For `website`, return the company's OFFICIAL homepage copied from the supplied results (a result URL on the company's own domain). NEVER invent or guess a domain, and never put a directory/profile URL (LinkedIn company page, Crunchbase, Wellfound, Dealroom, YC company page, job-board posting) in `website`. The system verifies every website live (DNS + HTTP) and drops unverified ones — a guessed domain will simply be removed, so only return domains the evidence proves.",
       "When evidence supports it, extract: official company logo URL, funding stage and total raised, named investors, YC batch and YC profile link, Wellfound profile, LinkedIn company page, Twitter/X profile, Crunchbase profile, founded year, technologies stated in the evidence, careers page, remote job-board links, named founders with roles and LinkedIn URLs, and any hiring signal (a specific open role or a careers page that lists roles).",
       "Do not infer funding, YC membership, founder names, or hiring from absence of evidence. Leave those fields null/empty instead. Never fabricate a logo URL or social profile.",
       "Do not require a published job opening for a company to qualify. Hiring evidence helps the user decide whether to apply or make a direct approach; it must not exclude an otherwise relevant company.",
       "Treat only the structured filters below as hard constraints. The written request describes priorities and relevance; do not turn preferences into extra hard filters. Unknown team size is allowed and must not exclude a company: only reject when a known team size exceeds the maximum.",
-      "Score fit ONLY from the provided resume profile. Explain the specific, resume-grounded connection between the company's product/engineering work and the candidate's skills, roles and achievements. Be honest — do not inflate scores. Provide 2–4 short matchReasons that each cite a concrete overlap.",
+      "Write `description` as 1-2 concrete sentences: what the company builds, who it serves and (only if evidenced) what makes it distinctive. Never use filler such as 'is a company you could work with' or 'is a leading provider'.",
+      "Score fit HONESTLY from the provided resume profile: 85-100 only for an unusually direct match (same domain, stack and seniority), 65-84 for a strong plausible match, 45-64 for a stretch, below 45 for a weak match you should usually omit. Do not inflate scores. Provide 2-4 short matchReasons that each cite a concrete overlap between the company's product/engineering work and a specific resume skill, role or achievement.",
       seenNames.length > 0
         ? `The user has ALREADY SEEN these companies in earlier searches: ${JSON.stringify(seenNames)}. Prefer companies NOT in this list, but duplicates are filtered automatically afterwards: do NOT return an empty companies array just because some evidence is about them. Always return every distinct company the evidence supports.`
         : "This is the user's first search, so any verified company is fine.",
@@ -680,18 +722,19 @@ export async function researchCompanies(input: {
       `Hard filters:\n${JSON.stringify(effectiveFilters)}`,
       `Resume profile:\n${JSON.stringify(profileContext)}`,
       `Search results:\n${JSON.stringify(searchEvidence)}`,
-      `Return up to ${requestedCount} distinct companies. Do not stop after one or two companies if other distinct companies are supported by the evidence. Including a company with incomplete enrichment is better than omitting it. Rank the strongest fits first.`
+      `Return up to ${requestedCount} distinct companies. Do not stop after one or two companies if other strong companies are supported by the evidence. Prefer a complete, trustworthy shortlist over padding: it is fine to return fewer when the evidence does not support more. Rank the strongest fits first.`
     ];
 
     // Breadth pass: all the filtering and validation below is shared, but the
     // task is deliberately easier so the model lists companies it skipped
     // while trying to fill every enrichment field.
     const breadthPromptParts = [
-      "You extract real companies from live web search results. This is a breadth pass: list EVERY distinct real company the evidence supports, even if funding, team size or founders are unknown.",
+      "You extract real product companies from live web search results. This is a breadth pass: list every distinct company the evidence supports, even if funding, team size or founders are unknown — but only when it is a real business a candidate could work at.",
       "Use only the supplied results. Do not invent company names, domains or facts. Leave unknown details null or empty.",
+      "SKIP recruitment/staffing/talent agencies, outsourcing and dev shops, IT services/consultancies, design/marketing agencies, holding companies, job boards, directories and listicle pages, media/blogs, course/coaching businesses, and crypto/DAO projects with no real product.",
       "Include a company when the evidence shows it exists and what it builds. A credible profile or job board is enough when the official site is not in the results.",
       "For `website`, copy the official homepage only from the supplied results (a URL on the company's own domain). Never guess a domain and never use a directory/profile URL as the website — guesses are verified live and dropped.",
-      "Score fit from the resume profile and write 1-3 short match reasons. Keep enrichment minimal: only what the evidence states.",
+      "Write `description` as 1-2 concrete sentences about what the company builds and who it serves; never use filler like 'is a company you could work with'. Score fit honestly from the resume (85+ only for a direct match; omit weak matches below 45). Write 1-3 short match reasons citing specific resume overlap.",
       seenNames.length > 0
         ? `Do not return these already-known companies: ${JSON.stringify(seenNames)}.`
         : "",
@@ -704,7 +747,7 @@ export async function researchCompanies(input: {
           location: "Location or empty string",
           teamSize: "integer or null",
           remoteFriendly: "boolean or null",
-          fitReason: "Short resume-grounded fit",
+          fitReason: "Specific resume-grounded fit",
           score: "integer from 0 to 100",
           enrichment: {},
           evidence: [{ title: "Source title", url: "Exact supplied URL", content: "Supporting excerpt" }]
@@ -776,6 +819,8 @@ export async function researchCompanies(input: {
       rejectedBySchema: parsedCompanies.length - candidates.length,
       candidates: candidates.length,
       alreadySeen: 0,
+      lowQuality: 0,
+      weakFit: 0,
       noVerifiedEvidence: 0,
       teamSizeFilter: 0,
       remoteFilter: 0,
@@ -785,6 +830,17 @@ export async function researchCompanies(input: {
     const allowedEvidence = candidates.map((company) => {
       if (isExcludedCompany(company, alreadySeen)) {
         counters.alreadySeen += 1;
+        return null;
+      }
+      if (isLowQualityCompany(company)) {
+        counters.lowQuality += 1;
+        return null;
+      }
+      // A genuinely weak fit is worse than a shorter shortlist: the model is
+      // told to omit below 45, so a score this low means it slipped through.
+      // Keep the threshold conservative (a stretch is still useful).
+      if (company.score < 40) {
+        counters.weakFit += 1;
         return null;
       }
       const companyEvidence = company.evidence.flatMap((source) => {
@@ -922,7 +978,7 @@ export async function researchCompanies(input: {
   }
 
   emitStage("enriching", "Calculating resume match scores and assembling company cards…");
-  companies = companies.filter((company) => !isExcludedCompany(company, excluded));
+  companies = companies.filter((company) => !isExcludedCompany(company, excluded) && !isLowQualityCompany(company));
   companies.sort((left, right) => right.score - left.score);
 
   if (companies.length === 0 && excluded.length > 0) {

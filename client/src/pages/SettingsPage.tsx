@@ -46,7 +46,8 @@ export function SettingsPage({
   onSave,
   onSignOut,
   onDelete,
-  navigate
+  navigate,
+  isAdmin = false
 }: {
   user: User;
   name: string;
@@ -58,6 +59,7 @@ export function SettingsPage({
   onSignOut: () => void;
   onDelete: () => void;
   navigate: (path: string) => void;
+  isAdmin?: boolean;
 }) {
   const [gmailConnected, setGmailConnected] = useState(false);
   const [gmailEmail, setGmailEmail] = useState("");
@@ -374,7 +376,7 @@ export function SettingsPage({
             </div>
           )}
 
-          {gmailOauth && (
+          {isAdmin && gmailOauth && (
             <div className="mt-4 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3 text-[10px] leading-5 text-neutral-500">
               <p className="font-semibold uppercase tracking-wide text-neutral-500">OAuth diagnostic</p>
               <p className="mt-1 break-all">Client: <span className="font-mono text-neutral-700">{gmailOauth.clientId ?? "not configured"}</span></p>
@@ -464,14 +466,16 @@ export function SettingsPage({
         </>
       )
     },
-    {
-      icon: (
-        <Glyph icon={FlaskConical} size={20} />
-      ),
-      title: "ContactOut test lab",
-      description: "Run each ContactOut endpoint against your saved key and inspect company, profile, people, and email data.",
-      render: <ContactOutLab hasSavedKey={Boolean(contactOutKey.trim())} />
-    },
+    ...(isAdmin
+      ? [{
+          icon: (
+            <Glyph icon={FlaskConical} size={20} />
+          ),
+          title: "ContactOut test lab",
+          description: "Run each ContactOut endpoint against your saved key and inspect company, profile, people, and email data.",
+          render: <ContactOutLab hasSavedKey={Boolean(contactOutKey.trim())} />
+        }]
+      : []),
     {
       icon: (
         <Glyph icon={Trash2} size={20} />

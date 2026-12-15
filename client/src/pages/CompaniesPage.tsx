@@ -1227,7 +1227,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
               </select>
             </span>
             <span className="ml-auto text-[13px] font-medium tabular-nums text-slate-500 max-sm:w-full max-sm:text-right" aria-live="polite">
-              Showing {filteredLeads.length === 0 ? 0 : (currentPage - 1) * COMPANIES_PER_PAGE + 1}–{Math.min(currentPage * COMPANIES_PER_PAGE, filteredLeads.length)} of {filteredLeads.length} companies
+              {loading
+                ? "Loading your companies…"
+                : `Showing ${filteredLeads.length === 0 ? 0 : (currentPage - 1) * COMPANIES_PER_PAGE + 1}–${Math.min(currentPage * COMPANIES_PER_PAGE, filteredLeads.length)} of ${filteredLeads.length} companies`}
             </span>
           </div>
         </div>

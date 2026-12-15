@@ -236,36 +236,54 @@ export default function CampaignCreatePage({
     if (!primary) return;
     const key = [
       primary.id,
+      selectedCompanyId,
       user?.id ?? "",
       resume?.updatedAt ?? "",
-      leadIntel?.description ? "intel" : "no-intel",
+      leadIntel?.description ?? "",
+      leadIntel?.industry ?? "",
       gmailAddress
     ].join("|");
     if (autoKey.current === key) return;
 
     const company = companyName || "your team";
-    const person = firstName || "there";
-    const industryClause = industry ? ` in ${industry.toLowerCase()}` : "";
-    const descriptionClause = description
-      ? ` ${description.replace(/\s+/g, " ").replace(/\.$/, "")}.`
-      : ` I've been following ${company}${industryClause} and really like the direction you're taking.`;
-    const proofClause = years
-      ? `With ${years}+ years building products${skills ? ` with ${skills}` : ""}, I focus on shipping work that has measurable impact.`
-      : skills
-        ? `My background is in ${skills}, and I focus on shipping work that has measurable impact.`
-        : `I focus on shipping work that has measurable impact.`;
+    const person = firstName || "";
+    // Turn the researched description into one plain sentence. Descriptions
+    // arrive in several shapes ("A cloud-based platform…", "Builds AI-powered
+    // software…"), so adapt the grammar instead of pasting a fragment.
+    const descriptionText = description.replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+    const descriptionSentence = (() => {
+      if (!descriptionText) return "";
+      const lower = descriptionText.charAt(0).toLowerCase() + descriptionText.slice(1);
+      if (/^(a|an|the)\s/i.test(descriptionText)) return `It's ${lower}.`;
+      if (/^(builds|provides|helps|creates|offers|designs|develops|makes|delivers|enables|powers|operates|runs|connects|automates|speciali[sz]es)\b/i.test(descriptionText)) {
+        return `${company} ${lower}.`;
+      }
+      return `${company}: ${descriptionText}.`;
+    })();
+    const proof = profile?.achievements?.[0]?.replace(/\s+/g, " ").trim().replace(/[.]+$/, "") ?? "";
+    const proofLead = proof && !/^[A-Z]{2,}/.test(proof.split(" ")[0] ?? "")
+      ? proof.charAt(0).toLowerCase() + proof.slice(1)
+      : proof;
+    const proofClause = proof
+      ? `A recent example: ${proofLead}.`
+      : years
+        ? `I've spent ${years}+ years building products${skills ? ` with ${skills}` : ""}, mostly taking features from first sketch through production.`
+        : skills
+          ? `I work mostly with ${skills}, and I like taking a feature from first sketch through production.`
+          : "I like taking a feature from first sketch through production and staying close to how it performs for users.";
+    const askClause = "Would you be open to a short conversation about where the team is heading, or could you point me to the right person?";
 
-    const nextSubject = `${person}, quick question about ${company}`;
+    const nextSubject = person ? `${person}, a note on ${company}` : `A note on engineering at ${company}`;
     const nextBody = [
       `Hi {{firstName}},`,
       "",
-      `I'm ${myName || "{{myName}}"}, and I wanted to reach out directly about building at ${company}.${descriptionClause}`,
+      `I'm ${myName || "{{myName}}"}, writing about engineering work at ${company}.${descriptionSentence ? ` ${descriptionSentence}` : ""}`,
       "",
-      `${proofClause} ${company} looks like a strong match for the kind of work I do, and I'd love to be considered for relevant roles on your team.`,
+      proofClause,
       "",
-      "Would you be open to a short conversation this week, or could you point me to the right person? I've attached my resume for context.",
+      `${askClause} I've attached my resume in case it's useful.`,
       "",
-      "Best,",
+      "Best regards,",
       myName || "{{myName}}"
     ].join("\n");
 

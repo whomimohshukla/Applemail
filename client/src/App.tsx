@@ -387,6 +387,7 @@ export default function App() {
           onSignOut={signOut}
           onDelete={() => void deleteAccount()}
           navigate={navigate}
+          isAdmin={billing?.isAdmin ?? false}
         />
       );
     }
