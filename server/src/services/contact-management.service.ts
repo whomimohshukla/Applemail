@@ -66,6 +66,10 @@ export async function enrichContact(
 
   if (existingByEmail) {
     // Update with new information if available
+    const existingSourceData =
+      existingByEmail.sourceData && typeof existingByEmail.sourceData === "object" && !Array.isArray(existingByEmail.sourceData)
+        ? existingByEmail.sourceData as Record<string, unknown>
+        : {};
     const updated = await prisma.contact.update({
       where: { id: existingByEmail.id },
       data: {
@@ -78,6 +82,13 @@ export async function enrichContact(
         confidence: Math.max(result.confidence, existingByEmail.confidence || 0),
         emailVerified: result.verified || existingByEmail.emailVerified,
         companyLeadId: input.companyLeadId || existingByEmail.companyLeadId,
+        sourceProvider: result.source,
+        // Keep the enriched profile under `contactOut` so the person modal and
+        // contact cards can read its photo, location and social links.
+        sourceData: {
+          ...existingSourceData,
+          contactOut: result
+        } as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -104,7 +115,9 @@ export async function enrichContact(
       phoneNumber: result.phoneNumber,
       confidence: result.confidence,
       sourceProvider: result.source,
-      sourceData: result as unknown as Prisma.InputJsonValue,
+      // Same nested shape as the outreach enrichment path: the client reads
+      // photoUrl/location/socials from `sourceData.contactOut`.
+      sourceData: { contactOut: result } as unknown as Prisma.InputJsonValue,
       apiCreditsUsed: result.creditsUsed,
     },
   });
