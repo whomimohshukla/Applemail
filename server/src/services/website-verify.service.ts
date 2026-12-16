@@ -329,6 +329,81 @@ export function domainNameMatchesCompany(registrable: string, companyName?: stri
   return core === companyCompact || (core.length >= 5 && companyCompact.length >= 5 && (core.includes(companyCompact) || companyCompact.includes(core)));
 }
 
+function decodeBasicHtmlEntities(value: string) {
+  return value
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const numeric = Number(code);
+      return Number.isFinite(numeric) && numeric > 0 && numeric < 0x110000
+        ? String.fromCodePoint(numeric)
+        : " ";
+    });
+}
+
+function stripHtmlToText(html: string) {
+  return decodeBasicHtmlEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+      .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function metaContent(html: string, name: string) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patternA = new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`, "i");
+  const patternB = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`, "i");
+  return decodeBasicHtmlEntities((html.match(patternA)?.[1] ?? html.match(patternB)?.[1] ?? "").trim());
+}
+
+export type PublicPageSnapshot = {
+  url: string;
+  title: string;
+  description: string;
+  text: string;
+};
+
+/**
+ * Fetch a public, SSRF-safe snapshot of a company homepage for Lead Finder.
+ * Only the title, meta description and a short plain-text excerpt are kept;
+ * full HTML never leaves this function.
+ */
+export async function fetchPublicPageSnapshot(candidate: string): Promise<PublicPageSnapshot | null> {
+  const url = parseCandidate(candidate);
+  if (!url) return null;
+  const registrable = registrableDomain(url.hostname);
+  if (!registrable || DIRECTORY_HOSTS.has(registrable)) return null;
+  try {
+    const { response, finalUrl } = await fetchPublicHtml(url);
+    if (!response.ok) return null;
+    const finalRegistrable = registrableDomain(finalUrl.hostname);
+    if (finalRegistrable && finalRegistrable !== registrable) return null;
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("text/html") && !contentType.includes("text/plain")) return null;
+    const html = (await response.text()).slice(0, 300_000);
+    if (contentType.includes("text/plain")) {
+      const text = decodeBasicHtmlEntities(html).replace(/\s+/g, " ").trim();
+      return { url: finalUrl.origin, title: "", description: "", text: text.slice(0, 2_400) };
+    }
+    const title = decodeBasicHtmlEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim()).slice(0, 220);
+    const description = (metaContent(html, "og:description") || metaContent(html, "description")).slice(0, 600);
+    const text = stripHtmlToText(html).slice(0, 2_400);
+    if (!title && !description && !text) return null;
+    return { url: finalUrl.origin, title, description, text };
+  } catch {
+    return null;
+  }
+}
+
 export function verifyCompanyWebsite(
   candidate: string | null | undefined,
   evidenceUrls: string[] = [],

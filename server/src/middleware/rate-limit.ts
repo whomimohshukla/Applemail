@@ -112,6 +112,13 @@ export const researchRateLimiter = createRateLimiter(
   "Too many research runs. Please try again later."
 );
 
+export const leadFinderRateLimiter = createRateLimiter(
+  "lead-finder",
+  15 * 60 * 1000,
+  12,
+  "Too many lead lookups. Please wait a moment and try again."
+);
+
 export const outreachRateLimiter = createRateLimiter(
   "outreach",
   15 * 60 * 1000,

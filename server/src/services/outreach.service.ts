@@ -58,6 +58,7 @@ export type DiscoveredPerson = {
   linkedinUrl: string | null;
   evidenceUrl: string;
   reason: string;
+  location?: string;
 };
 
 export type EmailDraft = z.infer<typeof emailDraftSchema>;
@@ -440,6 +441,17 @@ export async function saveDiscoveredContacts(input: {
   const warnings: string[] = [];
   const domain = companyDomain(input.website);
   let emailsFound = 0;
+  const savedContacts: Array<{
+    id: string;
+    fullName: string;
+    position: string | null;
+    linkedinUrl: string | null;
+    email: string | null;
+    emails: string[];
+    phoneNumber: string | null;
+    emailVerified: boolean;
+    sourceData: unknown;
+  }> = [];
 
   for (const person of input.people) {
     let result: Awaited<ReturnType<typeof findContact>> | null = null;
@@ -554,20 +566,30 @@ export async function saveDiscoveredContacts(input: {
         evidenceUrl: person.evidenceUrl ?? existingSourceData.evidenceUrl ?? null,
         reason: person.reason || existingSourceData.reason || null,
         // Never replace a previously enriched profile with null.
-        ...(result ? { contactOut: result } : {})
+        ...(result ? { contactOut: result } : {}),
+        ...(person.location?.trim() ? { location: person.location.trim() } : {})
       } as unknown as Prisma.InputJsonValue,
       apiCreditsUsed: result?.creditsUsed ?? 0
     };
 
-    if (existing) {
-      await prisma.contact.update({ where: { id: existing.id }, data });
-    } else {
-      await prisma.contact.create({ data: { userId: input.userId, ...data } });
-    }
+    const saved = existing
+      ? await prisma.contact.update({ where: { id: existing.id }, data })
+      : await prisma.contact.create({ data: { userId: input.userId, ...data } });
+    savedContacts.push({
+      id: saved.id,
+      fullName: saved.fullName,
+      position: saved.position,
+      linkedinUrl: saved.linkedinUrl,
+      email: saved.email,
+      emails: saved.emails,
+      phoneNumber: saved.phoneNumber,
+      emailVerified: saved.emailVerified,
+      sourceData: saved.sourceData
+    });
   }
 
   await bumpCacheVersion("contacts", input.userId);
-  return { emailsFound, warnings: [...new Set(warnings)] };
+  return { emailsFound, warnings: [...new Set(warnings)], contacts: savedContacts };
 }
 
 export async function findEmailForContact(userId: string, contactId: string) {

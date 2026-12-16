@@ -12,6 +12,7 @@ import {
   Send,
   Settings,
   Sparkles,
+  Telescope,
   UsersRound,
   X,
   type LucideIcon
@@ -38,6 +39,7 @@ function clampSidebarWidth(value: number) {
 
 const navItems: Array<{ label: string; path: string; icon: LucideIcon; match: (path: string) => boolean }> = [
   { label: "Research", path: "/workspace", icon: Sparkles, match: (path) => path === "/workspace" || path === "/" },
+  { label: "Lead Finder", path: "/lead-finder", icon: Telescope, match: (path) => path === "/lead-finder" },
   { label: "Quick send", path: "/quick-send", icon: ClipboardPaste, match: (path) => path === "/quick-send" },
   { label: "Companies", path: "/companies", icon: Building2, match: (path) => path === "/companies" },
   { label: "Campaigns", path: "/campaigns", icon: Send, match: (path) => path.startsWith("/campaigns") },

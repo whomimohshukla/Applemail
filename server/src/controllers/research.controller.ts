@@ -476,7 +476,7 @@ export const getResearchRuns: RequestHandler = async (req, res, next) => {
       const runs = await prisma.researchRun.findMany({
         where: { userId },
         orderBy: { createdAt: "desc" },
-        take: 20,
+        take: 60,
         select: {
           id: true,
           prompt: true,
@@ -488,8 +488,21 @@ export const getResearchRuns: RequestHandler = async (req, res, next) => {
           _count: { select: { companies: true } }
         }
       });
+      // Lead Finder lookups count toward the same research quota but are not
+      // company research chats, so keep them out of the Recent chats list.
+      const researchRuns = runs
+        .filter((run) => {
+          const filters = run.filters;
+          return !(
+            filters &&
+            typeof filters === "object" &&
+            !Array.isArray(filters) &&
+            (filters as Record<string, unknown>).mode === "lead-finder"
+          );
+        })
+        .slice(0, 20);
       return {
-        runs: runs.map(({ _count, ...run }) => ({
+        runs: researchRuns.map(({ _count, ...run }) => ({
           ...run,
           companyCount: _count.companies
         }))

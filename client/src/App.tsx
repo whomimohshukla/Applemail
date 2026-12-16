@@ -19,6 +19,7 @@ const HomePage = lazy(() => named(import("./pages/HomePage.js"), "HomePage"));
 const SettingsPage = lazy(() => named(import("./pages/SettingsPage.js"), "SettingsPage"));
 const AuthPage = lazy(() => named(import("./pages/AuthPage.js"), "AuthPage"));
 const ResearchPage = lazy(() => named(import("./pages/ResearchPage.js"), "ResearchPage"));
+const LeadFinderPage = lazy(() => named(import("./pages/LeadFinderPage.js"), "LeadFinderPage"));
 const QuickSendPage = lazy(() => named(import("./pages/QuickSendPage.js"), "QuickSendPage"));
 const CompaniesPage = lazy(() => named(import("./pages/CompaniesPage.js"), "CompaniesPage"));
 const ContactsPage = lazy(() => import("./pages/ContactsPage.js"));
@@ -394,6 +395,10 @@ export default function App() {
 
     if (pathname === "/companies") {
       return <CompaniesPage key={`${pathname}${search}`} navigate={navigate} />;
+    }
+
+    if (pathname === "/lead-finder") {
+      return <LeadFinderPage navigate={navigate} />;
     }
 
     if (pathname === "/quick-send") {

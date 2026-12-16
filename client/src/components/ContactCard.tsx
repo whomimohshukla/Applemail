@@ -33,12 +33,21 @@ function contactOutSnapshot(contact: Contact): ContactOutSnapshot | null {
   return snapshot ?? null;
 }
 
+function contactLocation(contact: Contact): string | null {
+  const snapshot = contactOutSnapshot(contact);
+  if (snapshot?.location) return snapshot.location;
+  const data = contact.sourceData;
+  if (!data || typeof data !== 'object') return null;
+  const location = (data as { location?: unknown }).location;
+  return typeof location === 'string' && location.trim() ? location.trim() : null;
+}
+
 export default function ContactCard({ contact, onSelect, selected, onPrimaryEmailChange, primaryEmailBusy }: ContactCardProps) {
   const snapshot = contactOutSnapshot(contact);
   const emails = emailsOf(contact);
   const confidence = contact.confidence ?? 0;
   const company = contact.companyLead?.name ?? snapshot?.company ?? null;
-  const location = snapshot?.location ?? null;
+  const location = contactLocation(contact);
   const tone =
     confidence >= 80 ? 'bg-emerald-600' : confidence >= 60 ? 'bg-amber-500' : 'bg-neutral-400';
 

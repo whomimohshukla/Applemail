@@ -26,7 +26,8 @@ import {
 } from "../controllers/outreach.controller.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requirePremium } from "../middleware/require-premium.js";
-import { outreachRateLimiter, researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
+import { leadFinderRateLimiter, outreachRateLimiter, researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
+import { discoverLeadFinder, saveLeadFinderResult } from "../controllers/lead-finder.controller.js";
 
 export const researchRouter = Router();
 
@@ -67,3 +68,9 @@ researchRouter.post("/follow-ups/:followUpId/cancel", outreachRateLimiter, requi
 // polishing reuse the normal lead/contact endpoints above.
 researchRouter.post("/quick/analyze", outreachRateLimiter, requirePremium, analyzeQuickPost);
 researchRouter.post("/quick/draft", outreachRateLimiter, requirePremium, draftQuickPost);
+
+// Lead Finder: paste a company/person link or name, resolve the company and
+// rank the best-fit person. Research is available on every plan; saving uses
+// the normal contact pipeline (email/phone enrichment stays premium-only).
+researchRouter.post("/lead-finder/discover", leadFinderRateLimiter, discoverLeadFinder);
+researchRouter.post("/lead-finder/save", outreachRateLimiter, saveLeadFinderResult);
