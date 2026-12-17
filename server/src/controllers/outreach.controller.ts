@@ -9,6 +9,7 @@ import {
   getCompanyOutreachDetail,
   getContactOutKey,
   polishOutreachEmail,
+  resolveEmailModelId,
   resolveOutreachModelId,
   saveContactEmail,
   saveDirectDraft,
@@ -303,7 +304,7 @@ export const draftContactEmail: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    const modelId = await resolveOutreachModelId(userId, leadId.data, input.data.modelId ?? detail.modelId);
+    const modelId = await resolveEmailModelId(userId, leadId.data, input.data.modelId ?? detail.modelId);
     const draft = await generateOutreachEmail({
       userId,
       leadId: leadId.data,
@@ -344,7 +345,7 @@ export const polishContactEmail: RequestHandler = async (req, res, next) => {
       return;
     }
 
-    const modelId = await resolveOutreachModelId(userId, leadId.data, input.data.modelId ?? detail.modelId);
+    const modelId = await resolveEmailModelId(userId, leadId.data, input.data.modelId ?? detail.modelId);
     const draft = await polishOutreachEmail({
       userId,
       leadId: leadId.data,

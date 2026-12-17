@@ -13,7 +13,7 @@ import {
   registrableDomain,
   verifyCompanyWebsite
 } from "./website-verify.service.js";
-import { generateOutreachEmail, recipientFirstName, resolveOutreachModelId } from "./outreach.service.js";
+import { generateOutreachEmail, recipientFirstName, resolveEmailModelId, resolveOutreachModelId } from "./outreach.service.js";
 
 /**
  * Quick send: the user pastes the text of a job post, a LinkedIn post or a
@@ -126,6 +126,70 @@ function normalizePhone(value: string) {
 
 function phoneDigits(value: string) {
   return value.replace(/\D/g, "");
+}
+
+const PHONE_KEYWORD_PATTERN = /\b(whatsapp|phone|telephone|call|mobile|contact|reach|ping)\b/i;
+
+/**
+ * Read phone / WhatsApp numbers straight out of the pasted text, the same way
+ * emails are read, so a number is found in whatever post the user pastes even
+ * when the model misses it. Numbers are only ever taken from the text itself.
+ *
+ * Ranking: wa.me / tel: links first, then a number sitting next to
+ * "WhatsApp", then next to phone/call/contact wording, then an explicit
+ * international (+…) number, then any remaining plausible number. Amounts,
+ * dates and short digit runs are skipped.
+ */
+export function extractPhones(text: string): string[] {
+  const ranked: Array<{ value: string; digits: string; score: number; index: number }> = [];
+  const seen = new Set<string>();
+
+  const consider = (raw: string, index: number, score: number) => {
+    const value = normalizePhone(raw);
+    const allDigits = phoneDigits(value);
+    const digits = allDigits.startsWith("00") ? allDigits.slice(2) : allDigits;
+    if (!value || digits.length < 10 || digits.length > 15 || seen.has(digits)) return;
+    seen.add(digits);
+    ranked.push({ value, digits, score, index });
+  };
+
+  for (const match of text.matchAll(/wa\.me\/(\+?\d[\d-]*\d)/gi)) {
+    consider(match[1]!, match.index ?? 0, 0);
+  }
+  for (const match of text.matchAll(/tel:(\+?[\d\s().-]{7,}\d)/gi)) {
+    consider(match[1]!, match.index ?? 0, 0);
+  }
+
+  // Ignore digits that live inside email addresses or URLs.
+  const cleaned = text
+    .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, " ")
+    .replace(/https?:\/\/[^\s)<>"',]+/gi, " ");
+
+  const candidatePattern = /\+?\(?\d(?:[\s().-]*\d){6,14}/g;
+  for (const match of cleaned.matchAll(candidatePattern)) {
+    const raw = match[0];
+    const index = match.index ?? 0;
+    const end = index + raw.length;
+    // Part of a longer digit run (card number, long ID) — not a phone.
+    if (/\d/.test(cleaned[end] ?? "")) continue;
+
+    const before = cleaned.slice(Math.max(0, index - 12), index);
+    const after = cleaned.slice(end, end + 18);
+    if (/[₹$€]\s*$/.test(before) || /\brs\.?\s*$/i.test(before)) continue;
+    if (/^\s*(lpa\b|per\s+(annum|year|month)|%|percent)/i.test(after)) continue;
+
+    const context = `${cleaned.slice(Math.max(0, index - 48), index)} ${after}`;
+    let score = 3;
+    if (/\bwhatsapp\b/i.test(context)) score = 1;
+    else if (PHONE_KEYWORD_PATTERN.test(context)) score = 2;
+    else if (raw.trim().startsWith("+") || phoneDigits(raw).startsWith("00")) score = 2;
+
+    consider(raw, index, score);
+  }
+
+  return ranked
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .map((item) => item.value);
 }
 
 function splitName(fullName: string) {
@@ -273,6 +337,7 @@ function mergeExtraction(
     emails: string[];
     linkedinProfiles: string[];
     urls: string[];
+    phones: string[];
   },
   postText: string
 ): ExtractedPost {
@@ -286,9 +351,13 @@ function mergeExtraction(
     ? deterministic.urls.find((url) => safeOrigin(url) === extractedOrigin) ?? ""
     : "";
   const extractedPhoneDigits = phoneDigits(extracted.phone);
-  const phone = extractedPhoneDigits.length >= 7 && phoneDigits(postText).includes(extractedPhoneDigits)
-    ? normalizePhone(extracted.phone)
-    : "";
+  const aiPhone =
+    extractedPhoneDigits.length >= 7 && phoneDigits(postText).includes(extractedPhoneDigits)
+      ? normalizePhone(extracted.phone)
+      : "";
+  // Fall back to the number read directly from the text so a phone (or
+  // WhatsApp) number in any pasted post is surfaced even if the model missed it.
+  const phone = aiPhone || deterministic.phones[0] || "";
   return {
     ...extracted,
     personLinkedinUrl: linkedin,
@@ -315,7 +384,8 @@ export async function analyzePastedPost(input: {
   const deterministic = {
     emails: extractEmails(text),
     linkedinProfiles: extractLinkedInProfiles(text),
-    urls: extractUrls(text)
+    urls: extractUrls(text),
+    phones: extractPhones(text)
   };
 
   const modelId = await resolveOutreachModelId(input.userId, "", input.modelId ?? null);
@@ -327,6 +397,7 @@ export async function analyzePastedPost(input: {
       "You extract contact and company details from a paste of a job post, LinkedIn post or email thread so a candidate can send one personal outreach email.",
       "Use ONLY facts stated in the post. Never invent a person, company, role, website, email or phone number. If something is not stated, return an empty string for it.",
       "The email address must be copied character-for-character from the post. Prefer a person's address over a generic careers/hello address when both appear, unless the post is clearly a job advert asking applicants to write to the generic address.",
+      "phone is the person's phone or WhatsApp number copied exactly from the post, including the country code when stated; otherwise empty. Prefer a WhatsApp/mobile number over an office landline when both appear.",
       "personName is the person who wrote the post or the named hiring contact. If only a company account posted it with no individual name, return an empty string.",
       "personPosition is that person's title only if the post states it; otherwise empty.",
       "companyName is the company doing the hiring or the poster's employer — never a job board, social network, recruitment agency or AI tool mentioned in passing.",
@@ -348,6 +419,12 @@ export async function analyzePastedPost(input: {
   const primaryEmail = emails[0] ?? "";
   if (!primaryEmail) {
     warnings.push("No email address was found in the text. Add the recipient's email below before writing.");
+  }
+  if (merged.phone && !merged.phone.trim().startsWith("+")) {
+    const digits = phoneDigits(merged.phone);
+    if (digits.length === 10 && /^[6-9]/.test(digits)) {
+      warnings.push("A phone number was found in the post without a country code. WhatsApp will assume +91 for this 10-digit number — edit it if that doesn't fit.");
+    }
   }
 
   // Company identity anchor, strongest signal first: a domain the post itself
@@ -568,9 +645,10 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     ? await prisma.contact.update({ where: { id: existing.id }, data: contactData })
     : await prisma.contact.create({ data: { userId: input.userId, ...contactData } });
 
-  const modelId = await resolveOutreachModelId(input.userId, lead.id, input.modelId ?? null);
+  const modelId = await resolveEmailModelId(input.userId, lead.id, input.modelId ?? null);
   const intent = [
-    "Replying directly to a post the recipient (or their company) published.",
+    "Write a SHORT, human, one-to-one reply to the post below — a real note from the candidate to the person who posted it, not a cover letter or a template.",
+    "Use the post's own details (role, problem, stack, domain) in the opening, then prove fit with 1-2 concrete results from the candidate's resume that match its strongest requirement. Drop irrelevant resume experience. Do not mention remote work unless the post itself raises it.",
     anchorDomain
       ? `Company identity: the recipient's address is on ${anchorDomain}, so this company's domain is ${anchorDomain}. Never mention, link or imply any other domain for them — a same-name company on a different domain or TLD is a different company.`
       : "",
@@ -585,7 +663,8 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     contactId: contact.id,
     modelId,
     intent,
-    sourceNote: input.postText?.trim().slice(0, 3_000) || undefined
+    sourceNote: input.postText?.trim().slice(0, 3_000) || undefined,
+    style: "quick"
   });
 
   return {
@@ -604,7 +683,8 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
       fullName: contact.fullName,
       position: contact.position,
       email: contact.email,
-      linkedinUrl: contact.linkedinUrl
+      linkedinUrl: contact.linkedinUrl,
+      phoneNumber: contact.phoneNumber
     },
     draft,
     modelId
