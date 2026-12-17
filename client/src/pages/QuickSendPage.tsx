@@ -12,6 +12,7 @@ import {
   type QuickPostAnalysis
 } from "../lib/quick-send-api.js";
 import type { EmailDraft, ResearchModel, ResumeRecord } from "../types/research.js";
+import { whatsappUrl } from "../lib/whatsapp.js";
 import {
   Building2,
   Check,
@@ -23,7 +24,9 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageCircle,
   PenLine,
+  Phone,
   RotateCcw,
   Send,
   Sparkles,
@@ -53,6 +56,7 @@ type FormState = {
   personPosition: string;
   personLinkedinUrl: string;
   email: string;
+  phone: string;
   companyName: string;
   website: string;
   domain: string;
@@ -261,6 +265,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
         personPosition: found.person.position,
         personLinkedinUrl: found.person.linkedinUrl,
         email: found.primaryEmail,
+        phone: found.phone,
         companyName: found.company.name,
         website: found.company.website,
         domain: found.company.domain,
@@ -311,7 +316,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
         personPosition: form.personPosition,
         personLinkedinUrl: form.personLinkedinUrl,
         email: form.email,
-        phone: analysis?.phone || "",
+        phone: form.phone,
         companyName: form.companyName,
         website: form.website,
         domain: form.domain,
@@ -453,6 +458,8 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
     setForm((current) => current ? { ...current, [key]: value } : current);
   }
 
+  const formWhatsappUrl = form ? whatsappUrl(form.phone) : null;
+
   return (
     <main className="workspace-ui app-aurora min-h-screen pb-28 text-neutral-900">
 
@@ -569,14 +576,15 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
             value={postText}
             onChange={(event) => setPostText(event.target.value)}
             maxLength={20_000}
-            placeholder={"Paste the post exactly as it appears, e.g.\n\nWe're hiring a Senior Full Stack Engineer at Acme.\nReact, Node and Postgres. Remote in the UK is fine.\nSend me a note: jane@acme.com"}
+            placeholder={"Paste the post exactly as it appears, e.g.\n\nWe're hiring a Senior Full Stack Engineer at Acme.\nReact, Node and Postgres. Remote in the UK is fine.\nSend me a note: jane@acme.com\nWhatsApp: +91 98765 43210"}
             className="field-input mt-3 min-h-[190px] resize-y text-[14px] leading-7"
           />
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="flex items-center gap-1.5 text-[11px] text-neutral-400">
               <Check size={12} className="text-[#6f8a52]" aria-hidden="true" />
-              Emails are copied exactly from the text, never guessed.
+              Emails and phone numbers are copied exactly from the text, never guessed. If the post has a
+              WhatsApp number, chat opens straight from it — the app on mobile, WhatsApp Web on desktop.
             </p>
             <div className="flex items-center gap-2">
               {(postText || form) && (
@@ -676,6 +684,35 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                   </div>
                 )}
               </div>
+
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <Field label="Phone / WhatsApp" hint="from the post, optional" className="min-w-[220px] flex-1">
+                  <input
+                    className="field-input"
+                    type="tel"
+                    value={form.phone}
+                    onChange={(event) => updateField("phone", event.target.value)}
+                    placeholder="+91 98765 43210"
+                    maxLength={40}
+                  />
+                </Field>
+                {formWhatsappUrl && (
+                  <a
+                    href={formWhatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Chat with ${form.personName || "this person"} on WhatsApp`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c9d6b2] bg-[#eef1e6] px-3.5 py-2 text-[12px] font-semibold text-[#42532c] transition hover:bg-[#e2eccc]"
+                  >
+                    <MessageCircle size={14} /> Chat on WhatsApp
+                  </a>
+                )}
+              </div>
+              {form.phone.trim() && !formWhatsappUrl && (
+                <p className="mt-1.5 text-[11px] leading-4 text-neutral-400">
+                  Add the country code (e.g. +91) so WhatsApp can open this chat.
+                </p>
+              )}
 
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="Company" hint="optional if the post names none">
@@ -789,6 +826,21 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                   {form.location && (
                     <p className="flex items-center gap-1.5">
                       <MapPin size={12} /> {form.location}
+                    </p>
+                  )}
+                  {form.phone && (
+                    <p className="flex flex-wrap items-center gap-1.5">
+                      <Phone size={12} /> {form.phone}
+                      {formWhatsappUrl && (
+                        <a
+                          href={formWhatsappUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[#cfe0b0] hover:underline"
+                        >
+                          · WhatsApp
+                        </a>
+                      )}
                     </p>
                   )}
                   {form.personLinkedinUrl && (

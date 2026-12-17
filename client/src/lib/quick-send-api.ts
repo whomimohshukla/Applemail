@@ -67,6 +67,7 @@ export type QuickDraftResult = {
     position: string | null;
     email: string | null;
     linkedinUrl: string | null;
+    phoneNumber: string | null;
   };
   draft: EmailDraft;
   modelId: string;

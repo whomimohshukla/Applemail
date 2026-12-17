@@ -11,6 +11,5 @@ coverage/
 .DS_Store
 uploads/
 dump.rdb
-mobile-expo/
 *.pem
 *.key
