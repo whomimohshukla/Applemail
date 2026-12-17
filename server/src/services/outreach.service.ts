@@ -4,6 +4,7 @@ import { prisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import {
   extractContactFromText,
+  getBestFreeGeminiModelIds,
   getConfiguredModels,
   getResearchChatModel,
   getWritingChatModel,
@@ -303,6 +304,22 @@ export async function resolveOutreachModelId(
     throw new Error("No AI model is configured. Add OPENAI_API_KEY or GEMINI_API_KEY to server/.env.");
   }
   return configured[0]!.id;
+}
+
+/**
+ * Every email-writing path (direct drafts, Quick Send, campaigns, polish)
+ * prefers the best configured free Gemini model, falling back to the normal
+ * model resolution only when no Gemini key is configured.
+ */
+export async function resolveEmailModelId(
+  userId: string,
+  leadId: string,
+  requestedModelId?: string | null
+) {
+  if (getBestFreeGeminiModelIds().length > 0) {
+    return getEmailWritingModelIds(requestedModelId)[0]!;
+  }
+  return resolveOutreachModelId(userId, leadId, requestedModelId);
 }
 
 async function getResearchContext(userId: string, leadId: string) {
@@ -881,6 +898,83 @@ function countWords(value: string) {
   return value.trim() ? value.trim().split(/\s+/).length : 0;
 }
 
+/** Words in the message before the sign-off block (greeting, paragraphs, resume note). */
+function contentWordCount(value: string) {
+  const match = /^\s*(?:best|kind|warm)\s+regards\b/im.exec(value);
+  const content = match ? value.slice(0, match.index) : value;
+  return countWords(content);
+}
+
+// Quick Send drafts are short replies to a specific pasted post. Rotating the
+// opening angle and ask style (together with the post's own nouns) keeps
+// different posts from collapsing into the same template email.
+const QUICK_OPENING_ANGLES = [
+  "Name the exact role and the concrete problem it is hiring someone to solve, then prove you've solved a close version of it.",
+  "Start with the single strongest overlap between the post's must-have and a named thing you built, then tie it to the role.",
+  "Open with the specific product or system the post mentions and the result from your resume that maps directly onto it.",
+  "Lead with one concrete number or system from your resume that answers the post's hardest requirement, then name the role.",
+  "Begin with the plain reason you're writing about this exact role, immediately backed by one relevant thing you shipped."
+];
+const QUICK_ASK_STYLES = [
+  "Would you be open to a short call this week?",
+  "If this sounds relevant, I'd be glad to walk you through the most relevant work.",
+  "Happy to share more detail or jump on a quick 15-minute call if useful.",
+  "Could we grab 15 minutes to talk about the role?",
+  "Open to a quick chat if my background fits what you need?"
+];
+
+/**
+ * Quick Send never appends a generic remote-work sentence unless the post
+ * itself raises remote work. Strip any that a model reintroduces.
+ */
+function stripUnsolicitedRemoteNote(body: string) {
+  return body
+    .split("\n")
+    .map((line) => line
+      .replace(/[^.!?\n]*\b(?:work(?:ing)?\s+remotely|remote\s+collaboration|remote\s+work|remote\s+role|remote\s+position|remote\s+setup)\b[^.!?\n]*[.!?]/gi, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim())
+    .filter((line, index, lines) => line !== "" || (index > 0 && lines[index - 1] !== ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
+}
+
+const GENERIC_ROLE_ANCHOR_WORDS = new Set([
+  "founding", "senior", "junior", "staff", "lead", "principal", "engineer", "engineers",
+  "developer", "manager", "intern", "product", "full", "stack", "frontend", "front-end",
+  "backend", "back-end", "software", "technical", "the", "and", "for", "of", "at", "in",
+  "with", "react", "typescript", "javascript", "node", "nodejs", "python", "java",
+  "postgres", "postgresql", "aws", "docker", "remote", "hybrid", "role"
+]);
+
+/**
+ * True when the opening paragraph names the company or the exact role from
+ * the post. A resume-summary opening that could be sent to any company fails
+ * and gets a dedicated tailoring pass.
+ */
+function quickOpeningHasPostAnchor(body: string, companyName: string, roleTitle: string) {
+  const beforeSig = body.split(/^\s*(?:best|kind|warm)\s+regards\b/im)[0] ?? body;
+  const paragraphs = beforeSig.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  const opening = paragraphs.find((paragraph) => !/^(hi|hello|dear)\b/i.test(paragraph)) ?? "";
+  const hay = opening.toLowerCase();
+  if (!hay) return false;
+  const companyNorm = companyName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (companyNorm) {
+    if (hay.includes(companyNorm)) return true;
+    const companyTokens = companyNorm.split(" ").filter((token) =>
+      token.length >= 4 && !["health", "tech", "labs", "group", "company", "limited", "solutions", "systems", "digital", "global"].includes(token)
+    );
+    if (companyTokens.some((token) => hay.includes(token))) return true;
+  }
+  const roleNorm = roleTitle.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (roleNorm) {
+    if (roleNorm.split(" ").length <= 4 && hay.includes(roleNorm)) return true;
+    const roleTokens = roleNorm.split(" ").filter((token) => token.length >= 4 && !GENERIC_ROLE_ANCHOR_WORDS.has(token));
+    if (roleTokens.some((token) => hay.includes(token))) return true;
+  }
+  return false;
+}
+
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1421,6 +1515,63 @@ type StructuredDraftModel = {
   invoke: (input: string) => Promise<Partial<EmailDraftLike>>;
 };
 
+// Writing timeout/retry guard: the best free Gemini model can be temporarily
+// overloaded on Google's free tier. Fail over quickly to the next free Gemini
+// model and remember the fallback briefly instead of retrying a dead endpoint
+// on every call.
+const EMAIL_MODEL_TIMEOUT_MS = 20_000;
+const EMAIL_MODEL_MAX_RETRIES = 0;
+const PRIMARY_MODEL_COOLDOWN_MS = 5 * 60_000;
+let primaryEmailModelCooldownUntil = 0;
+
+function getEmailWritingModelIds(requestedModelId?: string | null): string[] {
+  const gemini = getBestFreeGeminiModelIds();
+  if (gemini.length > 0) {
+    if (Date.now() < primaryEmailModelCooldownUntil && gemini.length > 1) return gemini.slice(1);
+    return gemini;
+  }
+  if (requestedModelId && isModelConfigured(requestedModelId)) return [requestedModelId];
+  const configured = getConfiguredModels();
+  if (configured.length === 0) {
+    throw new Error("No AI model is configured. Add OPENAI_API_KEY or GEMINI_API_KEY to server/.env.");
+  }
+  return [configured[0]!.id];
+}
+
+function createEmailDraftModel(requestedModelId: string): StructuredDraftModel {
+  const modelIds = getEmailWritingModelIds(requestedModelId);
+  const primaryId = getBestFreeGeminiModelIds()[0] ?? null;
+  const entries = modelIds.map((modelId) => ({
+    modelId,
+    runnable: getWritingChatModel(modelId, {
+      maxRetries: EMAIL_MODEL_MAX_RETRIES,
+      timeout: EMAIL_MODEL_TIMEOUT_MS
+    }).withStructuredOutput(emailDraftSchema) as unknown as {
+      invoke: (input: string) => Promise<Partial<EmailDraftLike>>;
+    }
+  }));
+  let activeIndex = 0;
+  return {
+    async invoke(input: string) {
+      let lastError: unknown;
+      const order = [...entries.slice(activeIndex), ...entries.slice(0, activeIndex)];
+      for (const entry of order) {
+        try {
+          const result = await entry.runnable.invoke(input);
+          activeIndex = entries.indexOf(entry);
+          return result;
+        } catch (error) {
+          lastError = error;
+          if (primaryId && entry.modelId === primaryId) {
+            primaryEmailModelCooldownUntil = Date.now() + PRIMARY_MODEL_COOLDOWN_MS;
+          }
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("Could not write an email right now.");
+    }
+  };
+}
+
 /**
  * Two mandatory senior-editor review passes over a generated/polished
  * draft before it is shown. Each pass re-checks facts against the source
@@ -1438,38 +1589,75 @@ async function runReviewPasses(
     employerCities: EmployerCity[];
     /** Usable recipient first name, or null for a generic mailbox (contact@…). */
     firstName?: string | null;
+    /** "quick" = short human reply to a pasted post (no template sections). */
+    style?: "standard" | "quick";
+    /** Quick style: hard ceiling on words before the sign-off block. */
+    maxContentWords?: number;
+    /** Whether the pasted post itself mentions remote work (quick style only). */
+    postAllowsRemote?: boolean;
   }
 ): Promise<EmailDraftLike> {
   let current = options.current;
   let pass = 0;
-  while (pass < 2 || (options.maxBodyWords && countWords(current.body) > options.maxBodyWords && pass < 6)) {
+  const quick = options.style === "quick";
+  const isOverLimit = () => quick
+    ? Boolean(options.maxContentWords && contentWordCount(current.body) > options.maxContentWords)
+    : Boolean(options.maxBodyWords && countWords(current.body) > options.maxBodyWords);
+  while (pass < 2 || (isOverLimit() && pass < 6)) {
     pass += 1;
+    const locationReviewLine = quick
+      ? [
+          employerCityRule(options.employerCities) || "The candidate works remotely; never invent a home city.",
+          options.postAllowsRemote
+            ? "REMOTE: this post mentions remote work, so ONE short natural sentence about remote collaboration is fine — never name a home city and never use the canned 'I work remotely and would be happy to discuss whether remote collaboration could work' sentence."
+            : "REMOTE: do NOT mention remote work, relocation or location at all — the post never raises it. Delete any generic 'I work remotely' sentence."
+        ].join(" ")
+      : `- LOCATION: ${employerCityRule(options.employerCities) || "The candidate works remotely; never invent a home city."}`;
+    const structureCheckLine = quick
+      ? `- STRUCTURE (quick reply to a pasted post): greeting is exactly \`${options.firstName ? `Hi ${options.firstName},` : "Hello,"}\` on its own line (never greet a generic mailbox word like Contact/Careers/HR as if it were a name). Then 3-4 SHORT prose paragraphs separated by blank lines, 1-2 sentences each: (1) a specific opening whose FIRST sentence names the company or exact role from THIS post plus one concrete detail from the post, immediately paired with the candidate's strongest matching resume proof (named project, system, technology or outcome) — if the opening is a generic resume summary that could go to any company, rewrite it completely; (2) optional one short paragraph with a second resume proof or relevant current-role context only if it adds something new; (3) ONE low-pressure, specific ask tied to this role/company. NO \`My experience includes:\` block, NO bullet or numbered lists, NO resume dump, NO separate company-flattery paragraph, NO generic capability claims, NEVER a second ask or restated interest. Then one natural sentence saying the resume is attached, the line \`${options.firstName ? `Thanks for your time, ${options.firstName}.` : "Thanks for your time."}\` on its own line, and the sign-off block (see LINKS). Raw format: blank line between paragraphs, never one collapsed wall of text.`
+      : options.mode === "draft"
+        ? `- STRUCTURE (draft mode): greeting is exactly \`${options.firstName ? `Hi ${options.firstName},` : "Hello,"}\` on its own line (never greet a generic mailbox word like Contact/Careers/HR as if it were a name); a 1-2 sentence opening that names the specific role/post/problem and immediately attaches the candidate's strongest resume proof; an OPTIONAL 1-2 sentence current-role paragraph only when it adds something new; \`My experience includes:\` followed by 3-5 resume-backed bullets (strongest first, each a concrete thing built + technology + outcome when known); one short ownership/working-style paragraph grounded in a resume fact; one low-pressure ask specific to this company; then the sign-off block (see LINKS). Do NOT add a separate company-flattery paragraph, a second ask, or a restart of interest — company context belongs in one clause of the opening, only when evidenced. Raw format: blank line between paragraphs, each bullet on its own line, never one collapsed wall of text.`
+        : "- STRUCTURE (polish mode): preserve the original's greeting, paragraph/bullet layout, facts, company hook, ask and sign-off in substance; improve only wording/flow. Never add sections, bullet lists or company claims the original did not have.";
+    const formatLine = quick
+      ? "- FORMAT: plain text, hand-written, no markdown bold/headings, no emojis, no placeholders. Greeting line, blank line, 3-4 short prose paragraphs separated by blank lines, resume sentence, thanks line, blank line, sign-off lines. Never use bullet points or section labels."
+      : options.mode === "draft"
+        ? "- FORMAT: plain text only, no markdown bold/headings, no emojis, no placeholders like {first name}. Raw hand-written layout: greeting line, blank line, short paragraphs separated by blank lines, `My experience includes:` then one `- ` bullet per line, blank line, resume/thanks lines, blank line, sign-off lines. Never collapse bullets or paragraphs onto one line."
+        : "- FORMAT: plain text only, no markdown bold/headings, no emojis, no placeholders. Preserve the original's paragraph and bullet layout; never add or remove sections.";
+    const lengthLine = quick
+      ? `- LENGTH (hard limit): at most ${options.maxContentWords ?? 140} words before the sign-off block (greeting, paragraphs, resume line and thanks included). Ideal is 70-115 words. Currently ${contentWordCount(current.body)} words. Cut every sentence that does not earn a reply; merge paragraphs if needed — without dropping the concrete proof, the ask, the resume sentence, the thanks line or the sign-off.`
+      : options.maxBodyWords
+        ? `- LENGTH (hard limit): body must be at most ${options.maxBodyWords} words. Currently ${countWords(current.body)} words. Cut filler, merge overlapping bullets and shorten sentences until within the limit — without dropping facts, links or the sign-off.`
+        : "- LENGTH: body should be roughly 190-270 words; never exceed 320.";
+    const coverLetterLine = quick
+      ? "- COVER LETTER: leave as an empty string \"\". Quick Send sends only the short email; no formal cover letter."
+      : options.mode === "draft"
+        ? `- COVER LETTER: a complete formal letter (260-380 words) that is NOT a copy of the email body, ending \`Sincerely,\` + full name + current role + Email/Phone/GitHub/LinkedIn/Portfolio lines (only for supplied values). In the email body, keep the natural sentence noting the resume is attached and the line \`${options.firstName ? `Thanks for your time, ${options.firstName}.` : "Thanks for your time."}\` immediately before the sign-off.`
+        : "- COVER LETTER: leave empty.";
     const reviewed = await model.invoke([
-      `You are a senior editor doing review pass ${pass} on a cold outreach email to a named person${options.mode === "draft" ? " (and, when supplied, a named company)" : ""}. Check the draft against every rule below, FIX all violations, and return the corrected final JSON. Do not explain; output only the corrected fields.`,
+      `You are a senior editor doing review pass ${pass} on a ${quick ? "short Quick Send reply to a pasted post" : "cold outreach email"} to a named person${options.mode === "draft" ? " (and, when supplied, a named company)" : ""}. Check the draft against every rule below, FIX all violations, and return the corrected final JSON. Do not explain; output only the corrected fields.`,
       pass === 1
         ? "PASS FOCUS: factual accuracy, structure, links, sign-off, subject and the word ceiling — fix these first."
         : "PASS FOCUS: fresh-eyes voice. Make every sentence read like a sharp, busy human wrote it — cut stiffness, clichés, repeated sentence openings and anything that sounds like AI — without changing a single fact, link, the ask or the sign-off.",
       [
         "REVIEW CHECKLIST — fix every violation:",
         "- FACTS: every claim must be supported by the SOURCE OF TRUTH below. No invented employers, titles, dates, metrics, technologies, mutual connections, funding, headcount, customers or news. If a metric is not in the source, delete it.",
-        "- RESUME-LED, NOT POST-PARAPHRASE: the post says what they need, the resume proves why this candidate. The opening and second paragraph must contain concrete resume evidence (named project/system/technology/outcome from SOURCE OF TRUTH) mapped to the post's ask, and the bullets must be the resume items matching this post, most relevant first. Rewrite any paragraph that merely restates the post/company description or lists generic capabilities ('strong full-stack skills', 'experience with modern frameworks') without resume specifics; drop resume areas irrelevant to this post.",
+        "- RESUME-LED, NOT POST-PARAPHRASE: the post says what they need, the resume proves why this candidate. The opening must contain concrete resume evidence (named project/system/technology/outcome from SOURCE OF TRUTH) mapped to the post's ask. Rewrite any paragraph that merely restates the post/company description or lists generic capabilities ('strong full-stack skills', 'experience with modern frameworks') without resume specifics; drop resume areas irrelevant to this post.",
         "- COMPANY DOMAIN: the company is defined by the supplied name and its exact domain. Never change the TLD, never name or link a different website for this company, and never borrow facts from a same-name company on another domain. If the source gives a domain, that domain is the only correct one.",
-        `- LOCATION: ${employerCityRule(options.employerCities) || "The candidate works remotely; never invent a home city."}`,
+        locationReviewLine,
         "- VOICE: first person, natural, no hype, no empty flattery, no repetition, and never repeat the candidate's job title twice in one sentence.",
         "- HUMAN, NOT AI: rewrite anything that sounds like a cover letter, a LinkedIn bio, a marketing page or an AI assistant. No banned phrases (see the writer rules): 'I hope this email finds you well', 'I wanted to reach out', 'I came across', 'excited/passionate', 'leverage', 'synergy', 'robust', 'seamless', 'dynamic', 'proven track record', 'at the intersection of', 'aligns perfectly', 'delve', 'elevate', 'unlock', 'circle back', 'touch base'. Prefer contractions and plain words. Delete any sentence that could be pasted unchanged into an email to a different company.",
+        quick
+          ? "- QUICK-SEND BANNED: 'I saw your post', 'caught my eye', 'I'd love to', 'I would love to', 'lines up closely', 'I work remotely and would be happy to discuss whether remote collaboration could work', 'I work remotely and would be glad to talk about how I can fit into your setup'. Prefer plain, specific wording."
+          : "",
         "- ENGINE-INVENTED CONTEXT: if SOURCE OF TRUTH has no company description or evidence, delete every company claim and keep the opening anchored to the post's role/ask and the candidate's fit. Never substitute a different company or domain.",
-        `- STRUCTURE (draft mode): greeting is exactly \`${options.firstName ? `Hi ${options.firstName},` : "Hello,"}\` on its own line (never greet a generic mailbox word like Contact/Careers/HR as if it were a name); a 1-2 sentence opening that names the specific role/post/problem and immediately attaches the candidate's strongest resume proof; an OPTIONAL 1-2 sentence current-role paragraph only when it adds something new; \`My experience includes:\` followed by 3-5 resume-backed bullets (strongest first, each a concrete thing built + technology + outcome when known); one short ownership/working-style paragraph grounded in a resume fact; one low-pressure ask specific to this company; then the sign-off block (see LINKS). Do NOT add a separate company-flattery paragraph, a second ask, or a restart of interest — company context belongs in one clause of the opening, only when evidenced. Raw format: blank line between paragraphs, each bullet on its own line, never one collapsed wall of text. (polish mode): preserve the facts, company hook, ask and sign-off — including its Email/Phone/link lines — exactly in substance; improve only wording/flow${options.firstName ? "" : ", except a wrong generic-mailbox greeting/thanks must be corrected to plain Hello, / Thanks for your time."}.`,
+        structureCheckLine,
         "- LINKS: the signature block (and nowhere else in the body) must contain `Best regards,` alone on its line, then the full name, the current role, then, in this order, `Email: …` and `Phone: …` lines (only when supplied) and one `Label: URL` line for EVERY supplied link (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) — each exactly once, on its own line, URLs character-for-character, none invented, none dropped. (polish mode: every contact/link line in the original must survive character-for-character in the signature.)",
         `- FOLLOW-UP (enforce strictly${options.mode === "polish" ? "; in polish mode shortening/rewriting the follow-up to this style is REQUIRED even when the original was long — that is not a substance change" : ""}):\n${FOLLOW_UP_STYLE_RULES}\nRewrite it from scratch if it exceeds 50 words or 3 sentences, re-sells the candidate, repeats the main email, or contains any banned phrase. The follow-up subject must be a reply to the main subject (\`Re: …\`), under 8 words, with no generic "following up" phrase.`,
         `- SUBJECT: ${SUBJECT_RULES} Reject and rewrite any subject that is generic, title-only, or themed around the candidate's current industry instead of this company's industry.`,
-        options.maxBodyWords
-          ? `- LENGTH (hard limit): body must be at most ${options.maxBodyWords} words. Currently ${countWords(current.body)} words. Cut filler, merge overlapping bullets and shorten sentences until within the limit — without dropping facts, links or the sign-off.`
-          : "- LENGTH: body should be roughly 190-270 words; never exceed 320.",
-        options.mode === "draft"
-          ? `- COVER LETTER: a complete formal letter (260-380 words) that is NOT a copy of the email body, ending \`Sincerely,\` + full name + current role + Email/Phone/GitHub/LinkedIn/Portfolio lines (only for supplied values). In the email body, keep the natural sentence noting the resume is attached and the line \`${options.firstName ? `Thanks for your time, ${options.firstName}.` : "Thanks for your time."}\` immediately before the sign-off.`
-          : "- COVER LETTER: leave empty.",
-        "- FORMAT: plain text only, no markdown bold/headings, no emojis, no placeholders like {first name}. Raw hand-written layout: greeting line, blank line, short paragraphs separated by blank lines, `My experience includes:` then one `- ` bullet per line, blank line, resume/thanks lines, blank line, sign-off lines. Never collapse bullets or paragraphs onto one line.",
-      ].join("\n"),
+        lengthLine,
+        coverLetterLine,
+        formatLine,
+      ].filter(Boolean).join("\n"),
       `SOURCE OF TRUTH:\n${options.sourceOfTruth}`,
       `CURRENT DRAFT UNDER REVIEW:\n${JSON.stringify(current)}`,
       "Return JSON with subject, body, coverLetter, followUpSubject and followUpBody.",
@@ -1496,6 +1684,8 @@ export async function generateOutreachEmail(input: {
   intent?: string;
   /** Verbatim source the writer may quote facts from (never invent beyond it). */
   sourceNote?: string;
+  /** "quick" writes a short human reply to a pasted post instead of the standard template. */
+  style?: "standard" | "quick";
 }): Promise<EmailDraft> {
   const [resume, lead, contact, research] = await Promise.all([
     prisma.resume.findUnique({ where: { userId: input.userId } }),
@@ -1518,6 +1708,25 @@ export async function generateOutreachEmail(input: {
     : profile.summary;
   const employerCities = employerLocationCities(resumeExcerpt, profile.location);
   const locationRule = employerCityRule(employerCities);
+  const quickStyle = input.style === "quick";
+  const postText = input.sourceNote?.trim() || "";
+  const postMentionsRemote = /\b(?:remote|remotely|work\s+from\s+home|wfh|remote-first|remote-friendly|work\s+from\s+anywhere)\b/i.test(postText);
+  const postRejectsRemote = /\b(?:no\s+remote|not\s+remote|remote\s+is\s+not|onsite\s+only|on-site\s+only|in-office\s+only)\b/i.test(postText);
+  const postAllowsRemote = postMentionsRemote && !postRejectsRemote;
+  const quickOpeningAngle = quickStyle
+    ? QUICK_OPENING_ANGLES[Math.floor(Math.random() * QUICK_OPENING_ANGLES.length)]!
+    : "";
+  const quickAskStyle = quickStyle
+    ? QUICK_ASK_STYLES[Math.floor(Math.random() * QUICK_ASK_STYLES.length)]!
+    : "";
+  const quickLocationInstruction = quickStyle
+    ? [
+        locationRule,
+        postAllowsRemote
+          ? "REMOTE IN THIS POST: the post mentions remote work, so you may include ONE short, natural sentence about working remotely and overlapping with the team; fold it into the ask or second paragraph. Never name a home city and never use the canned sentence 'I work remotely and would be happy to discuss whether remote collaboration could work.'"
+          : "DO NOT mention remote work, relocation or location at all — this post never raises it. Never write a generic 'I work remotely' sentence and never name a home city."
+      ].filter(Boolean).join(" ")
+    : locationRule;
   const profileLocationForPrompt = employerCities.some(
     (entry) => profile.location?.toLowerCase().includes(entry.city.toLowerCase())
   )
@@ -1597,9 +1806,60 @@ export async function generateOutreachEmail(input: {
     ? `Source note supplied by the user (these facts are allowed; nothing beyond them):\n${input.sourceNote.trim()}`
     : "";
 
-  const model = getWritingChatModel(input.modelId).withStructuredOutput(emailDraftSchema);
+  const quickBodyInstructions = [
+    "EMAIL BODY — plain text, no markdown formatting, no placeholders. SHORT, HUMAN, ONE-TO-ONE:",
+    `- Begin with exactly \`${greetingLine}\` on its own line${usableFirstName ? "" : " (the address is a generic mailbox like contact@ — never turn the local-part word into a name)"}.`,
+    "- Write 3-4 short paragraphs separated by blank lines, 1-2 sentences each. Aim for 70-115 words before the resume/thanks lines; never exceed 140 words before the sign-off.",
+    `- OPENING (1-2 sentences) — this is the whole game. Use this angle: ${quickOpeningAngle} The FIRST sentence must name the company or the exact role from the post AND one concrete detail from the post (their product, problem, domain or must-have requirement — use the post's own words), then immediately prove you've done something very close with ONE concrete resume result (a named project, system, technology or outcome). A generic resume-summary first sentence that could go to any company is a failure. No warm-up, no 'I saw your post', no 'caught my eye', no generic restating of the post.`,
+    "- SECOND PARAGRAPH (optional, 1-2 sentences, only if it adds something new): one more resume proof that maps to another requirement in the post, or one line of relevant current-role context. Drop every resume item that is irrelevant to this post; never dump the resume.",
+    `- ASK (one sentence, one ask only): low-pressure and specific, in the spirit of: "${quickAskStyle}" Tie it to the role or company (a short call or offering to walk through the most relevant work). No 'I would love to explore opportunities', no second ask, no restated interest.`,
+    "- Do NOT write a separate company-flattery paragraph. Fold ONE evidence-backed company detail into the opening only if it genuinely fits; if company facts are thin, rely on the post and resume.",
+    "- HARD NO: no `My experience includes:` section, no bullet or numbered lists, no resume snapshot, no generic capability claims ('strong full-stack skills'), no self-praise, no two asks.",
+    quickLocationInstruction,
+    "- Do NOT put link or contact lines anywhere in the body — they belong only in the sign-off block below.",
+    "- One natural sentence saying the resume is attached.",
+    `- Exactly \`${thanksLine}\` on its own line immediately before the sign-off (no name after it for generic mailboxes).`,
+    "- Sign off exactly as separate lines: `Best regards,` then the candidate's full name on its own line, the current role on its own line, then `Email: ...`, `Phone: ...`, and EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) using ONLY the supplied candidate contact values, character-for-character (omit a line only when its value is empty — never drop a supplied link). Never put the name or role on the same line as `Best regards,`.",
+    "FORMAT (raw, hand-written): real blank lines between paragraphs; resume sentence, thanks line and sign-off each on their own lines. No emojis, no markdown headings, no bold, no tables, no bullets."
+  ];
+  const standardBodyInstructions = [
+    "EMAIL BODY — plain text, no markdown formatting, no placeholders:",
+    `- Begin with exactly \`${greetingLine}\` on its own line${usableFirstName ? "" : " (the address is a generic mailbox like contact@ — never turn the local-part word into a name)"}.`,
+    "- Opening (1-2 sentences): start with the specific reason for writing — the role, post, product or problem — and immediately attach the candidate's single strongest resume proof for it. No throat-clearing, no restating the post. If one evidence-backed company detail is supplied, fold it into ONE clause here; do not write a separate company paragraph.",
+    "COMPANY CONTEXT IS OPTIONAL: when the supplied company facts are thin or empty, write the strongest email the post and resume support without company context. Never fill that gap with generic flattery, and never borrow facts or a domain from a same-name company.",
+    "- Optional second paragraph (1-2 sentences, only if it adds something the opening did not): who the candidate is now — current role, what that company builds, and the breadth of their production work. Do not repeat the opening's proof.",
+    "- Then the line `My experience includes:` followed by 3-5 bullets starting with `- `. Pick only the resume items that match THIS post's requirements, strongest first, dropping resume areas this post doesn't need. Each bullet is one line: a concrete thing the candidate built or shipped + the technology + the outcome when the resume gives one. No generic filler ('strong full-stack skills'), no duplicated points, no more than five bullets. Quantify only when the resume quantifies.",
+    "- One short paragraph (1-2 sentences) on how the candidate works — ownership, shipping, debugging, product judgment — grounded in a resume fact, not a personality claim.",
+    "- If the company evidence names a specific open role or team, reference it naturally; otherwise keep the ask general to the company's work.",
+    "- One clear, low-pressure ask that is easy to answer. Make it specific to this company and role (a short conversation about the team, or offering a brief walkthrough of the most relevant work). Never write 'I would love to explore opportunities', and never stack two asks.",
+    "- Say it once: do not restate interest or the ask in a second sentence (no 'I am very interested…' followed by another 'I would love to…' line). The ask is the single closing statement before the resume note and thanks.",
+    "- Location/remote note: the candidate works remotely — NEVER name a home city for the candidate (see the LOCATION RULE above; an employer's city in the resume is not the candidate's home). If a remote note fits because the company is elsewhere, use one short, natural sentence about remote work; omit it otherwise.",
+    "- Do NOT put link or contact lines anywhere in the body — they belong only in the sign-off block below.",
+    "- One natural sentence saying the resume is attached.",
+    `- Exactly \`${thanksLine}\` on its own line immediately before the sign-off (no name after it for generic mailboxes).`,
+    "- Sign off exactly as separate lines: `Best regards,` then the candidate's full name on its own line, the current role on its own line, then `Email: ...`, `Phone: ...`, and EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) using ONLY the supplied candidate contact values, character-for-character (omit a line only when its value is empty — never drop a supplied link). Never put the name or role on the same line as `Best regards,`.",
+    "FORMAT (raw, hand-written): real blank lines between paragraphs; the `My experience includes:` line stands alone and each `- ` bullet is on its OWN line; resume sentence, thanks line and sign-off each on their own lines. Never write the body as one collapsed paragraph with inline bullets.",
+    "Aim for 190-270 words in the body. Never exceed 320 words. No emojis, no markdown headings, no bold, no tables."
+  ];
+  const coverInstructions = quickStyle
+    ? ["COVER LETTER: set coverLetter to an empty string \"\" — Quick Send sends only the short email, no cover letter."]
+    : [
+        "COVER LETTER — plain text, more formal than the email, 260-380 words:",
+        `- Greeting: \`Dear ${usableFirstName ? contact.fullName : "Hiring Team"},\``,
+        "- 3-4 paragraphs covering the role/company the candidate is pursuing, a concise professional summary, 2-3 strongest evidence-backed achievements, why this role and company specifically (grounded in the post; omit invented company facts), and a closing ask that notes the attachments.",
+        "- Finish with `Sincerely,` then the candidate's full name, current role, and Email/Phone plus EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube — only for supplied values, never drop one).",
+        "- It must be a complete, ready-to-send attachment, not a copy of the email body."
+      ];
+
+  const model = createEmailDraftModel(input.modelId);
   const draft = await model.invoke([
     "You are a sharp, emotionally intelligent writer who also happens to be a senior engineer. You write one-to-one cold emails that get replies because they feel like a real person did ten minutes of homework — not like a cover letter, a template, or an AI assistant.",
+    ...(quickStyle
+      ? [
+          "QUICK SEND MODE (critical): this is a short, human reply to a specific post the recipient published or shared. It must read like a sharp person typing a genuinely relevant note — 3-4 short paragraphs of plain prose, under 20 seconds to read, no template sections, no bullet list.",
+          "QUICK-SEND BANNED PHRASES (never use): 'I saw your post', 'caught my eye', 'I'd love to', 'I would love to', 'lines up closely', 'I work remotely and would be happy to discuss whether remote collaboration could work', 'I work remotely and would be glad to talk about how I can fit into your setup'."
+        ]
+      : []),
     "Write in the candidate's first-person voice. Every response must be unique: derive the hook, the examples, the structure and the wording from this exact person, this exact company, this exact post and this exact resume. Never produce generic template copy.",
     "Ground every claim in the supplied resume/profile. Never invent employers, titles, dates, metrics, technologies, mutual connections, or company facts. If a metric is not in the resume, do not add one.",
     "CONTEXT PRIORITY (critical): the post/company context says WHAT they need; the RESUME is the proof of why this candidate. Build the email resume-first: map the single strongest requirement in the post to specific resume evidence (a named project, system, technology or outcome), and lead with that proof. Never paraphrase the post or company description as filler, and never make generic capability claims the resume does not substantiate. Relevance beats completeness — if a resume area is irrelevant to this post, drop it.",
@@ -1611,34 +1871,14 @@ export async function generateOutreachEmail(input: {
     "VARY THE MUSIC: mix short and medium sentences; avoid three parallel clauses in a row, stacked adjectives and repeated sentence openings. One idea per sentence.",
     "Company facts must come only from the supplied company description, fitReason and evidence excerpts. Do not assert funding, headcount, customers, roadmap or recent news unless the evidence states it.",
     "COMPANY IDENTITY: a company is its name AND its exact website domain. Many unrelated companies share a name on different domains/TLDs (for example one on .in and another on .com); they are different companies. Never mention, link or imply a domain other than the supplied company website and the candidate's own links. Never swap one TLD for another, and if the supplied evidence is thin, write from the post and resume instead of guessing a website.",
-    locationRule,
+    quickLocationInstruction,
     "Adapt to the recipient's role: recruiters care about role fit and availability; founders/CTOs care about what the candidate can build and where they are stuck; product leaders care about product and user impact; engineering leaders care about systems, reliability and delivery. Use the person's actual title and team when supplied; never invent familiarity.",
     "",
-    "EMAIL BODY — plain text, no markdown formatting, no placeholders:",
-    `- Begin with exactly \`${greetingLine}\` on its own line${usableFirstName ? "" : " (the address is a generic mailbox like contact@ — never turn the local-part word into a name)"}.`,
-    "- Opening (1-2 sentences): start with the specific reason for writing — the role, post, product or problem — and immediately attach the candidate's single strongest resume proof for it. No throat-clearing, no restating the post. If one evidence-backed company detail is supplied, fold it into ONE clause here; do not write a separate company paragraph.",
-    "COMPANY CONTEXT IS OPTIONAL: when the supplied company facts are thin or empty, write the strongest email the post and resume support without company context. Never fill that gap with generic flattery, and never borrow facts or a domain from a same-name company.",
-    "- Optional second paragraph (1-2 sentences, only if it adds something the opening did not): who the candidate is now — current role, what that company builds, and the breadth of their production work. Do not repeat the opening's proof.",
-    "- Then the line `My experience includes:` followed by 3-5 bullets starting with `- `. Pick only the resume items that match THIS post's requirements, strongest first, dropping resume areas this post doesn't need. Each bullet is one line: a concrete thing the candidate built or shipped + the technology + the outcome when the resume gives one. No generic filler ('strong full-stack skills'), no duplicated points, no more than five bullets. Quantify only when the resume quantifies.",
-    "- One short paragraph (1-2 sentences) on how the candidate works — ownership, shipping, debugging, product judgment — grounded in a resume fact, not a personality claim.",
-    "- If the company evidence names a specific open role or team, reference it naturally; otherwise keep the ask general to the company's work.",
-    "- One clear, low-pressure ask that is easy to answer. Make it specific to this company and role (a short conversation about the team, or offering a brief walkthrough of the most relevant work). Never write 'I would love to explore opportunities', and never stack two asks.",
-    "- Say it once: do not restate interest or the ask in a second sentence (no 'I am very interested…' followed by another 'I would love to…' line). The ask is the single closing statement before the resume note and thanks.",
-    "- Location/remote note: the candidate works remotely — NEVER name a home city for the candidate (see the LOCATION RULE above; an employer's city in the resume is not the candidate's home). If a remote note fits because the company is elsewhere, use exactly one short sentence such as: 'I work remotely and would be happy to discuss whether remote collaboration could work.' Omit it otherwise.",
-    "- Do NOT put link or contact lines anywhere in the body — they belong only in the sign-off block below.",
-    "- One natural sentence saying the resume is attached.",
-    `- Exactly \`${thanksLine}\` on its own line immediately before the sign-off (no name after it for generic mailboxes).`,
-    "- Sign off exactly as separate lines: `Best regards,` then the candidate's full name on its own line, the current role on its own line, then `Email: ...`, `Phone: ...`, and EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube) using ONLY the supplied candidate contact values, character-for-character (omit a line only when its value is empty — never drop a supplied link). Never put the name or role on the same line as `Best regards,`.",
-    "FORMAT (raw, hand-written): real blank lines between paragraphs; the `My experience includes:` line stands alone and each `- ` bullet is on its OWN line; resume sentence, thanks line and sign-off each on their own lines. Never write the body as one collapsed paragraph with inline bullets.",
-    "Aim for 190-270 words in the body. Never exceed 320 words. No emojis, no markdown headings, no bold, no tables.",
+    ...(quickStyle ? quickBodyInstructions : standardBodyInstructions),
     "",
     SUBJECT_RULES,
     "",
-    "COVER LETTER — plain text, more formal than the email, 260-380 words:",
-    `- Greeting: \`Dear ${usableFirstName ? contact.fullName : "Hiring Team"},\``,
-    "- 3-4 paragraphs covering the role/company the candidate is pursuing, a concise professional summary, 2-3 strongest evidence-backed achievements, why this role and company specifically (grounded in the post; omit invented company facts), and a closing ask that notes the attachments.",
-    "- Finish with `Sincerely,` then the candidate's full name, current role, and Email/Phone plus EVERY supplied link line (GitHub, LinkedIn, Portfolio, Website, Twitter, Blog, Medium, Dev.to, Dribbble, Behance, CodePen, Stack Overflow, Kaggle, LeetCode, Facebook, Instagram, YouTube — only for supplied values, never drop one).",
-    "- It must be a complete, ready-to-send attachment, not a copy of the email body.",
+    ...coverInstructions,
     "",
     `FOLLOW-UP — plain text, completely different wording from the email above:\n${FOLLOW_UP_STYLE_RULES}\nFOLLOW-UP SUBJECT: reply to the main subject — \`Re: {main subject}\` (or a slightly tightened version of it). Never write a new pitch, a generic "Following up" line, or more than 8 words.`,
     "",
@@ -1682,11 +1922,40 @@ export async function generateOutreachEmail(input: {
   // Two senior-editor review passes before the draft is shown: facts,
   // location (remote, never the employer's city), links exactly once,
   // sign-off, company-specificity, follow-up brevity and word ceiling.
-  const reviewed = await runReviewPasses(model as unknown as StructuredDraftModel, {
+  const sourceOfTruth = [
+    `Candidate profile: ${JSON.stringify({
+      fullName: profile.fullName,
+      headline: profile.headline,
+      summary: profile.summary,
+      skills: profile.skills.slice(0, 20),
+      roles: profile.roles,
+      achievements: profile.achievements,
+      projects: profile.projects,
+      yearsExperience: profile.yearsExperience,
+      location: profileLocationForPrompt
+    })}`,
+    `Candidate contact block for the sign-off (Email/Phone/GitHub/LinkedIn/Portfolio — each exactly once, only in the signature): ${JSON.stringify({ email: contactInfo.email, phone: contactInfo.phone, links })}`,
+    `Resume excerpt (source of truth):\n${resumeExcerpt}`,
+    `Company: ${JSON.stringify(companyForPrompt)}`,
+    `Person being emailed: ${JSON.stringify({
+      fullName: recipientDisplayName,
+      firstName: usableFirstName ?? "",
+      greeting: greetingLine,
+      position,
+      roleType,
+      reason: contactReason
+    })}`,
+    `User's search intent: ${userIntent}`,
+    ...(sourceNoteLine ? [sourceNoteLine] : [])
+  ].join("\n\n");
+  let reviewed = await runReviewPasses(model as unknown as StructuredDraftModel, {
     mode: "draft",
     employerCities,
     firstName: usableFirstName,
-    maxBodyWords: 450,
+    style: quickStyle ? "quick" : "standard",
+    maxBodyWords: quickStyle ? undefined : 450,
+    maxContentWords: quickStyle ? 140 : undefined,
+    postAllowsRemote,
     current: {
       subject: draft.subject ?? "",
       body: draft.body ?? "",
@@ -1694,53 +1963,61 @@ export async function generateOutreachEmail(input: {
       followUpSubject: draft.followUpSubject ?? "",
       followUpBody: draft.followUpBody ?? ""
     },
-    sourceOfTruth: [
-      `Candidate profile: ${JSON.stringify({
-        fullName: profile.fullName,
-        headline: profile.headline,
-        summary: profile.summary,
-        skills: profile.skills.slice(0, 20),
-        roles: profile.roles,
-        achievements: profile.achievements,
-        projects: profile.projects,
-        yearsExperience: profile.yearsExperience,
-        location: profileLocationForPrompt
-      })}`,
-      `Candidate contact block for the sign-off (Email/Phone/GitHub/LinkedIn/Portfolio — each exactly once, only in the signature): ${JSON.stringify({ email: contactInfo.email, phone: contactInfo.phone, links })}`,
-      `Resume excerpt (source of truth):\n${resumeExcerpt}`,
-      `Company: ${JSON.stringify(companyForPrompt)}`,
-      `Person being emailed: ${JSON.stringify({
-        fullName: recipientDisplayName,
-        firstName: usableFirstName ?? "",
-        greeting: greetingLine,
-        position,
-        roleType,
-        reason: contactReason
-      })}`,
-      `User's search intent: ${userIntent}`,
-      ...(sourceNoteLine ? [sourceNoteLine] : [])
-    ].join("\n\n")
+    sourceOfTruth
   });
+
+  // Quick Send safeguard: if the reviewed opening is a generic resume summary
+  // that never names the company/role from the post, run one focused pass to
+  // anchor it in this exact post and a concrete resume proof.
+  if (quickStyle && !quickOpeningHasPostAnchor(reviewed.body, companyForPrompt.name, position)) {
+    try {
+      const tailored = await model.invoke([
+        "You are finalizing a SHORT Quick Send reply to a specific pasted post. Fix ONE thing: the opening must be unmistakably about THIS post and this candidate.",
+        "In the FIRST paragraph, name the company or exact role from the post AND one concrete detail from the post (their product, problem, domain or a must-have requirement — use the post's own words), then immediately tie it to one concrete resume proof (named project, employer, technology or outcome from SOURCE OF TRUTH). Never invent experience. A generic resume-summary opening that could be sent to any company is a failure.",
+        "Keep every other rule: 70-115 words before the resume/thanks lines and never over 140; 3-4 short prose paragraphs; no bullets and no `My experience includes:` block; one low-pressure ask only; no generic remote sentence unless the post mentions remote work; no banned phrases ('caught my eye', 'I saw your post', 'I'd love to', 'lines up closely'); plain hand-written text.",
+        "Preserve the subject in substance (improve it only if vague), the follow-up in substance, the resume sentence, the thanks line and the exact sign-off/contact/link lines. Leave coverLetter as an empty string.",
+        `SOURCE OF TRUTH:\n${sourceOfTruth}`,
+        `CURRENT DRAFT:\n${JSON.stringify(reviewed)}`,
+        "Return JSON with subject, body, coverLetter, followUpSubject and followUpBody."
+      ].join("\n\n"));
+      if (tailored?.body?.trim()) {
+        reviewed = {
+          subject: tailored.subject?.trim() || reviewed.subject,
+          body: tailored.body.trim(),
+          coverLetter: "",
+          followUpSubject: tailored.followUpSubject?.trim() || reviewed.followUpSubject,
+          followUpBody: tailored.followUpBody?.trim() || reviewed.followUpBody
+        };
+      }
+    } catch {
+      // Keep the reviewed draft; post-processing still guarantees format/signature.
+    }
+  }
 
   const subjectFixed = await ensureSubjectQuality(model as unknown as StructuredDraftModel, reviewed, {
     target: { name: companyForPrompt.name, industry: companyFacts.industry, description: companyFacts.description },
     personLine: companyForPrompt.name
       ? `Person being emailed: ${recipientDisplayName} (${position || "senior team member"}) at ${companyForPrompt.name}. Recipient greeting: ${greetingLine}`
       : `Person being emailed: ${recipientDisplayName} (${position || "senior team member"}). Recipient greeting: ${greetingLine}`,
-    candidateLine: `Candidate: ${profile.fullName} — ${profile.headline}; roles: ${(profile.roles ?? []).join(", ")}; search intent: ${research.prompt || "Reach out about a relevant role or conversation."}`
+    candidateLine: `Candidate: ${profile.fullName} — ${profile.headline}; roles: ${(profile.roles ?? []).join(", ")}; search intent: ${userIntent.slice(0, 700)}`
   });
 
   // Deterministic guard for the highest-risk identity error: no draft may
   // mention a sibling domain of the company (taurgo.com when the recipient is
   // at taurgo.in). Same-core TLD swaps are always a different company.
   const clean = (value: string) => replaceSiblingDomains(value, recipientDomain);
+  // Quick Send: never leave an unsolicited remote note in a post that never
+  // mentions remote work (models slip into one canned line otherwise).
+  const reviewedBody = quickStyle && !postAllowsRemote
+    ? stripUnsolicitedRemoteNote(reviewed.body)
+    : reviewed.body;
 
   return {
     subject: clean(subjectFixed.subject),
     body: clean(formatRawEmailBody(
       ensureResumeAndThanks(
         normalizeSignatureBlock(
-          ensureLinkLines(fixCandidateEmployerCity(reviewed.body, employerCities), []),
+          ensureLinkLines(fixCandidateEmployerCity(reviewedBody, employerCities), []),
           profile.fullName,
           contactInfo.currentRole,
           { email: contactInfo.email, phone: contactInfo.phone, links: resumeSignatureLinks(contactInfo.links) }
@@ -1749,7 +2026,9 @@ export async function generateOutreachEmail(input: {
       ),
       { greeting: greetingLine, thanksLine }
     )),
-    coverLetter: clean(ensureLinkLines(fixCandidateEmployerCity(reviewed.coverLetter?.trim() || reviewed.body, employerCities), [])),
+    coverLetter: quickStyle
+      ? ""
+      : clean(ensureLinkLines(fixCandidateEmployerCity(reviewed.coverLetter?.trim() || reviewed.body, employerCities), [])),
     followUpSubject: clean(normalizeFollowUpSubject(reviewed.followUpSubject, subjectFixed.subject)),
     // Hard length guard: a generated follow-up is never sent long.
     followUpBody: clean(shortenFollowUpBody(
@@ -1841,7 +2120,7 @@ export async function polishOutreachEmail(input: {
     ? Math.max(40, Math.round(originalWords * 1.1))
     : Math.round(targetWords * 1.15);
 
-  const model = getWritingChatModel(input.modelId).withStructuredOutput(emailDraftSchema);
+  const model = createEmailDraftModel(input.modelId);
   const draft = await model.invoke([
     "You are polishing a cold outreach email the candidate has already reviewed and possibly hand-edited. Polish it — do not rewrite it from scratch and do not replace its substance.",
     "",

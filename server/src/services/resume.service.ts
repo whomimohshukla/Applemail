@@ -8,7 +8,21 @@ import { modelIdSchema, resumeProfileSchema, type ResumeLinks, type ResumeProfil
 
 const maximumResumeCharacters = 60_000;
 
-type ModelOptions = { temperature?: number };
+type ModelOptions = {
+  temperature?: number;
+  maxRetries?: number;
+  timeout?: number;
+};
+
+function createGeminiModel(model: string, options: ModelOptions = {}) {
+  return new ChatGoogleGenerativeAI({
+    model,
+    apiKey: getGeminiApiKey(),
+    temperature: options.temperature ?? 0,
+    ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {})
+  });
+}
 
 const providerOptions = [
   {
@@ -27,11 +41,7 @@ const providerOptions = [
     label: "Gemini 2.5 Flash",
     provider: "Google",
     configured: () => Boolean(getGeminiApiKey()),
-    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
-      model: "gemini-2.5-flash",
-      apiKey: getGeminiApiKey(),
-      temperature: options.temperature ?? 0
-    })
+    model: (options: ModelOptions = {}) => createGeminiModel("gemini-2.5-flash", options)
   },
   {
     // Free-tier eligible on Google's Gemini API (rate-limited); the strongest
@@ -40,33 +50,21 @@ const providerOptions = [
     label: "Gemini 3.8 Flash",
     provider: "Google",
     configured: () => Boolean(getGeminiApiKey()),
-    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
-      model: "gemini-3.8-flash",
-      apiKey: getGeminiApiKey(),
-      temperature: options.temperature ?? 0
-    })
+    model: (options: ModelOptions = {}) => createGeminiModel("gemini-3.8-flash", options)
   },
   {
     id: "google/gemini-3.6-flash",
     label: "Gemini 3.6 Flash",
     provider: "Google",
     configured: () => Boolean(getGeminiApiKey()),
-    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
-      model: "gemini-3.6-flash",
-      apiKey: getGeminiApiKey(),
-      temperature: options.temperature ?? 0
-    })
+    model: (options: ModelOptions = {}) => createGeminiModel("gemini-3.6-flash", options)
   },
   {
     id: "google/gemini-2.5-flash-lite",
     label: "Gemini 2.5 Flash-Lite",
     provider: "Google",
     configured: () => Boolean(getGeminiApiKey()),
-    model: (options: ModelOptions = {}) => new ChatGoogleGenerativeAI({
-      model: "gemini-2.5-flash-lite",
-      apiKey: getGeminiApiKey(),
-      temperature: options.temperature ?? 0
-    })
+    model: (options: ModelOptions = {}) => createGeminiModel("gemini-2.5-flash-lite", options)
   }
 ] as const;
 
@@ -74,6 +72,31 @@ export function getConfiguredModels() {
   return providerOptions
     .filter((provider) => provider.configured())
     .map(({ id, label, provider }) => ({ id, label, provider }));
+}
+
+/** Best free-tier Gemini model for writing (email drafts, polish, campaign copy). */
+export const BEST_FREE_GEMINI_MODEL_ID = "google/gemini-3.8-flash";
+const FREE_GEMINI_FALLBACK_MODEL_IDS = [
+  BEST_FREE_GEMINI_MODEL_ID,
+  // Prefer the fast, reliable 2.5 Flash before the other 3.x models, which
+  // share the same overloaded free-tier capacity as 3.8 Flash.
+  "google/gemini-2.5-flash",
+  "google/gemini-3.6-flash",
+  "google/gemini-2.5-flash-lite"
+] as const;
+
+/** Ordered list of configured free Gemini models for email generation. */
+export function getBestFreeGeminiModelIds(): string[] {
+  if (!getGeminiApiKey()) return [];
+  return FREE_GEMINI_FALLBACK_MODEL_IDS.filter((id) => isModelConfigured(id));
+}
+
+/**
+ * Returns the best configured free Gemini model for email generation, or
+ * null when no Gemini key is configured so callers can fall back.
+ */
+export function getBestFreeGeminiModelId(): string | null {
+  return getBestFreeGeminiModelIds()[0] ?? null;
 }
 
 export function isModelConfigured(modelId: string) {
@@ -97,7 +120,10 @@ export function getConfiguredModel(modelId: string) {
  * (temperature 0), while writing gets enough variation that two drafts for the
  * same person are never copy-pasted boilerplate.
  */
-export function getWritingChatModel(modelId: string): BaseChatModel {
+export function getWritingChatModel(
+  modelId: string,
+  options: { maxRetries?: number; timeout?: number } = {}
+): BaseChatModel {
   const parsedModelId = modelIdSchema.safeParse(modelId);
   if (!parsedModelId.success) {
     throw new Error("Select a supported OpenAI or Gemini model.");
@@ -106,7 +132,7 @@ export function getWritingChatModel(modelId: string): BaseChatModel {
   if (!provider?.configured()) {
     throw new Error(`The API key for ${provider?.provider ?? "the selected AI model"} is not configured in server/.env.`);
   }
-  return provider.model({ temperature: 0.7 });
+  return provider.model({ temperature: 0.7, ...options });
 }
 
 export function getModelReadiness() {
