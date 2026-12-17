@@ -11,7 +11,7 @@ import {
   getFreshGmailCredentials,
   extractResumeContact,
   generateOutreachEmail,
-  resolveOutreachModelId
+  resolveEmailModelId
 } from "./outreach.service.js";
 import { renderPlainTextEmail, resumeSignatureLinks } from "./email-template.service.js";
 import { scheduleFollowUpOnce, sanitizeFollowUpBody, normalizeForComparison, messageRecipientEmail } from "./followup.service.js";
@@ -262,7 +262,7 @@ export async function generateCampaignTemplate(input: {
   if (!lead) throw new Error("Company not found.");
   if (!contact) throw new Error("Contact not found for this company.");
 
-  const modelId = await resolveOutreachModelId(input.userId, input.leadId, input.modelId);
+  const modelId = await resolveEmailModelId(input.userId, input.leadId, input.modelId);
   const draft = await generateOutreachEmail({
     userId: input.userId,
     leadId: input.leadId,
@@ -378,7 +378,7 @@ export async function generateRecipientDraft(input: {
   const leadId = campaignContact.contact.companyLeadId;
   if (!leadId) throw new Error("This person is not linked to a company.");
 
-  const modelId = await resolveOutreachModelId(input.userId, leadId, input.modelId);
+  const modelId = await resolveEmailModelId(input.userId, leadId, input.modelId);
   const draft = await generateOutreachEmail({
     userId: input.userId,
     leadId,
