@@ -119,6 +119,37 @@ function extractUrls(text: string) {
   return uniqueStrings((text.match(URL_PATTERN) ?? []).map((value) => value.replace(/[.,;:]+$/, "")));
 }
 
+/**
+ * True when the pasted text reads as a hiring post / job advert (role,
+ * employment details, responsibilities, application instructions) rather
+ * than an informal note. Deterministic so it works even when AI extraction
+ * is unavailable, and drives the clean structured hiring email format.
+ */
+export function looksLikeHiringPost(text: string): boolean {
+  const source = text.trim();
+  if (source.length < 60) return false;
+  let score = 0;
+  let hasHiringSignal = false;
+  if (/\b(job\s+(?:opportunity|opening|posting|alert|role)|job role|open\s+(?:role|position)|hiring|we(?:'re| are)\s+hiring|now hiring|vacancy)\b/i.test(source)) {
+    score += 2;
+    hasHiringSignal = true;
+  }
+  if (/\b(employment\s+type|job\s+type|full[- ]time|part[- ]time|contract)\b/i.test(source)) score += 1;
+  if (/\b(ctc|lpa|salary|compensation|stipend)\b/i.test(source)) score += 1;
+  if (/\b(key\s+responsibilities|responsibilities|what\s+you(?:'ll)?\s+do|what\s+they(?:'re| are)\s+looking\s+for|requirements|qualifications|preferred\s+(?:tech\s+)?stack|tech\s+stack|must[- ]have)\b/i.test(source)) score += 2;
+  if (/\b(how\s+to\s+apply|apply\s+(?:now|directly|here|via|at|with)|send\s+(?:your\s+)?(?:updated\s+)?resume|share\s+(?:your\s+)?resume|email\s+(?:your\s+)?resume|dm\s+(?:your\s+)?resume)\b/i.test(source)) score += 1;
+  if (/\b(?:experience\s*:?\s*\d|\d+\s*(?:\+|-|–|to)\s*\d*\s*years?|freshers?)\b/i.test(source)) score += 1;
+  // Job-ad phrasing that does not always say "hiring" explicitly: a titled role
+  // plus ownership / application language (e.g. "Founding Product Engineer …
+  // You'll own features end to end … Send a short note to jobs@…").
+  if (/\b(?:(?:founding|senior|staff|principal|lead|junior|associate)\s+)?(?:product|software|backend|back[- ]end|frontend|front[- ]end|full[- ]stack|data|machine learning|ml|ai|devops|infrastructure|platform|mobile|ios|android|site reliability|sre|security|qa|test|ui\/ux|design|growth|marketing|sales|operations|customer success)\s+(?:engineer|developer|designer|scientist|analyst|architect|manager|lead|intern|specialist|consultant)\b/i.test(source)) score += 2;
+  if (/\byou(?:'ll| will)\s+(?:own|be responsible for|ship|build|design|develop|lead|manage)\b/i.test(source)) score += 1;
+  if (/\bthis is a[n]?\s+(?:[\w-]+\s+){0,3}role\b/i.test(source)) score += 1;
+  if (/\bsend\s+(?:a\s+)?(?:short\s+)?(?:note|email|intro|introduction|resume|cv|portfolio|application)\s+to\b/i.test(source)) score += 1;
+  if (/\bno\s+(?:recruiters|agencies|staffing)\b/i.test(source)) score += 1;
+  return hasHiringSignal || score >= 3;
+}
+
 function normalizePhone(value: string) {
   const trimmed = value.replace(/^tel:/i, "").trim();
   return /\+?\d[\d\s().-]{6,}\d/.test(trimmed) ? trimmed : "";
@@ -646,8 +677,11 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     : await prisma.contact.create({ data: { userId: input.userId, ...contactData } });
 
   const modelId = await resolveEmailModelId(input.userId, lead.id, input.modelId ?? null);
+  const hiringPost = looksLikeHiringPost(input.postText ?? "");
   const intent = [
-    "Write a SHORT, human, one-to-one reply to the post below — a real note from the candidate to the person who posted it, not a cover letter or a template.",
+    hiringPost
+      ? "This is a HIRING POST. Write a clean, short, structured application reply in plain text: an opening naming the exact role and company from the post, a `Why I fit:` section with 3-4 concise resume-backed bullets mapped to the post's requirements, a `Relevant stack:` line listing only technologies that appear in both the post and the candidate's resume, and one low-pressure next step. No emojis, no markdown, exact links only in the signature."
+      : "Write a SHORT, human, one-to-one reply to the post below — a real note from the candidate to the person who posted it, not a cover letter or a template.",
     "Use the post's own details (role, problem, stack, domain) in the opening, then prove fit with 1-2 concrete results from the candidate's resume that match its strongest requirement. Drop irrelevant resume experience. Do not mention remote work unless the post itself raises it.",
     anchorDomain
       ? `Company identity: the recipient's address is on ${anchorDomain}, so this company's domain is ${anchorDomain}. Never mention, link or imply any other domain for them — a same-name company on a different domain or TLD is a different company.`
@@ -664,7 +698,7 @@ export async function createQuickOutreachDraft(input: QuickDraftInput) {
     modelId,
     intent,
     sourceNote: input.postText?.trim().slice(0, 3_000) || undefined,
-    style: "quick"
+    style: hiringPost ? "quick-hiring" : "quick"
   });
 
   return {
