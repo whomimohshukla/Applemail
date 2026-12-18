@@ -123,7 +123,14 @@ falls back to the browser's own cookie.
 2. Review or edit the details, attach/choose a resume, then generate the draft.
    Quick Send emails are written as short, human, post-specific replies — one
    concrete hook from the post, one or two matching resume proofs, one ask,
-   plain text with no template sections.
+   plain text with no template sections. When the pasted text reads as a hiring
+   post / job advert (role, stack, responsibilities, how to apply), the reply
+   uses the clean structured job-post format: a short opening naming the role
+   and company with one concrete resume proof, a `Why I fit:` section with 3–4
+   one-line resume-backed bullets mapped to the post's requirements, a
+   `Relevant stack:` line only when at least three technologies appear in both
+   the post and the resume, one low-pressure next step, and the exact signature
+   block — plain text, no emojis or markdown.
 3. If the post contains a phone number, both the review and compose steps show
    **Chat on WhatsApp**. Tapping it opens a `https://wa.me/<digits>` universal
    link: WhatsApp Web on desktop browsers and the WhatsApp app on a phone
