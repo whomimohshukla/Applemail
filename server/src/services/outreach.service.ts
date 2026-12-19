@@ -25,7 +25,16 @@ import {
 } from "./gmail.service.js";
 import { readResumeAttachment } from "./resume-storage.service.js";
 import { renderPlainTextEmail, resumeSignatureLinks } from "./email-template.service.js";
-import { FOLLOW_UP_STYLE_RULES, messageRecipientEmail, scheduleFollowUpOnce, shortenFollowUpBody } from "./followup.service.js";
+import {
+  FOLLOW_UP_STYLE_RULES,
+  fallbackFollowUpBody,
+  followUpLengthIssue,
+  messageRecipientEmail,
+  normalizeForComparison,
+  sanitizeFollowUpBody,
+  scheduleFollowUpOnce,
+  shortenFollowUpBody
+} from "./followup.service.js";
 import { hasPremiumAccess } from "./subscription.service.js";
 import { bumpCacheVersion } from "./cache.service.js";
 import { companyDomainFromEmail, domainNameMatchesCompany, replaceSiblingDomains } from "./website-verify.service.js";
@@ -50,6 +59,15 @@ const emailDraftSchema = z.object({
   coverLetter: z.string().trim().max(12_000).default(""),
   followUpSubject: z.string().trim().max(160).default(""),
   followUpBody: z.string().trim().max(2000).default("")
+});
+
+const followUpDraftSchema = z.object({
+  subject: z.string().trim().max(160).default(""),
+  body: z.string().trim().max(2000).default("")
+});
+
+const replyDraftSchema = z.object({
+  body: z.string().trim().max(8000).default("")
 });
 
 export type DiscoveredPerson = {
@@ -619,7 +637,7 @@ export async function findEmailForContact(userId: string, contactId: string) {
 
   const apiKey = await getContactOutKey(userId);
   if (!apiKey) {
-    throw new Error("Email lookup is temporarily unavailable. Full Access members can retry in a moment.");
+    throw new Error("Email lookup is temporarily unavailable. Starter and Pro members can retry in a moment.");
   }
 
   const { firstName, lastName } = splitName(contact.fullName);
@@ -1554,7 +1572,7 @@ function subjectNeedsRewrite(
   return false;
 }
 
-function normalizeFollowUpSubject(value: string | null | undefined, originalSubject: string) {
+export function normalizeFollowUpSubject(value: string | null | undefined, originalSubject: string) {
   const subject = (value ?? "").replace(/\s+/g, " ").trim();
   const fallback = originalSubject.trim() ? `Re: ${originalSubject.trim()}` : "Re: my note";
   if (!subject) return fallback;
@@ -1636,6 +1654,102 @@ function getEmailWritingModelIds(requestedModelId?: string | null): string[] {
     throw new Error("No AI model is configured. Add OPENAI_API_KEY or GEMINI_API_KEY to server/.env.");
   }
   return [configured[0]!.id];
+}
+
+function createFollowUpDraftModel(requestedModelId: string) {
+  const modelIds = getEmailWritingModelIds(requestedModelId);
+  const primaryId = getBestFreeGeminiModelIds()[0] ?? null;
+  const entries = modelIds.map((modelId) => ({
+    modelId,
+    runnable: getWritingChatModel(modelId, {
+      maxRetries: EMAIL_MODEL_MAX_RETRIES,
+      timeout: EMAIL_MODEL_TIMEOUT_MS
+    }).withStructuredOutput(followUpDraftSchema) as unknown as {
+      invoke: (input: string) => Promise<{ subject?: string; body?: string }>;
+    }
+  }));
+  let activeIndex = 0;
+  return {
+    async invoke(input: string): Promise<{ subject?: string; body?: string }> {
+      let lastError: unknown;
+      const order = [...entries.slice(activeIndex), ...entries.slice(0, activeIndex)];
+      for (const entry of order) {
+        try {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const call = entry.runnable.invoke(input);
+          call.catch(() => undefined);
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`${entry.modelId} timed out after ${EMAIL_MODEL_TIMEOUT_MS}ms.`)),
+              EMAIL_MODEL_TIMEOUT_MS
+            );
+          });
+          let result: { subject?: string; body?: string };
+          try {
+            result = await Promise.race([call, timeout]);
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+          activeIndex = entries.indexOf(entry);
+          return result;
+        } catch (error) {
+          lastError = error;
+          if (primaryId && entry.modelId === primaryId) {
+            primaryEmailModelCooldownUntil = Date.now() + PRIMARY_MODEL_COOLDOWN_MS;
+          }
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("Could not write a follow-up right now.");
+    }
+  };
+}
+
+function createReplyDraftModel(requestedModelId: string) {
+  const modelIds = getEmailWritingModelIds(requestedModelId);
+  const primaryId = getBestFreeGeminiModelIds()[0] ?? null;
+  const entries = modelIds.map((modelId) => ({
+    modelId,
+    runnable: getWritingChatModel(modelId, {
+      maxRetries: EMAIL_MODEL_MAX_RETRIES,
+      timeout: EMAIL_MODEL_TIMEOUT_MS
+    }).withStructuredOutput(replyDraftSchema) as unknown as {
+      invoke: (input: string) => Promise<{ body?: string }>;
+    }
+  }));
+  let activeIndex = 0;
+  return {
+    async invoke(input: string): Promise<{ body?: string }> {
+      let lastError: unknown;
+      const order = [...entries.slice(activeIndex), ...entries.slice(0, activeIndex)];
+      for (const entry of order) {
+        try {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const call = entry.runnable.invoke(input);
+          call.catch(() => undefined);
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`${entry.modelId} timed out after ${EMAIL_MODEL_TIMEOUT_MS}ms.`)),
+              EMAIL_MODEL_TIMEOUT_MS
+            );
+          });
+          let result: { body?: string };
+          try {
+            result = await Promise.race([call, timeout]);
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+          activeIndex = entries.indexOf(entry);
+          return result;
+        } catch (error) {
+          lastError = error;
+          if (primaryId && entry.modelId === primaryId) {
+            primaryEmailModelCooldownUntil = Date.now() + PRIMARY_MODEL_COOLDOWN_MS;
+          }
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("Could not write a reply right now.");
+    }
+  };
 }
 
 function createEmailDraftModel(requestedModelId: string): StructuredDraftModel {
@@ -2386,6 +2500,175 @@ export async function polishOutreachEmail(input: {
  * body removes the draft. Campaign drafts (metadata.campaignDraft) are
  * never touched here.
  */
+/**
+ * Write a fresh follow-up check-in for an email that already went out.
+ * This is only about the original ask: it never re-sells, never attaches
+ * the resume and never repeats the original email wording. Falls back to
+ * a short human template when the AI model is unavailable.
+ */
+export async function generateFollowUpDraft(input: {
+  userId: string;
+  messageId: string;
+}): Promise<{ subject: string; body: string }> {
+  const message = await prisma.outreachMessage.findFirst({
+    where: { id: input.messageId, contact: { userId: input.userId } },
+    include: {
+      contact: {
+        include: {
+          companyLead: { select: { name: true, industry: true } }
+        }
+      }
+    }
+  });
+  if (!message || !message.sentAt) {
+    throw new Error("Sent email not found.");
+  }
+
+  const meta = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
+    ? message.metadata as Record<string, unknown>
+    : {};
+  const originalBody = (typeof meta.renderedBody === "string" && meta.renderedBody.trim())
+    ? meta.renderedBody
+    : (message.body ?? "");
+  const firstName = recipientFirstName(message.contact.fullName) ?? "";
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const fallbackSubject = normalizeFollowUpSubject("", message.subject);
+  let subject = fallbackSubject;
+  let body = fallbackFollowUpBody(firstName, originalBody);
+
+  try {
+    const modelId = await resolveEmailModelId(input.userId, message.contact.companyLeadId ?? "", undefined);
+    const model = createFollowUpDraftModel(modelId);
+    const result = await model.invoke([
+      "You are writing ONE short follow-up email to the original outreach email below.",
+      FOLLOW_UP_STYLE_RULES,
+      [
+        `Greeting must be exactly: ${greeting}`,
+        "The follow-up must use completely different wording from the original email — never repeat its sentences, facts, pitch or ask in new words.",
+        "No resume/CV/attachment mentions, no links, no bullets, no sign-off block (the system appends the sender's name).",
+        "Return JSON with subject (reply subject starting with Re:) and body (the short check-in)."
+      ].join("\n"),
+      `Recipient: ${message.contact.fullName}${message.contact.position ? ` — ${message.contact.position}` : ""}${message.contact.companyLead?.name ? ` at ${message.contact.companyLead.name}` : ""}`,
+      `Original subject: ${message.subject}`,
+      `Original email body (do NOT copy sentences from this):\n${originalBody.slice(0, 4000)}`
+    ].join("\n\n"));
+
+    const candidateSubject = normalizeFollowUpSubject(result?.subject, message.subject);
+    let candidateBody = sanitizeFollowUpBody(typeof result?.body === "string" ? result.body : "");
+    if (candidateBody) {
+      const lengthIssue = followUpLengthIssue(candidateBody);
+      if (lengthIssue) {
+        candidateBody = shortenFollowUpBody(candidateBody, firstName);
+      }
+      if (
+        candidateBody
+        && !followUpLengthIssue(candidateBody)
+        && normalizeForComparison(candidateBody) !== normalizeForComparison(originalBody)
+      ) {
+        subject = candidateSubject;
+        body = candidateBody;
+      }
+    }
+  } catch (error) {
+    console.warn("[follow-up draft] AI writer unavailable, using short template:", error instanceof Error ? error.message : error);
+  }
+
+  // Final guarantee: the returned draft is always sanitized, short enough
+  // and never a word-for-word copy of the email it follows up on.
+  const finalBody = sanitizeFollowUpBody(body);
+  return {
+    subject,
+    body: finalBody && normalizeForComparison(finalBody) !== normalizeForComparison(originalBody)
+      ? finalBody
+      : fallbackFollowUpBody(firstName, originalBody)
+  };
+}
+
+/**
+ * Draft a plain-text reply to a recruiter's response. The reply composer in
+ * the Follow-ups inbox lets the user review, edit and explicitly send it.
+ * Never auto-sends, never invents facts, and falls back to a short human
+ * acknowledgment when the model is unavailable.
+ */
+export async function generateReplyDraftText(input: {
+  userId: string;
+  leadId?: string | null;
+  recipientName: string;
+  recipientFirstName: string | null;
+  recipientRole?: string | null;
+  companyName?: string | null;
+  subject: string;
+  originalBody?: string | null;
+  replyBody: string;
+  candidateName?: string | null;
+  candidateRole?: string | null;
+  candidateSummary?: string | null;
+}): Promise<string> {
+  const firstName = input.recipientFirstName?.trim() || "";
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const fallback = `${greeting}\n\nThanks for getting back to me — I appreciate the update. I'll take care of the next step on my end and follow up with you shortly.`;
+  const nameLine = [
+    input.recipientName ? `Recipient: ${input.recipientName}` : null,
+    input.recipientRole ? `Recipient role: ${input.recipientRole}` : null,
+    input.companyName ? `Company: ${input.companyName}` : null
+  ].filter(Boolean).join(" · ");
+  const candidateLine = [
+    input.candidateName ? `Candidate: ${input.candidateName}` : null,
+    input.candidateRole ? `Candidate current role: ${input.candidateRole}` : null,
+    input.candidateSummary ? `Candidate background: ${input.candidateSummary.slice(0, 800)}` : null
+  ].filter(Boolean).join(" · ");
+
+  let body = fallback;
+  try {
+    const modelId = await resolveEmailModelId(input.userId, input.leadId ?? "", undefined);
+    const model = createReplyDraftModel(modelId);
+    const result = await model.invoke([
+      "You are writing ONE reply to the latest email from a recruiter or hiring contact about a job application.",
+      [
+        `Greeting must be exactly: ${greeting}`,
+        "Write 2-4 short, natural paragraphs in plain text. Warm, professional, concise (roughly 45-140 words). No markdown, no bullets unless genuinely needed.",
+        "Respond directly to what they actually said. If they asked for a step or information, acknowledge it and say you will take care of it or answer what you can; never claim a task is already completed unless the context says so.",
+        "Reply in the same language as their latest message.",
+        "NEVER invent facts, dates, availability, salary expectations, experience, URLs, links, phone numbers or attachments. Do not make commitments the candidate did not provide.",
+        "No sign-off or signature block — the system appends the candidate's real signature. Return JSON with only a `body` field containing the reply text."
+      ].join("\n"),
+      nameLine,
+      candidateLine,
+      `Original email subject: ${input.subject}`,
+      `Our original email (context only — do not quote it back):\n${(input.originalBody ?? "").slice(0, 2500)}`,
+      `Their latest reply (respond to this):\n${input.replyBody.slice(0, 6000)}`
+    ].filter(Boolean).join("\n\n"));
+
+    let candidate = typeof result?.body === "string"
+      ? result.body.replace(/```(?:json|text)?/gi, "").replace(/```/g, "").trim()
+      : "";
+    // If the model ignored the no-signature rule, trim that block so the
+    // system's accurate signature is the only signature in the sent reply.
+    candidate = candidate.replace(/\n+(?:best|kind|warm)\s+regards\s*,?[\s\S]*$/i, "").trim();
+    // Models often run the greeting into the first paragraph. Keep the
+    // greeting on its own line like a hand-typed email, and guarantee the
+    // recipient's name is addressed correctly.
+    if (candidate) {
+      const leadingGreeting = /^(?:hi|hello|dear|hey)\b[^\n,]{0,60},\s*/i;
+      const greetingMatch = leadingGreeting.exec(candidate);
+      if (greetingMatch) {
+        candidate = `${greeting}\n\n${candidate.slice(greetingMatch[0].length).trim()}`;
+      } else {
+        candidate = `${greeting}\n\n${candidate}`;
+      }
+      candidate = candidate.replace(/\n{3,}/g, "\n\n").trim();
+    }
+    if (candidate.length > 20 && normalizeForComparison(candidate) !== normalizeForComparison(input.replyBody)) {
+      body = candidate;
+    }
+  } catch (error) {
+    console.warn("[reply draft] AI writer unavailable, using short acknowledgment:", error instanceof Error ? error.message : error);
+  }
+
+  const clean = body.replace(/\r\n/g, "\n").trim();
+  return clean && normalizeForComparison(clean) !== normalizeForComparison(input.replyBody) ? clean : fallback;
+}
+
 export async function saveDirectDraft(input: {
   userId: string;
   leadId: string;
@@ -2631,7 +2914,7 @@ export async function sendOutreachEmail(input: {
         followUp = await scheduleFollowUpOnce({
           messageId: message.id,
           scheduledFor,
-          subject: input.followUpSubject?.trim() || `Re: ${input.subject}`,
+          subject: normalizeFollowUpSubject(input.followUpSubject, input.subject),
           body: input.followUpBody.trim(),
           originalBody: input.body
         });

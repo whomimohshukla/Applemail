@@ -26,10 +26,15 @@ export function sanitizeFollowUpBody(body: string): string {
       const trimmed = line.trim();
       if (!trimmed) return true;
       if (LINK_LINE.test(trimmed) || BARE_URL_LINE.test(trimmed)) return false;
-      // A line/sentence about attaching the resume has no place in a
-      // follow-up — the resume went with the first email only.
-      if (/\battach(ed|ment|ments)?\b/i.test(trimmed) && /\b(resume|cv)\b/i.test(trimmed)) return false;
-      if (/^(my\s+)?(resume|cv)\b.*\b(attached|enclosed|included)\b/i.test(trimmed)) return false;
+      // Any line carrying a link or markdown link is removed: follow-ups go
+      // out without links so the thread stays a plain reply.
+      if (/https?:\/\/|www\.|mailto:|<a\s/i.test(trimmed) || /\[[^\]]+\]\([^)]+\)/.test(trimmed)) {
+        return false;
+      }
+      // Resume/CV and attachment mentions belong to the first email only —
+      // the resume is never attached to or referenced in a follow-up.
+      if (/\b(resume|resumé|résumé|cv)\b/i.test(trimmed)) return false;
+      if (/\battach(ed|ment|ments)?\b/i.test(trimmed)) return false;
       return true;
     })
     .join("\n")
@@ -60,6 +65,33 @@ const FALLBACK_FOLLOW_UPS = [
   (greeting: string) => `${greeting},\n\nJust seeing where things stand on my earlier note — no rush at all. Happy to share anything else that would help, and grateful for a quick update whenever it's easy.`,
   (greeting: string) => `${greeting},\n\nDid my note reach you? No rush at all on a reply. If there's anything else useful I can send in the meantime, just say the word.`
 ];
+
+export function fallbackFollowUpBody(firstName: string, originalBody?: string | null): string {
+  const trimmed = firstName.trim();
+  const greeting = trimmed ? `Hi ${trimmed}` : "Hello";
+  const candidates = FALLBACK_FOLLOW_UPS.map((build) => build(greeting));
+  const original = originalBody ? normalizeForComparison(originalBody) : "";
+  return candidates.find((candidate) => !original || normalizeForComparison(candidate) !== original)
+    ?? candidates[0]!;
+}
+
+/**
+ * Hard style ceiling for a follow-up check-in: at most 50 words and 3
+ * sentences after the greeting. Returns a user-readable issue, or null.
+ */
+export function followUpLengthIssue(body: string): string | null {
+  const sanitized = sanitizeFollowUpBody(body);
+  if (!sanitized) return "Write a short follow-up message first.";
+  const words = sanitized.split(/\s+/).filter(Boolean).length;
+  const withoutGreeting = sanitized
+    .split("\n")
+    .filter((line) => !/^\s*hi\s+/i.test(line.trim()))
+    .join(" ");
+  const sentences = (withoutGreeting.match(/[.!?]+/g) ?? []).length;
+  if (words > 50) return "Keep the follow-up under 50 words so it reads like a quick check-in.";
+  if (sentences > 3) return "Keep the follow-up to 3 short sentences or fewer.";
+  return null;
+}
 
 /**
  * Deterministic length guard for AI-generated follow-ups: anything over
