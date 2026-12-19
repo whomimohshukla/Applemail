@@ -522,7 +522,7 @@ export default function CampaignCreatePage({
                         ))}
                       </select>
                       {selectedCompany && (
-                        <span className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-neutral-200 bg-[#fbfaf6] px-3 py-2">
+                        <span className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-neutral-200 bg-[#fcf9f4] px-3 py-2">
                           <CompanyLogo name={selectedCompany.name} website={selectedCompany.website} size="xs" />
                           <span className="min-w-0">
                             <span className="block truncate text-xs font-semibold text-neutral-800">{selectedCompany.name}</span>
@@ -554,7 +554,7 @@ export default function CampaignCreatePage({
                           new Set(companyContacts.filter((contact) => contact.email).map((contact) => contact.id))
                         )
                       }
-                      className="text-[11px] font-medium text-[#4f5f3c] hover:underline"
+                      className="text-[11px] font-medium text-[#435e3a] hover:underline"
                     >
                       Select everyone with an email
                     </button>
@@ -579,7 +579,7 @@ export default function CampaignCreatePage({
                           !hasEmail
                             ? "cursor-not-allowed border-neutral-200 bg-neutral-50/70 opacity-70"
                             : checked
-                              ? "border-[#b9c9a1] bg-[#f5f8ee]"
+                              ? "border-[#a8c594] bg-[#f3f7ef]"
                               : "border-neutral-200 bg-white hover:border-neutral-300"
                         }`}
                       >
@@ -591,7 +591,7 @@ export default function CampaignCreatePage({
                           title={hasEmail ? undefined : "No email on file — find one from the company page before adding this person."}
                           className="flex min-w-0 flex-1 items-center gap-3 p-1 text-left"
                         >
-                          <span className={`grid size-5 shrink-0 place-items-center rounded-md border ${checked ? "border-[#5f7247] bg-[#5f7247] text-white" : "border-neutral-300 bg-white"}`}>
+                          <span className={`grid size-5 shrink-0 place-items-center rounded-md border ${checked ? "border-[#4f6e44] bg-[#4f6e44] text-white" : "border-neutral-300 bg-white"}`}>
                             {checked && <Glyph icon={Check} size={12} />}
                           </span>
                           <span className="min-w-0 flex-1">
@@ -607,7 +607,7 @@ export default function CampaignCreatePage({
                             disabled={primarySavingId === contact.id}
                             onChange={(event) => void changeSendingEmail(contact, event.target.value)}
                             aria-label={`Sending email for ${contact.fullName}`}
-                            className="max-w-40 shrink-0 rounded-lg border border-[#d7e0c8] bg-white px-2 py-1 text-[10px] font-medium text-[#41502f] outline-none focus:border-[#a4b885] disabled:opacity-50"
+                            className="max-w-40 shrink-0 rounded-lg border border-[#cfe0bf] bg-white px-2 py-1 text-[10px] font-medium text-[#3a5033] outline-none focus:border-[#8fae78] disabled:opacity-50"
                           >
                             {contactEmails.map((email) => (
                               <option key={email} value={email}>{email}</option>
@@ -616,7 +616,7 @@ export default function CampaignCreatePage({
                         ) : hasEmail ? (
                           <span className="hidden max-w-[160px] shrink-0 truncate text-[10px] font-medium text-neutral-500 sm:block">{contact.email}</span>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-[#fdf6e3] px-2 py-0.5 text-[10px] font-semibold text-[#7a6423]">No email</span>
+                          <span className="shrink-0 rounded-full bg-[#fbf2d8] px-2 py-0.5 text-[10px] font-semibold text-[#755e22]">No email</span>
                         )}
                       </li>
                     );
@@ -624,7 +624,7 @@ export default function CampaignCreatePage({
                 </ul>
               )}
               {companyContacts.length > 0 && !companyContacts.some((contact) => contact.email) && (
-                <div className="mt-3 rounded-xl border border-[#fbe8a6] bg-[#fffeef] px-3 py-2.5 text-[11px] leading-5 text-[#7d571f]">
+                <div className="mt-3 rounded-xl border border-[#f6dfa0] bg-[#fefaee] px-3 py-2.5 text-[11px] leading-5 text-[#75561f]">
                   None of these people have a work email yet. Open the company to find emails first, then come back to build the campaign.
                   <button
                     type="button"
@@ -667,7 +667,7 @@ export default function CampaignCreatePage({
               </div>
 
               {generationNote && (
-                <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#dbe4c4] bg-[#f5f8ee] px-3 py-2 text-[11px] leading-5 text-[#43522f]">
+                <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#cfe0bf] bg-[#f3f7ef] px-3 py-2 text-[11px] leading-5 text-[#43522f]">
                   <Glyph icon={Sparkles} size={13} className="mt-0.5 shrink-0" />
                   <span>{generationNote}</span>
                 </div>
@@ -680,7 +680,7 @@ export default function CampaignCreatePage({
                       key={token}
                       type="button"
                       onClick={() => insertVariable(token, "body")}
-                      className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-600 transition hover:border-[#b9c9a1] hover:bg-[#f5f8ee]"
+                      className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-600 transition hover:border-[#a8c594] hover:bg-[#f3f7ef]"
                     >
                       {token}
                     </button>
@@ -688,7 +688,7 @@ export default function CampaignCreatePage({
                   <button
                     type="button"
                     onClick={() => insertVariable("{{firstName}}", "subject")}
-                    className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-600 transition hover:border-[#b9c9a1] hover:bg-[#f5f8ee]"
+                    className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-mono text-[10px] text-neutral-600 transition hover:border-[#a8c594] hover:bg-[#f3f7ef]"
                   >
                     + subject
                   </button>
@@ -713,7 +713,7 @@ export default function CampaignCreatePage({
                   <button
                     type="button"
                     onClick={() => setFullScreenField("body")}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]"
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a]"
                   >
                     <Glyph icon={Expand} size={11} /> Full screen
                   </button>
@@ -721,7 +721,7 @@ export default function CampaignCreatePage({
                 <textarea
                   ref={bodyRef}
                   aria-label="Email body"
-                  className="min-h-64 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3.5 text-sm leading-6 text-neutral-800 outline-none transition [field-sizing:content] focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                  className="min-h-64 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3.5 text-sm leading-6 text-neutral-800 outline-none transition [field-sizing:content] focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15"
                   value={templateBody}
                   onChange={(event) => setTemplateBody(event.target.value)}
                   placeholder="Hi {{firstName}}, …"
@@ -733,10 +733,10 @@ export default function CampaignCreatePage({
                 <span className="tabular-nums">{templateBody.length}/12,000</span>
               </div>
 
-              <div className="mt-4 grid gap-2 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3">
+              <div className="mt-4 grid gap-2 rounded-xl border border-neutral-200 bg-[#fcf9f4] p-3">
                 <label className="flex items-center justify-between gap-3 text-xs font-medium text-neutral-700">
                   <span className="inline-flex items-center gap-2"><Glyph icon={Paperclip} size={13} /> Attach my resume</span>
-                  <input type="checkbox" checked={includeResume} onChange={(event) => setIncludeResume(event.target.checked)} className="size-4 accent-[#5f7247]" />
+                  <input type="checkbox" checked={includeResume} onChange={(event) => setIncludeResume(event.target.checked)} className="size-4 accent-[#4f6e44]" />
                 </label>
                 <p className="text-[10px] leading-4 text-neutral-500">
                   {resume?.fileName ? `Will attach ${resume.fileName}.` : "Upload a resume in Research to attach the original file."}
@@ -752,7 +752,7 @@ export default function CampaignCreatePage({
                 </div>
                 <label className="flex items-center gap-2 text-xs font-medium text-neutral-700">
                   Follow-ups
-                  <input type="checkbox" checked={followUpEnabled} onChange={(event) => setFollowUpEnabled(event.target.checked)} className="size-4 accent-[#5f7247]" />
+                  <input type="checkbox" checked={followUpEnabled} onChange={(event) => setFollowUpEnabled(event.target.checked)} className="size-4 accent-[#4f6e44]" />
                 </label>
               </div>
 
@@ -791,14 +791,14 @@ export default function CampaignCreatePage({
                     <button
                       type="button"
                       onClick={() => setFullScreenField("followUp")}
-                      className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]"
+                      className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a]"
                     >
                       <Glyph icon={Expand} size={11} /> Full screen
                     </button>
                   </div>
                   <textarea
                     id="follow-up-template"
-                    className="min-h-24 w-full rounded-xl border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                    className="min-h-24 w-full rounded-xl border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15"
                     value={followUpTemplate}
                     onChange={(event) => setFollowUpTemplate(event.target.value)}
                     placeholder={"Hi {{firstName}},\n\nJust checking you saw my note — no rush at all. Is there anything else I can do on my end?\n\nBest,\n{{myName}}"}
@@ -811,9 +811,9 @@ export default function CampaignCreatePage({
 
           <aside className="grid gap-4 lg:sticky lg:top-6">
             <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm" data-reveal>
-              <div className="flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#fbfaf6] px-4 py-3">
+              <div className="flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#fcf9f4] px-4 py-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-neutral-500">Live preview</p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#4f5f3c]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#e2eed9] px-2 py-0.5 text-[10px] font-semibold text-[#435e3a]">
                   <Glyph icon={Sparkles} size={11} /> Auto-filled
                 </span>
               </div>
@@ -821,7 +821,7 @@ export default function CampaignCreatePage({
               <div className="p-4">
                 {primary ? (
                   <div className="flex items-center gap-2.5 border-b border-neutral-100 pb-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[11px] font-bold text-[#4f5f3c]">{initialsOf(primary.fullName)}</span>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eaf2e2] text-[11px] font-bold text-[#435e3a]">{initialsOf(primary.fullName)}</span>
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-neutral-900">{primary.fullName}</p>
                       <p className="truncate text-[10px] text-neutral-500">{emailsOf(primary).join(' · ') || "No email yet"}</p>
@@ -839,12 +839,12 @@ export default function CampaignCreatePage({
                 <p className="mt-3 text-sm font-semibold leading-5 text-neutral-900">
                   {resolve(subject) || "Your subject line appears here"}
                 </p>
-                <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-neutral-100 bg-[#fdfdfc] p-3 text-xs leading-5 text-neutral-700">
+                <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-neutral-100 bg-[#fffdfa] p-3 text-xs leading-5 text-neutral-700">
                   {resolve(templateBody) || "Your message appears here as you type."}
                 </div>
 
                 {primary && companyName && (
-                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-2.5">
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-neutral-200 bg-[#fcf9f4] p-2.5">
                     <CompanyLogo name={companyName} website={companyWebsite} size="xs" />
                     <div className="min-w-0">
                       <p className="truncate text-[11px] font-semibold text-neutral-800">{companyName}</p>
@@ -861,12 +861,12 @@ export default function CampaignCreatePage({
                 <span className="text-[11px] font-bold text-neutral-800">{readyCount}/{checklist.length}</span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-200">
-                <div className="h-full rounded-full bg-[#7f9a5f] transition-all" style={{ width: `${(readyCount / checklist.length) * 100}%` }} />
+                <div className="h-full rounded-full bg-[#668a57] transition-all" style={{ width: `${(readyCount / checklist.length) * 100}%` }} />
               </div>
               <ul className="mt-3 grid gap-1.5">
                 {checklist.map((item) => (
                   <li key={item.label} className="flex items-center gap-2 text-[11px]">
-                    <span className={`grid size-4 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#5f7247] text-white" : "border border-neutral-300 bg-white text-transparent"}`}>
+                    <span className={`grid size-4 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#4f6e44] text-white" : "border border-neutral-300 bg-white text-transparent"}`}>
                       <Glyph icon={Check} size={10} />
                     </span>
                     <span className={item.done ? "text-neutral-700" : "text-neutral-400"}>{item.label}</span>

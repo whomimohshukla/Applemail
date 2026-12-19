@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   CreditCard,
   History,
+  Inbox,
   LogOut,
   Menu,
   PlayCircle,
@@ -18,6 +19,7 @@ import {
   type LucideIcon
 } from "lucide-react";
 import { Wordmark } from "./Logo.js";
+import { UserAvatar } from "./UserAvatar.js";
 import { FlowShowcase } from "./FlowShowcase.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { request } from "../lib/api.js";
@@ -29,9 +31,12 @@ import type { User } from "../types/user.js";
 type Navigate = (path: string, state?: any) => void;
 
 const MIN_SIDEBAR_WIDTH = 220;
-const MAX_SIDEBAR_WIDTH = 420;
+const MAX_SIDEBAR_WIDTH = 360;
 const DEFAULT_SIDEBAR_WIDTH = 280;
 const SIDEBAR_WIDTH_KEY = "applyemail:sidebar-width";
+const SIDEBAR_PLAN_MODE_KEY = "applyemail:sidebar-plan-mode";
+
+type SidebarPlanMode = "expanded" | "strip" | "hidden";
 
 function clampSidebarWidth(value: number) {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(value)));
@@ -43,15 +48,10 @@ const navItems: Array<{ label: string; path: string; icon: LucideIcon; match: (p
   { label: "Quick send", path: "/quick-send", icon: ClipboardPaste, match: (path) => path === "/quick-send" },
   { label: "Companies", path: "/companies", icon: Building2, match: (path) => path === "/companies" },
   { label: "Campaigns", path: "/campaigns", icon: Send, match: (path) => path.startsWith("/campaigns") },
+  { label: "Follow-ups", path: "/follow-ups", icon: Inbox, match: (path) => path === "/follow-ups" },
   { label: "Sent", path: "/sent", icon: History, match: (path) => path === "/sent" },
   { label: "Contacts", path: "/contacts", icon: UsersRound, match: (path) => path === "/contacts" }
 ];
-
-function initialsOf(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return "?";
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-}
 
 function formatRunDate(value: string) {
   const date = new Date(value);
@@ -72,7 +72,7 @@ function BrandLockup({ onClick, small = false }: { onClick: () => void; small?: 
     <button
       type="button"
       onClick={onClick}
-      className="brand-lockup inline-flex min-w-0 items-center overflow-visible text-left outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-[#f4976c]"
+      className="brand-lockup inline-flex min-w-0 items-center overflow-visible text-left outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-[#ef8556]"
     >
       <span className="min-w-0 whitespace-nowrap">
         <Wordmark className={`block text-white ${small ? "text-[19px]" : "text-[22px]"}`} />
@@ -84,10 +84,16 @@ function BrandLockup({ onClick, small = false }: { onClick: () => void; small?: 
 
 function SidebarPlanCard({
   billing,
-  onOpen
+  mode,
+  onOpen,
+  onCollapse,
+  onHide
 }: {
   billing: BillingSummary;
+  mode: Exclude<SidebarPlanMode, "hidden">;
   onOpen: () => void;
+  onCollapse: () => void;
+  onHide: () => void;
 }) {
   const limit = billing.limits.monthlySearches;
   const used = billing.usage.monthlySearches;
@@ -97,46 +103,74 @@ function SidebarPlanCard({
     month: "short",
     day: "numeric"
   });
+  const remaining =
+    billing.usage.remainingSearches === null ? "Unlimited" : `${billing.usage.remainingSearches} left`;
+
+  // Slim one-line strip: premium/admin always, free plan once collapsed.
+  // Keeps the reminder visible without stealing height from Recent chats.
+  if (mode === "strip") {
+    return (
+      <div className="sidebar-plan-strip">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-medium text-white/70 transition hover:text-white"
+        >
+          <span className="truncate">
+            {billing.isAdmin ? "Admin · unlimited searches" : `${billing.planName} · ${remaining}`}
+          </span>
+          {!billing.premium && !billing.isAdmin && (
+            <span className="shrink-0 font-semibold text-[#8fae78]">Upgrade</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onHide}
+          aria-label="Hide plan reminder"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-white/45 transition hover:bg-white/10 hover:text-white/80"
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="sidebar-plan-card">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-mono text-[9px] font-semibold tracking-[.16em] text-white/55">
-          {billing.isAdmin ? "ADMIN" : "YOUR PLAN"}
-        </p>
-        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-semibold text-white/75">
-          {billing.planName}
-        </span>
+        <p className="font-mono text-[9px] font-semibold tracking-[.16em] text-white/55">YOUR PLAN</p>
+        <div className="flex items-center gap-1">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-semibold text-white/75">
+            {billing.planName}
+          </span>
+          <button
+            type="button"
+            onClick={onCollapse}
+            aria-label="Collapse plan reminder"
+            className="grid size-6 place-items-center rounded-md text-white/45 transition hover:bg-white/10 hover:text-white/80"
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      {billing.isAdmin ? (
-        <p className="mt-2 text-[11px] leading-5 text-white/65">Unlimited searches · no daily cap</p>
-      ) : (
-        <>
-          <p className="mt-2 text-[11px] font-semibold text-white/85">
-            {used} <span className="font-normal text-white/55">of {limit ?? "∞"} searches</span>
-          </p>
-          <div className={`sidebar-plan-meter mt-2 ${tone}`} aria-hidden="true">
-            <span style={{ width: `${percent}%` }} />
-          </div>
-          <p className="mt-2 text-[10px] leading-4 text-white/50">
-            {billing.usage.remainingSearches === null
-              ? "Unlimited"
-              : `${billing.usage.remainingSearches} left`} · resets {resets}
-          </p>
-        </>
-      )}
+      <p className="mt-1.5 truncate text-[11px] font-semibold text-white/85">
+        {used} <span className="font-normal text-white/55">of {limit ?? "∞"} searches · {remaining} · resets {resets}</span>
+      </p>
+      <div className={`sidebar-plan-meter mt-1.5 ${tone}`} aria-hidden="true">
+        <span style={{ width: `${percent}%` }} />
+      </div>
 
       <button
         type="button"
         onClick={onOpen}
         className={
           billing.premium && !billing.isAdmin
-            ? "mt-2.5 inline-flex min-h-8 w-full items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] px-3 text-[11px] font-semibold text-white/80 transition hover:bg-white/10"
-            : "mt-2.5 inline-flex min-h-8 w-full items-center justify-center rounded-lg bg-[#a4b885] px-3 text-[11px] font-semibold text-[#15130f] shadow-[0_8px_20px_-14px_rgba(164,184,133,.9)] transition hover:bg-[#b9c9a1]"
+            ? "mt-2 inline-flex min-h-7 w-full items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] px-3 text-[11px] font-semibold text-white/80 transition hover:bg-white/10"
+            : "mt-2 inline-flex min-h-7 w-full items-center justify-center rounded-lg bg-[#8fae78] px-3 text-[11px] font-semibold text-[#16140f] shadow-[0_8px_20px_-14px_rgba(164,184,133,.9)] transition hover:bg-[#a8c594]"
         }
       >
-        {billing.isAdmin ? "Billing details" : billing.premium ? "Manage plan" : "Upgrade plan"}
+        {billing.premium ? "Manage plan" : "Upgrade plan"}
       </button>
     </div>
   );
@@ -164,8 +198,22 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [planMode, setPlanMode] = useState<SidebarPlanMode>(() => {
+    const saved = window.localStorage.getItem(SIDEBAR_PLAN_MODE_KEY);
+    if (saved === "expanded" || saved === "strip" || saved === "hidden") return saved;
+    return billing?.premium || billing?.isAdmin ? "strip" : "expanded";
+  });
   const profileRef = useRef<HTMLDivElement | null>(null);
   const profileButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  function changePlanMode(next: SidebarPlanMode) {
+    setPlanMode(next);
+    window.localStorage.setItem(SIDEBAR_PLAN_MODE_KEY, next);
+  }
+
+  // Premium/admin never need the tall meter card — a slim strip is enough.
+  const effectivePlanMode: SidebarPlanMode =
+    billing && (billing.premium || billing.isAdmin) && planMode !== "hidden" ? "strip" : planMode;
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -208,14 +256,14 @@ function SidebarContent({
     <>
       <div className="flex min-h-0 flex-1 flex-col">
         {showBrand && (
-          <div className="mx-4 mt-5">
+          <div className="mx-4 mt-4">
             <BrandLockup onClick={() => navigateTo("/workspace")} />
           </div>
         )}
 
-        <nav className="mt-5 px-3" aria-label="Workspace navigation">
-          <p className="px-3.5 pb-3 font-mono text-[10.5px] font-semibold tracking-[.16em] text-white/60">WORKSPACE</p>
-          <ul className="grid gap-2">
+        <nav className="mt-4 px-3" aria-label="Workspace navigation">
+          <p className="px-3.5 pb-2 font-mono text-[10.5px] font-semibold tracking-[.16em] text-white/60">WORKSPACE</p>
+          <ul className="grid gap-1">
             {navItems.map((item) => {
               const active = item.match(pathname);
               const Icon = item.icon;
@@ -231,25 +279,42 @@ function SidebarContent({
                       <Icon size={17} strokeWidth={1.9} />
                     </span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {active && <span className="size-1.5 shrink-0 rounded-full bg-[#f4976c]" aria-hidden="true" />}
+                    {active && <span className="size-1.5 shrink-0 rounded-full bg-[#ef8556]" aria-hidden="true" />}
                   </button>
                 </li>
               );
             })}
           </ul>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              onNavigate?.();
+              window.dispatchEvent(new Event("applyemail:open-chat"));
+            }}
+            className="sidebar-nav-item mt-1.5"
+          >
+            <span className="sidebar-nav-icon" aria-hidden="true">
+              <Sparkles size={17} strokeWidth={1.9} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">Ask Ava</span>
+            <span className="rounded-full bg-[#ef8556]/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[.1em] text-[#f6b797]">
+              AI
+            </span>
+          </button>
         </nav>
 
-        <div className="mt-6 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-white/[0.07] px-3 pb-2 pr-2 pt-5">
-          <div className="flex items-center justify-between px-3 pb-3">
+        <div className="sidebar-scroll mt-4 flex min-h-[132px] flex-1 flex-col overflow-y-auto border-t border-white/[0.07] px-3 pb-3 pr-2">
+          <div className="sticky top-0 z-10 -mx-1 flex items-center justify-between bg-[#16140f] px-3 pb-2 pt-4">
             <p className="font-mono text-[10.5px] font-semibold tracking-[.16em] text-white/60">RECENT CHATS</p>
             {runs.length > 0 && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] font-semibold text-white/60">{runs.length}</span>}
           </div>
           {runs.length === 0 ? (
-            <p className="px-3 py-3 text-[11.5px] leading-5 text-white/60">
+            <p className="px-3 py-2 text-[11.5px] leading-5 text-white/60">
               Your completed company searches will appear here so you can pick up where you left off.
             </p>
           ) : (
-            <ul className="sidebar-runs grid grid-cols-1 gap-2">
+            <ul className="sidebar-runs grid grid-cols-1 gap-1.5 pb-2">
               {runs.map((run) => (
                 <li key={run.id}>
                   <button
@@ -261,7 +326,7 @@ function SidebarContent({
                     <span className="block truncate text-[13px] font-medium leading-4 text-white/85">{runLabel(run)}</span>
                     <span className="mt-1 flex items-center gap-1.5 text-[10.5px] text-white/60">
                       <span className={`size-1.5 shrink-0 rounded-full ${
-                        run.status === "FAILED" ? "bg-[#f4976c]" : run.status === "PENDING" ? "bg-[#fbe8a6]" : "bg-[#a4b885]"
+                        run.status === "FAILED" ? "bg-[#ef8556]" : run.status === "PENDING" ? "bg-[#f6dfa0]" : "bg-[#8fae78]"
                       }`} aria-hidden="true" />
                       {run.status === "COMPLETED" ? `${run.companyCount} matches` : run.status.toLowerCase()}
                       <span aria-hidden="true">·</span>
@@ -275,14 +340,17 @@ function SidebarContent({
         </div>
       </div>
 
-      {billing && (
+      {billing && effectivePlanMode !== "hidden" && (
         <SidebarPlanCard
           billing={billing}
+          mode={effectivePlanMode}
           onOpen={() => navigateTo("/billing")}
+          onCollapse={() => changePlanMode("strip")}
+          onHide={() => changePlanMode("hidden")}
         />
       )}
 
-      <div className="border-t border-white/10 p-3.5" ref={profileRef}>
+      <div className="sidebar-profile-footer border-t border-white/10 p-3.5" ref={profileRef}>
         <button
           ref={profileButtonRef}
           type="button"
@@ -292,9 +360,7 @@ function SidebarContent({
           className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.06]"
         >
           <span className="sr-only">Account menu</span>
-          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-[#a4b885] text-[13px] font-bold text-[#15130f]">
-            {initialsOf(user.name)}
-          </span>
+          <UserAvatar user={user} size={40} className="shrink-0" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-semibold text-white">{user.name}</span>
             <span className="block truncate text-[10.5px] text-white/60">{user.email}</span>
@@ -307,7 +373,7 @@ function SidebarContent({
             role="menu"
             aria-label="Account menu"
             onKeyDown={onMenuKeyDown}
-            className="site-menu absolute bottom-16 left-3 right-3 z-10 rounded-2xl border border-white/10 bg-[#1c1a15] p-1.5 shadow-[0_28px_60px_-24px_rgba(0,0,0,.85)]"
+            className="sidebar-account-menu"
           >
             <button type="button" role="menuitem" onClick={() => navigateTo("/settings")} className="sidebar-menu-item">
               <Settings size={15} aria-hidden="true" /> Settings
@@ -324,7 +390,7 @@ function SidebarContent({
               <PlayCircle size={15} aria-hidden="true" /> Product tour
             </button>
             <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
-            <button type="button" role="menuitem" onClick={onRequestSignOut} className="sidebar-menu-item !text-[#f4976c]">
+            <button type="button" role="menuitem" onClick={onRequestSignOut} className="sidebar-menu-item !text-[#ef8556]">
               <LogOut size={15} aria-hidden="true" /> Sign out
             </button>
           </div>
@@ -350,18 +416,20 @@ export function WorkspaceShell({
 }) {
   const [runs, setRuns] = useState<ResearchRunSummary[]>([]);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileAccountOpen, setMobileAccountOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
-    return Number.isFinite(saved) && saved >= MIN_SIDEBAR_WIDTH && saved <= MAX_SIDEBAR_WIDTH
-      ? saved
-      : DEFAULT_SIDEBAR_WIDTH;
+    return Number.isFinite(saved) && saved > 0 ? clampSidebarWidth(saved) : DEFAULT_SIDEBAR_WIDTH;
   });
   const hamburgerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileAccountRef = useRef<HTMLDivElement | null>(null);
+  const mobileAccountButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
+  const drawerTouchX = useRef<number | null>(null);
 
   useEffect(() => {
     document.body.classList.add("has-workspace-shell");
@@ -387,6 +455,25 @@ export function WorkspaceShell({
       window.removeEventListener(RUNS_CHANGED_EVENT, loadRuns);
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileAccountOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileAccountOpen(false);
+        mobileAccountButtonRef.current?.focus();
+      }
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (!mobileAccountRef.current?.contains(event.target as Node)) setMobileAccountOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [mobileAccountOpen]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -494,11 +581,11 @@ export function WorkspaceShell({
     >
       <a href="#main-content" className="skip-link workspace-skip">Skip to content</a>
 
-      <aside className="app-sidebar hidden md:flex" style={{ width: sidebarWidth }} aria-label="Workspace sidebar">
+      <aside className="app-sidebar hidden lg:flex" style={{ width: sidebarWidth }} aria-label="Workspace sidebar">
         <SidebarContent {...shared} />
         <button
           type="button"
-          className="sidebar-resizer hidden md:grid"
+          className="sidebar-resizer hidden lg:grid"
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize sidebar"
@@ -512,14 +599,14 @@ export function WorkspaceShell({
         </button>
       </aside>
 
-      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-2.5 border-b border-[#e4e1d8]/80 bg-[#f7f5f0]/92 px-3 backdrop-blur-xl md:hidden">
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-2.5 border-b border-[#e6dfd2]/80 bg-[#f7f3eb]/92 px-3 backdrop-blur-xl lg:hidden">
         <button
           ref={hamburgerRef}
           type="button"
           aria-label="Open navigation"
           aria-expanded={mobileOpen}
           onClick={() => setMobileOpen(true)}
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-[#e4e1d8] bg-white text-neutral-800"
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-[#e6dfd2] bg-white text-neutral-800"
         >
           <Menu size={18} aria-hidden="true" />
         </button>
@@ -527,36 +614,105 @@ export function WorkspaceShell({
           <Wordmark className="text-[19px]" />
           <span className="sr-only">Home</span>
         </button>
-        {billing && !billing.premium && (
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {billing && !billing.premium && (
+            <button
+              type="button"
+              onClick={() => go("/billing")}
+              className="rounded-full bg-[#ef8556] px-3 py-1.5 text-[11px] font-semibold text-[#16140f] shadow-sm"
+            >
+              Upgrade
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => go("/billing")}
-            className="ml-auto rounded-full bg-[#f4976c] px-3 py-1.5 text-[11px] font-semibold text-[#15130f] shadow-sm"
+            onClick={() => window.dispatchEvent(new Event("applyemail:open-chat"))}
+            aria-label="Open ApplyEmail assistant"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#e6dfd2] bg-white text-[#3f5b36] transition hover:border-[#8fae78] hover:bg-[#eaf2e2]"
           >
-            Upgrade
+            <Sparkles size={16} aria-hidden="true" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className={`${billing && !billing.premium ? "" : "ml-auto"} grid size-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-[11px] font-semibold text-white`}
-        >
-          <span aria-hidden="true">{initialsOf(user.name)}</span>
-          <span className="sr-only">Open account menu</span>
-        </button>
+          <div className="relative" ref={mobileAccountRef}>
+            <button
+              ref={mobileAccountButtonRef}
+              type="button"
+              onClick={() => setMobileAccountOpen((open) => !open)}
+              aria-label="Open account menu"
+              aria-haspopup="menu"
+              aria-expanded={mobileAccountOpen}
+              className="grid size-9 shrink-0 place-items-center rounded-full transition hover:ring-2 hover:ring-[#8fae78]/50"
+            >
+              <UserAvatar user={user} size={36} />
+            </button>
+            {mobileAccountOpen && (
+              <div role="menu" aria-label="Account menu" className="mobile-account-menu">
+                <div className="flex items-center gap-2.5 px-3 pb-2.5 pt-2">
+                  <UserAvatar user={user} size={36} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13px] font-semibold text-white">{user.name}</span>
+                    <span className="block truncate text-[10.5px] text-white/60">{user.email}</span>
+                  </span>
+                </div>
+                <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setMobileAccountOpen(false); go("/settings"); }}
+                  className="sidebar-menu-item"
+                >
+                  <Settings size={15} aria-hidden="true" /> Settings
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setMobileAccountOpen(false); go("/billing"); }}
+                  className="sidebar-menu-item"
+                >
+                  <CreditCard size={15} aria-hidden="true" /> Billing
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setMobileAccountOpen(false); setTourOpen(true); }}
+                  className="sidebar-menu-item"
+                >
+                  <PlayCircle size={15} aria-hidden="true" /> Product tour
+                </button>
+                <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setMobileAccountOpen(false); setSignOutOpen(true); }}
+                  className="sidebar-menu-item !text-[#ef8556]"
+                >
+                  <LogOut size={15} aria-hidden="true" /> Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </header>
 
-      <div className="workspace-content min-h-screen pt-14 md:pt-0">{children}</div>
+      <div className="workspace-content min-h-screen pt-14 lg:pt-0">{children}</div>
 
       {mobileOpen && createPortal(
-        <div className="sidebar-backdrop fixed inset-0 z-[90] md:hidden">
-          <div className="absolute inset-0 bg-[#15130f]/72 backdrop-blur-sm" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+        <div className="sidebar-backdrop fixed inset-0 z-[90] lg:hidden">
+          <div className="sidebar-backdrop-bg absolute inset-0 bg-[#16140f]/72 backdrop-blur-sm" onClick={() => setMobileOpen(false)} aria-hidden="true" />
           <div
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
-            className="sidebar-drawer absolute inset-y-0 left-0 flex w-[min(320px,86vw)] flex-col bg-[#15130f] text-white shadow-[0_30px_80px_-30px_rgba(0,0,0,.9)]"
+            onTouchStart={(event) => {
+              drawerTouchX.current = event.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(event) => {
+              const startX = drawerTouchX.current;
+              drawerTouchX.current = null;
+              const endX = event.changedTouches[0]?.clientX;
+              if (startX !== null && endX !== undefined && startX - endX > 64) setMobileOpen(false);
+            }}
+            className="sidebar-drawer absolute inset-y-0 left-0 flex w-[min(320px,86vw)] flex-col bg-[#16140f] text-white shadow-[0_30px_80px_-30px_rgba(0,0,0,.9)]"
           >
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
               <BrandLockup small onClick={() => { setMobileOpen(false); go("/workspace"); }} />
