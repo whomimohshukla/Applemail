@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { request, uploadFile } from "../lib/api.js";
 import { toast, RUNS_CHANGED_EVENT } from "../lib/feedback.js";
 import type { ResearchFilters, ResearchModel, ResearchRun, ResearchRunSummary, ResumeProfile, ResumeRecord } from "../types/research.js";
 import { Glyph } from "../components/Glyph.js";
-import { ArrowLeft, ArrowRight, Building2, Check, Database, Expand, Eye, FileText, Fish, Globe, MapPin, RefreshCw, RotateCcw, Search, Server, SlidersHorizontal, Sparkles, Target } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, Circle, Compass, Database, Expand, Eye, FileText, Fish, Globe, ListChecks, MapPin, RefreshCw, RotateCcw, Search, Server, ShieldCheck, SlidersHorizontal, Sparkles, Target } from "lucide-react";
 import { ResumePickerModal } from "../components/ResumePickerModal.js";
 import { PromptEditor } from "../components/PromptEditor.js";
 import { FullscreenModal } from "../components/FullscreenModal.js";
@@ -386,14 +387,17 @@ export function ResearchPage({
     setResumeError("");
     if (!/\.(pdf|docx)$/i.test(file.name)) {
       setResumeError("Choose a PDF or DOCX resume.");
+      toast.error("Choose a PDF or DOCX resume.");
       return false;
     }
     if (file.size > 8 * 1024 * 1024) {
       setResumeError("Resume files must be 8 MB or smaller.");
+      toast.error("Resume files must be 8 MB or smaller.");
       return false;
     }
     if (!models?.aiConfigured) {
       setResumeError("Resume analysis is not configured. Add an OpenAI or Gemini API key to server/.env first.");
+      toast.error("Resume analysis is not configured yet.");
       return false;
     }
     setUploading(true);
@@ -404,10 +408,17 @@ export function ResearchPage({
       setPrompt(result.resume.suggestedPrompt);
       setResumeError("");
       setActiveStep("search");
-      toast.success("Resume analyzed — your profile is ready.");
+      toast.success("Resume analyzed — your profile is ready.", {
+        description: "We drafted a research brief from your experience. Review it in Step 2."
+      });
+      window.setTimeout(() => {
+        searchStepRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
       return true;
     } catch (uploadError) {
-      setResumeError(uploadError instanceof Error ? uploadError.message : "Could not analyze this resume.");
+      const message = uploadError instanceof Error ? uploadError.message : "Could not analyze this resume.";
+      setResumeError(message);
+      toast.error(message, { description: "Check the file and try uploading again." });
       return false;
     } finally {
       setUploading(false);
@@ -446,7 +457,9 @@ export function ResearchPage({
         : "Resume profile saved. Your edited search brief was kept.");
       toast.success("Resume profile saved.");
     } catch (saveError) {
-      setResumeError(saveError instanceof Error ? saveError.message : "Could not save your resume profile.");
+      const message = saveError instanceof Error ? saveError.message : "Could not save your resume profile.";
+      setResumeError(message);
+      toast.error(message);
     } finally {
       setSavingProfile(false);
     }
@@ -476,7 +489,9 @@ export function ResearchPage({
       setPreferencesMessage("Search preferences saved for your next search.");
       toast.success("Search preferences saved.");
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Could not save your search preferences.");
+      const message = saveError instanceof Error ? saveError.message : "Could not save your search preferences.";
+      setError(message);
+      toast.error(message, { description: "Your filters are still saved as a draft on this device." });
     } finally {
       setSavingPreferences(false);
     }
@@ -522,7 +537,10 @@ export function ResearchPage({
     setResearching(true);
     setResearchStage(0);
     setProvidersUsed([]);
-    jumpToStep("results");
+    setActiveStep("results");
+    window.setTimeout(() => {
+      resultsStepRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
     if (researchStageTimer.current) clearInterval(researchStageTimer.current);
     researchStageTimer.current = setInterval(() => {
       setResearchStage((stage) => (stage >= 4 ? stage : stage + 1));
@@ -544,6 +562,20 @@ export function ResearchPage({
       });
       setProvidersUsed(result.providersUsed ?? []);
       setCompletedRun(result.run);
+      const foundCount = result.run.companies.length;
+      if (result.run.status === "COMPLETED" && foundCount > 0) {
+        toast.success(`Found ${foundCount} ${foundCount === 1 ? "company" : "companies"} for your brief`, {
+          description: "Ranked by fit with sources cited — review each match below."
+        });
+      } else if (result.run.status === "COMPLETED") {
+        toast.info("Search finished with no matches", {
+          description: "Try widening your filters or rewording the brief, then run it again."
+        });
+      } else {
+        toast.warning("Search finished without matches", {
+          description: result.run.error || "Review the brief and filters, then try again."
+        });
+      }
       setRuns((current) => [{
         id: result.run.id,
         prompt: result.run.prompt,
@@ -600,7 +632,9 @@ export function ResearchPage({
         const result = await request<{ run: ResearchRun }>(`/research/runs/${encodeURIComponent(run.id)}`);
         setCompletedRun(result.run);
       } catch (openError) {
-        setError(openError instanceof Error ? openError.message : "Could not open this research chat.");
+        const message = openError instanceof Error ? openError.message : "Could not open this research chat.";
+        setError(message);
+        toast.error(message, { description: "Try opening it again from Recent chats in the sidebar." });
         setOpeningRunId("");
         return;
       }
@@ -609,7 +643,37 @@ export function ResearchPage({
     }
     setError("");
     setOpeningRunId("");
-    jumpToStep("results");
+    setActiveStep("results");
+    window.setTimeout(() => {
+      resultsStepRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  }
+
+  function startNewSearch() {
+    setPrompt("");
+    setMaxTeamSize("");
+    setIndustries("");
+    setLocations("");
+    setRemoteFriendly(false);
+    setResultLimit("10");
+    setReviewingCriteria(false);
+    setCompletedRun(null);
+    setError("");
+    setResumeError("");
+    setLimitReached(false);
+    setPreferencesMessage("");
+    setProfileMessage("");
+    window.history.replaceState({}, "", "/workspace");
+    const target: ResearchStep = resume ? "search" : "resume";
+    setActiveStep(target);
+    window.setTimeout(() => {
+      (target === "search" ? searchStepRef.current : resumeStepRef.current)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    toast.success("Fresh search ready", {
+      description: resume
+        ? "Your resume is kept — write a new brief for your next target list."
+        : "Add your resume to start matching against your experience."
+    });
   }
 
   // Deep link from the sidebar's Recent chats list.
@@ -643,23 +707,69 @@ export function ResearchPage({
     ? new Date(billing.usage.resetsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
     : "";
 
+  const briefReady = prompt.trim().length >= 10;
+  const filtersActive = Boolean(maxTeamSize.trim() || industries.trim() || locations.trim() || remoteFriendly);
+  const aiReady = Boolean(models?.aiConfigured && models.searchConfigured);
+  const readinessItems: { key: string; label: string; hint: string; done: boolean; step: ResearchStep }[] = [
+    {
+      key: "resume",
+      label: "Resume profile",
+      hint: resume ? "Skills and experience extracted" : "Upload a PDF or DOCX resume",
+      done: Boolean(resume),
+      step: "resume"
+    },
+    {
+      key: "brief",
+      label: "Research brief",
+      hint: briefReady ? "Ready to guide your search" : "Describe the companies you want",
+      done: briefReady,
+      step: "search"
+    },
+    {
+      key: "providers",
+      label: "AI & live search",
+      hint: aiReady ? "Providers connected" : "Waiting for API configuration",
+      done: aiReady,
+      step: "search"
+    }
+  ];
+  const readinessDone = readinessItems.filter((item) => item.done).length;
+  const readinessPercent = Math.round((readinessDone / readinessItems.length) * 100);
+  const currentStepIndex = researchStepOrder.indexOf(activeStep) + 1;
+  const nextReadiness = readinessItems.find((item) => !item.done);
+  const profileInitials = (resume?.profile.fullName || user.name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+
   return (
-    <main className="workspace-ui app-aurora min-h-screen pb-24 text-neutral-900 sm:pb-0">
-      <div className="mx-auto w-full max-w-7xl px-6 py-8 max-sm:px-4 max-sm:py-5">
-        <div className="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <p className="eyebrow">Company discovery</p>
-            <h1 className="page-title">Find your next <span className="gradient-text">opportunity</span></h1>
-            <p className="page-subtitle">Add your experience, describe who you want to meet, then review sourced company matches.</p>
+    <main className="workspace-ui app-aurora rp-page min-h-screen pb-24 text-neutral-900 sm:pb-0">
+      <div className="mx-auto w-full max-w-7xl px-5 py-6 max-sm:px-4 max-sm:py-5 sm:px-6 sm:py-8">
+        <header className="rp-intro">
+          <div className="rp-intro-copy">
+            <p className="rp-intro-kicker">Company research</p>
+            <h1 className="rp-intro-title">Find companies that fit you</h1>
+            <p className="rp-intro-sub">
+              Upload your resume, describe the kind of company you want, and review real matches with links you can check yourself.
+            </p>
           </div>
-          <button type="button" onClick={onOpenCompanies} className="btn-ghost !min-h-11 w-full justify-center !text-sm sm:w-auto">
-            <Glyph icon={Building2} size={15} />
-            Saved companies{runs.length > 0 ? ` · ${runs.reduce((total, run) => total + run.companyCount, 0)} results from ${runs.length} ${runs.length === 1 ? "search" : "searches"}` : ""}
-          </button>
-        </div>
+          <div className="rp-intro-actions">
+            <button type="button" onClick={onOpenCompanies} className="rp-intro-btn">
+              <Glyph icon={Building2} size={15} />
+              Saved companies
+            </button>
+            <button type="button" onClick={startNewSearch} className="rp-intro-btn is-primary">
+              <Glyph icon={RotateCcw} size={14} />
+              New search
+            </button>
+          </div>
+        </header>
 
         {showUpgradeBanner && billing && (
-          <div className={`upgrade-banner mt-5 ${usageLimited ? "is-limit" : ""}`}>
+          <div className={`upgrade-banner mt-4 ${usageLimited ? "is-limit" : ""}`}>
             <span className="upgrade-banner-icon" aria-hidden="true">
               <Glyph icon={Sparkles} size={17} />
             </span>
@@ -708,435 +818,596 @@ export function ResearchPage({
           </div>
         )}
 
-        <nav className="sticky top-[68px] z-30 md:top-4 mt-7 rounded-3xl border border-neutral-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:px-6" aria-label="Research steps">
-          <ol className="grid grid-cols-3 items-start">
+        <nav className="rp-stepper" aria-label="Research steps">
+          <div className="rp-stepper-head">
+            <span className="rp-stepper-eyebrow">
+              <Glyph icon={Compass} size={13} />
+              Your research path
+            </span>
+            <span className="rp-stepper-progress-label">
+              Step {currentStepIndex} of {researchStepOrder.length}
+            </span>
+          </div>
+          <ol className="rp-stepper-list">
             {([
               {
                 step: "resume" as ResearchStep,
                 number: "1",
                 label: "Add your resume",
                 caption: loadingPage ? "Loading…" : resume ? "Profile ready" : "Start here",
-                done: Boolean(resume)
+                done: Boolean(resume),
+                icon: FileText
               },
               {
                 step: "search" as ResearchStep,
                 number: "2",
                 label: "Set your search",
                 caption: completedRun ? "Brief used" : prompt.trim().length >= 10 ? "Brief ready" : "Describe your goals",
-                done: Boolean(completedRun)
+                done: Boolean(completedRun),
+                icon: SlidersHorizontal
               },
               {
                 step: "results" as ResearchStep,
                 number: "3",
                 label: "Review matches",
-                caption: researching ? "Searching…" : completedRun ? `${completedRun.companies.length} results` : "Sources included",
-                done: completedRun?.status === "COMPLETED"
+                caption: researching ? "Searching live sources" : completedRun ? `${completedRun.companies.length} results` : "Sources included",
+                done: completedRun?.status === "COMPLETED",
+                icon: Target
               }
-            ]).map((item, index) => {
+            ]).map((item) => {
               const isCurrent = activeStep === item.step;
               const reachable = canGoToStep(item.step);
-              const prevDone = index === 1 ? Boolean(resume) : index === 2 ? Boolean(completedRun) : false;
+              const isBusy = item.step === "results" && researching;
               return (
-                <li key={item.step} className="relative flex flex-col items-center text-center">
-                  {index > 0 && (
-                    <span aria-hidden="true" className={`absolute right-1/2 top-[15px] h-0.5 w-full -translate-y-1/2 ${prevDone || isCurrent ? "bg-[#a4b885]" : "bg-neutral-200"}`} />
-                  )}
+                <li key={item.step} className="rp-step-item min-w-0">
                   <button
                     type="button"
                     onClick={() => jumpToStep(item.step)}
                     disabled={!reachable || (researching && item.step !== "results")}
                     aria-current={isCurrent ? "step" : undefined}
                     aria-label={`Step ${item.number}: ${item.label}`}
-                    className={`relative z-10 grid size-[31px] place-items-center rounded-full text-xs font-bold transition disabled:cursor-not-allowed ${
-                      item.done && !isCurrent
-                        ? "bg-[#5f7247] text-white shadow-sm"
-                        : isCurrent
-                          ? "bg-neutral-900 text-white shadow-md ring-4 ring-[#f4976c]/30"
-                          : reachable
-                            ? "border border-neutral-300 bg-white text-neutral-600 hover:border-[#a4b885] hover:text-[#4f5f3c]"
-                            : "border border-neutral-200 bg-[#f1efe8] text-neutral-500"
-                    }`}
+                    className={`rp-step ${isCurrent ? "is-current" : ""} ${item.done ? "is-done" : ""} ${isBusy ? "is-busy" : ""}`}
                   >
-                    {item.done && !isCurrent ? <Glyph icon={Check} size={14} strokeWidth={3} /> : item.number}
+                    <span className={`rp-step-num ${item.done && !isCurrent ? "is-done" : ""}`}>
+                      {item.done && !isCurrent
+                        ? <Glyph icon={Check} size={15} strokeWidth={3} />
+                        : isBusy
+                          ? <span className="rp-step-spinner" aria-hidden="true" />
+                          : isCurrent
+                            ? <Glyph icon={item.icon} size={16} />
+                            : item.number}
+                    </span>
+                    <span className="rp-step-copy min-w-0 flex-1">
+                      <span className="rp-step-label">{item.label}</span>
+                      <span className="rp-step-caption">
+                        {item.caption}
+                        {isBusy && (
+                          <span className="rp-step-dots" aria-hidden="true">
+                            <i /><i /><i />
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    {isCurrent && <span className="rp-step-live" aria-hidden="true" />}
                   </button>
-                  <span className={`mt-1.5 text-[10px] font-semibold leading-tight sm:text-[11px] ${isCurrent ? "text-neutral-900" : "text-neutral-500"}`}>{item.label}</span>
-                  <span className="mt-0.5 hidden max-w-full truncate px-1 text-[10px] leading-tight text-neutral-500 sm:block">{item.caption}</span>
                 </li>
               );
             })}
           </ol>
+          <div className="rp-stepper-rail" aria-hidden="true">
+            {researchStepOrder.map((step, index) => {
+              const stepNumber = index + 1;
+              return (
+                <span
+                  key={step}
+                  className={`rp-stepper-seg ${stepNumber <= currentStepIndex ? "is-filled" : ""} ${stepNumber === currentStepIndex ? "is-current" : ""}`}
+                >
+                  <i />
+                </span>
+              );
+            })}
+          </div>
         </nav>
 
-        <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="grid min-w-0 gap-5">
-            <section id="resume-step" ref={resumeStepRef} className="scroll-mt-24 md:scroll-mt-6 card-dark border-dark animate-in p-5 sm:p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${resume ? "bg-[#5f7247] text-white" : "bg-[#7f9a5f] text-white"}`}>{resume ? <Glyph icon={Check} size={18} strokeWidth={2.6} /> : "1"}</span>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#55613f]">Step 1</p>
-                    <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-neutral-900">Start with your resume</h2>
-                    <p className="mt-1 max-w-xl text-sm leading-6 text-neutral-500">We use your skills and experience to explain why each company may fit.</p>
+            {/* Step 1 — Resume */}
+            <section
+              id="resume-step"
+              ref={resumeStepRef}
+              className="rp-card rp-section"
+              style={{ "--rp-delay": "40ms" } as CSSProperties}
+            >
+              <div className="rp-card-head">
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <span className={`rp-step-badge ${resume ? "is-done" : "is-active"}`}>
+                    {resume ? <Glyph icon={Check} size={18} strokeWidth={2.8} /> : <Glyph icon={FileText} size={17} />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="rp-kicker">Step 1 · Your profile</p>
+                    <h2 className="rp-title">Start with your resume</h2>
+                    <p className="rp-desc">We use your skills and experience to explain why each company may fit your next move.</p>
                   </div>
                 </div>
-                {resume && <span className="rounded-full bg-[#f6f8ef] px-2.5 py-1 text-[10px] font-medium text-emerald-800">Profile ready</span>}
+                <span className={`rp-status ${resume ? "is-ready" : ""}`}>
+                  <span className="rp-status-dot" aria-hidden="true" />
+                  {resume ? "Profile ready" : "Not added yet"}
+                </span>
               </div>
-              {loadingPage ? (
-                <div className="mt-5 flex items-center gap-3 rounded-lg bg-neutral-50 p-4" role="status">
-                  <span className="size-4 animate-spin rounded-full border-2 border-neutral-200 border-t-neutral-700" />
-                  <p className="text-xs text-neutral-600">Loading your saved resume and workspace...</p>
-                </div>
-              ) : (
-                <div className="mt-5">
-                  <button
-                    type="button"
-                    onClick={() => setResumeModalOpen(true)}
-                    className="group flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-dashed border-[#ddd9cd] bg-white/80 p-4 text-left transition hover:border-[#a4b885] hover:bg-[#f6f8ef]/70"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className={`grid size-11 shrink-0 place-items-center rounded-xl text-white shadow-sm ${resume ? "bg-[#5f7247]" : "bg-[#d9d5c9]"}`} aria-hidden="true"><Glyph icon={FileText} size={19} /></span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-neutral-800">{resume ? resume.fileName : "No resume added yet"}</p>
-                        <p className="mt-1 truncate text-xs leading-5 text-neutral-500">{resume ? `${resume.profile.headline || resume.profile.fullName || user.name}${resume.profile.skills.length ? ` · ${resume.profile.skills.slice(0, 4).join(", ")}` : ""}` : "Click to choose a PDF or DOCX resume, up to 8 MB."}</p>
+
+              <div className="rp-card-body">
+                {loadingPage ? (
+                  <div className="rp-inline-loading" role="status">
+                    <span className="rp-spinner is-dark" aria-hidden="true" />
+                    <p>Loading your saved resume and workspace…</p>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setResumeModalOpen(true)}
+                      className={`rp-upload ${resume ? "is-ready" : ""}`}
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-3.5">
+                        <span className="rp-upload-icon" aria-hidden="true">
+                          <Glyph icon={FileText} size={20} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="rp-upload-title">
+                            {resume ? resume.fileName : "Add your resume to unlock matching"}
+                          </span>
+                          <span className="rp-upload-sub">
+                            {resume
+                              ? `${resume.profile.headline || resume.profile.fullName || user.name}${resume.profile.skills.length ? ` · ${resume.profile.skills.slice(0, 4).join(", ")}` : ""}`
+                              : "Choose a PDF or DOCX up to 8 MB. Your profile stays editable."}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="rp-upload-cta">
+                        {uploading ? "Analyzing…" : resume ? "Choose resume" : "Upload resume"}
+                      </span>
+                    </button>
+
+                    {resume && (
+                      <div className="rp-continue-row">
+                        <p className="rp-copy-sm text-[#6b6457]">
+                          Resume looks good? Continue to describe your ideal companies.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => jumpToStep("search")}
+                          className="btn-primary !min-h-9 !rounded-lg !px-3.5 !text-xs"
+                        >
+                          Continue to search
+                          <Glyph icon={ArrowRight} size={14} />
+                        </button>
                       </div>
+                    )}
+                  </>
+                )}
+
+                {resume && (
+                  <div className="rp-skill-row">
+                    <span className="rp-skill-label">Skills found</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {resume.profile.skills.slice(0, 8).map((skill) => (
+                        <span className="rp-skill" key={skill}>{skill}</span>
+                      ))}
+                      {resume.profile.skills.length > 8 && (
+                        <span className="rp-skill is-more">+{resume.profile.skills.length - 8} more</span>
+                      )}
                     </div>
-                    <span className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-neutral-700 transition group-hover:border-[#a4b885] group-hover:text-[#4f5f3c] max-sm:w-full max-sm:justify-center">
-                      {resume ? "Choose resume" : "Upload resume"}
-                    </span>
-                  </button>
-                  {resume && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11px] text-neutral-500">Resume looks good? Continue to describe your ideal companies.</p>
+                  </div>
+                )}
+
+                {resume && profileDraft && (
+                  <div className="mt-4 border-t border-[#efeae0] pt-4">
+                    {!editingProfile ? (
+                      <div className="rp-profile-preview">
+                        <span className="rp-avatar" aria-hidden="true">{profileInitials}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="rp-kicker">Extracted profile</p>
+                          <p className="rp-copy-sm mt-1 line-clamp-3 text-[#575044]">
+                            {resume.profile.summary || "Review your extracted experience before using it for company matching."}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setProfileMessage(""); setEditingProfile(true); }}
+                          className="rp-mini-btn shrink-0"
+                        >
+                          Review or edit
+                        </button>
+                      </div>
+                    ) : (
+                      <form className="rp-editor grid gap-3" onSubmit={(event) => void saveResumeProfile(event)}>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="rp-editor-title">Review and correct extracted details</p>
+                          <span className="rp-editor-note">Changes are used in matching &amp; email sign-off</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+                          <label className="rp-field">
+                            <span className="rp-field-label">Full name</span>
+                            <input className="rp-input" value={profileDraft.fullName} onChange={(event) => updateProfileDraft("fullName", event.target.value)} maxLength={120} />
+                          </label>
+                          <label className="rp-field">
+                            <span className="rp-field-label">Headline</span>
+                            <input className="rp-input" value={profileDraft.headline} onChange={(event) => updateProfileDraft("headline", event.target.value)} maxLength={200} />
+                          </label>
+                          <label className="rp-field">
+                            <span className="rp-field-label">Location</span>
+                            <input className="rp-input" value={profileDraft.location} onChange={(event) => updateProfileDraft("location", event.target.value)} maxLength={160} />
+                          </label>
+                          <label className="rp-field">
+                            <span className="rp-field-label">Years of experience</span>
+                            <input className="rp-input" type="number" min="0" max="80" value={profileDraft.yearsExperience ?? ""} onChange={(event) => updateProfileDraft("yearsExperience", event.target.value ? Number(event.target.value) : null)} />
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+                          <label className="rp-field">
+                            <span className="rp-field-label">Current role <span className="rp-field-hint">used in email sign-off</span></span>
+                            <input className="rp-input" value={profileDraft.currentRole ?? ""} onChange={(event) => updateProfileDraft("currentRole", event.target.value)} placeholder="Founding Full Stack Engineer" maxLength={160} />
+                          </label>
+                          <label className="rp-field">
+                            <span className="rp-field-label">Email <span className="rp-field-hint">used in email sign-off</span></span>
+                            <input className="rp-input" type="email" value={profileDraft.email ?? ""} onChange={(event) => updateProfileDraft("email", event.target.value)} placeholder="you@example.com" maxLength={254} />
+                          </label>
+                          <label className="rp-field">
+                            <span className="rp-field-label">Phone <span className="rp-field-hint">used in email sign-off</span></span>
+                            <input className="rp-input" type="tel" value={profileDraft.phone ?? ""} onChange={(event) => updateProfileDraft("phone", event.target.value)} placeholder="+91 …" maxLength={40} />
+                          </label>
+                        </div>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Professional summary</span>
+                          <textarea className="rp-textarea min-h-20" value={profileDraft.summary} onChange={(event) => updateProfileDraft("summary", event.target.value)} maxLength={1200} />
+                        </label>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Skills <span className="rp-field-hint">comma-separated</span></span>
+                          <textarea className="rp-textarea min-h-16" value={profileDraft.skills.join(", ")} onChange={(event) => updateProfileDraft("skills", splitList(event.target.value))} />
+                        </label>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Roles <span className="rp-field-hint">comma-separated</span></span>
+                          <textarea className="rp-textarea min-h-16" value={profileDraft.roles.join(", ")} onChange={(event) => updateProfileDraft("roles", splitList(event.target.value))} />
+                        </label>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Industries <span className="rp-field-hint">comma-separated</span></span>
+                          <textarea className="rp-textarea min-h-16" value={profileDraft.industries.join(", ")} onChange={(event) => updateProfileDraft("industries", splitList(event.target.value))} />
+                        </label>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Achievements <span className="rp-field-hint">one per line</span></span>
+                          <textarea className="rp-textarea min-h-20" value={profileDraft.achievements.join("\n")} onChange={(event) => updateProfileDraft("achievements", splitLines(event.target.value))} />
+                        </label>
+                        <label className="rp-field">
+                          <span className="rp-field-label">Projects <span className="rp-field-hint">one per line</span></span>
+                          <textarea className="rp-textarea min-h-20" value={profileDraft.projects.join("\n")} onChange={(event) => updateProfileDraft("projects", splitLines(event.target.value))} />
+                        </label>
+                        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+                          {([
+                            ["portfolio", "Portfolio"],
+                            ["github", "GitHub"],
+                            ["linkedin", "LinkedIn"],
+                            ["website", "Website"]
+                          ] as const).map(([key, label]) => {
+                            const links = profileDraft.links ?? { portfolio: "", github: "", linkedin: "", website: "" };
+                            return (
+                              <label key={key} className="rp-field">
+                                <span className="rp-field-label">{label} <span className="rp-field-hint">used in emails</span></span>
+                                <input
+                                  className="rp-input"
+                                  value={links[key]}
+                                  onChange={(event) => updateProfileDraft("links", { ...links, [key]: event.target.value })}
+                                  placeholder="https://..."
+                                  maxLength={300}
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <button type="button" onClick={() => { setProfileDraft(resume.profile); setEditingProfile(false); }} className="btn-ghost !min-h-9 !rounded-lg !px-3 !text-xs">
+                            Cancel
+                          </button>
+                          <button type="submit" disabled={savingProfile} className="btn-primary !min-h-9 !rounded-lg !px-3.5 !text-xs disabled:opacity-50">
+                            {savingProfile ? "Saving profile…" : "Save profile"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                    {profileMessage && (
+                      <div className="alert alert-success mt-3" role="status">
+                        <span className="flex items-start gap-2">
+                          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[#4f6e44] text-white" aria-hidden="true">
+                            <Glyph icon={Check} size={11} strokeWidth={3} />
+                          </span>
+                          {profileMessage}
+                        </span>
+                        <button type="button" onClick={() => setProfileMessage("")} className="alert-dismiss" aria-label="Dismiss saved profile message">Dismiss</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {resumeError && <div className="alert alert-error mt-3" role="alert">{resumeError}</div>}
+                <p className="rp-note mt-3">
+                  Your resume is analyzed by your selected AI provider. Company searches use a compact profile; your full resume is not sent to web search.
+                </p>
+              </div>
+            </section>
+
+            {/* Step 2 — Brief & filters */}
+            <section
+              id="search-step"
+              ref={searchStepRef}
+              className="rp-card rp-section"
+              style={{ "--rp-delay": "120ms" } as CSSProperties}
+            >
+              <div className="rp-card-head">
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <span className={`rp-step-badge ${resume ? "is-active" : ""}`}>
+                    {resume ? <Glyph icon={SlidersHorizontal} size={17} /> : "2"}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="rp-kicker">Step 2 · Your brief</p>
+                    <h2 className="rp-title">Describe the companies you want to find</h2>
+                    <p className="rp-desc">Start from the brief we wrote for you, or pick a focus below. Every word is editable.</p>
+                  </div>
+                </div>
+                <span className={`rp-status ${briefReady ? "is-ready" : ""}`}>
+                  <span className="rp-status-dot" aria-hidden="true" />
+                  {briefReady ? "Brief ready" : "Draft needed"}
+                </span>
+              </div>
+
+              <div className="rp-card-body">
+                {models && (!models.aiConfigured || !models.searchConfigured) && (
+                  <div className="alert alert-warning mb-4">
+                    {!models.aiConfigured && <>Configure <code>OPENAI_API_KEY</code> or <code>GEMINI_API_KEY</code>. </>}
+                    {!models.searchConfigured && <>Configure <code>TAVILY_API_KEY</code> for live web search. </>}
+                    Add them to <code>server/.env</code> and restart the API.
+                  </div>
+                )}
+
+                <form onSubmit={(event) => void startResearch(event)}>
+                  <div className="rp-prompt-panel">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="rp-kicker">Research brief</p>
+                        <p className="rp-copy-sm mt-1 text-[#6b6457]">
+                          Name the stage, market and must-haves, and say what to skip (agencies, consultancies, job boards). Specific briefs produce stronger matches.
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => jumpToStep("search")}
-                        className="btn-primary !min-h-9 !rounded-lg !px-3.5 !text-xs"
+                        onClick={() => setPromptEditorOpen(true)}
+                        className="rp-mini-btn shrink-0"
                       >
-                        Continue to search
-                        <Glyph icon={ArrowRight} size={14} />
+                        <Glyph icon={Expand} size={13} />
+                        Full screen
                       </button>
                     </div>
-                  )}
-                </div>
-              )}
-              {resume && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-neutral-500">Skills found</span>
-                  {resume.profile.skills.slice(0, 8).map((skill) => <span className="rounded-md bg-[#f2f0e9] px-2 py-1 text-[10px] text-neutral-600" key={skill}>{skill}</span>)}
-                  {resume.profile.skills.length > 8 && <span className="text-[10px] text-neutral-500">+{resume.profile.skills.length - 8} more</span>}
-                </div>
-              )}
-              {resume && profileDraft && (
-                <div className="mt-4 border-t border-neutral-100 pt-4">
-                  {!editingProfile ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs leading-5 text-neutral-500">
-                        {resume.profile.summary || "Review your extracted experience before using it for company matching."}
-                      </p>
-                      <button type="button" onClick={() => { setProfileMessage(""); setEditingProfile(true); }} className="shrink-0 rounded-lg border border-neutral-200 px-3 py-2 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50">Review or edit profile</button>
+
+                    <div
+                      className="rp-prompt-wrap mt-3 cursor-text"
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement;
+                        if (target.closest("textarea") || target.closest("button")) return;
+                        (document.getElementById("research-prompt") as HTMLTextAreaElement | null)?.focus();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="research-prompt">Research prompt</label>
+                      <textarea
+                        id="research-prompt"
+                        className="rp-prompt"
+                        value={prompt}
+                        onChange={(event) => setPrompt(event.target.value)}
+                        maxLength={3000}
+                        placeholder="Find 10-15 remote-friendly B2B SaaS product companies (Seed to Series B) where a full-stack TypeScript/React/Node engineer can own features end to end. Skip agencies and consultancies."
+                        required
+                      />
                     </div>
-                  ) : (
-                    <form className="grid gap-3" onSubmit={(event) => void saveResumeProfile(event)}>
-                      <p className="text-xs font-semibold text-neutral-700">Review and correct extracted details</p>
-                      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Full name
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" value={profileDraft.fullName} onChange={(event) => updateProfileDraft("fullName", event.target.value)} maxLength={120} />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Headline
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" value={profileDraft.headline} onChange={(event) => updateProfileDraft("headline", event.target.value)} maxLength={200} />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Location
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" value={profileDraft.location} onChange={(event) => updateProfileDraft("location", event.target.value)} maxLength={160} />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Years of experience
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" type="number" min="0" max="80" value={profileDraft.yearsExperience ?? ""} onChange={(event) => updateProfileDraft("yearsExperience", event.target.value ? Number(event.target.value) : null)} />
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Current role <span className="font-normal text-neutral-500">used in email sign-off</span>
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" value={profileDraft.currentRole ?? ""} onChange={(event) => updateProfileDraft("currentRole", event.target.value)} placeholder="Founding Full Stack Engineer" maxLength={160} />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Email <span className="font-normal text-neutral-500">used in email sign-off</span>
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" type="email" value={profileDraft.email ?? ""} onChange={(event) => updateProfileDraft("email", event.target.value)} placeholder="you@example.com" maxLength={254} />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Phone <span className="font-normal text-neutral-500">used in email sign-off</span>
-                          <input className="h-9 rounded-lg border border-neutral-200 px-3 text-xs" type="tel" value={profileDraft.phone ?? ""} onChange={(event) => updateProfileDraft("phone", event.target.value)} placeholder="+91 …" maxLength={40} />
-                        </label>
-                      </div>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Professional summary
-                        <textarea className="min-h-20 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.summary} onChange={(event) => updateProfileDraft("summary", event.target.value)} maxLength={1200} />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Skills <span className="font-normal text-neutral-500">comma-separated</span>
-                        <textarea className="min-h-16 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.skills.join(", ")} onChange={(event) => updateProfileDraft("skills", splitList(event.target.value))} />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Roles <span className="font-normal text-neutral-500">comma-separated</span>
-                        <textarea className="min-h-16 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.roles.join(", ")} onChange={(event) => updateProfileDraft("roles", splitList(event.target.value))} />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Industries <span className="font-normal text-neutral-500">comma-separated</span>
-                        <textarea className="min-h-16 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.industries.join(", ")} onChange={(event) => updateProfileDraft("industries", splitList(event.target.value))} />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Achievements <span className="font-normal text-neutral-500">one per line</span>
-                        <textarea className="min-h-20 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.achievements.join("\n")} onChange={(event) => updateProfileDraft("achievements", splitLines(event.target.value))} />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-medium text-neutral-600">Projects <span className="font-normal text-neutral-500">one per line</span>
-                        <textarea className="min-h-20 rounded-lg border border-neutral-200 p-3 text-xs leading-5" value={profileDraft.projects.join("\n")} onChange={(event) => updateProfileDraft("projects", splitLines(event.target.value))} />
-                      </label>
-                      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-                        {([
-                          ["portfolio", "Portfolio"],
-                          ["github", "GitHub"],
-                          ["linkedin", "LinkedIn"],
-                          ["website", "Website"]
-                        ] as const).map(([key, label]) => {
-                          const links = profileDraft.links ?? { portfolio: "", github: "", linkedin: "", website: "" };
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#ece7dc] pt-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rp-preset-label">
+                          <Glyph icon={Sparkles} size={11} /> Presets
+                        </span>
+                        {briefPresets.map((preset) => {
+                          const active = prompt === preset.text;
                           return (
-                            <label key={key} className="grid gap-1 text-[11px] font-medium text-neutral-600">{label} <span className="font-normal text-neutral-500">used in emails</span>
-                              <input
-                                className="h-9 rounded-lg border border-neutral-200 px-3 text-xs"
-                                value={links[key]}
-                                onChange={(event) => updateProfileDraft("links", { ...links, [key]: event.target.value })}
-                                placeholder={`https://...`}
-                                maxLength={300}
-                              />
-                            </label>
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => setPrompt(preset.text)}
+                              className={`rp-preset ${active ? "is-active" : ""}`}
+                            >
+                              {active && <Glyph icon={Check} size={11} strokeWidth={3} />}
+                              {preset.label}
+                            </button>
                           );
                         })}
                       </div>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <button type="button" onClick={() => { setProfileDraft(resume.profile); setEditingProfile(false); }} className="min-h-9 rounded-lg border border-neutral-200 px-3 text-xs font-medium text-neutral-600">Cancel</button>
-                        <button type="submit" disabled={savingProfile} className="min-h-9 rounded-lg bg-neutral-800 px-3 text-xs font-medium text-white disabled:opacity-50">{savingProfile ? "Saving profile..." : "Save profile"}</button>
+                      <span className={`rp-counter ${prompt.length > 2700 ? "text-[#a64221]" : "text-[#8a8375]"}`}>
+                        {prompt.length.toLocaleString()}/3,000
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rp-panel">
+                    <div className="rp-panel-head">
+                      <div className="flex items-start gap-2.5">
+                        <span className="rp-panel-icon" aria-hidden="true">
+                          <Glyph icon={SlidersHorizontal} size={16} />
+                        </span>
+                        <div>
+                          <p className="rp-panel-title">Refine your search</p>
+                          <p className="rp-panel-sub">Optional — the brief guides relevance, these filters enforce hard limits.</p>
+                        </div>
                       </div>
-                    </form>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaxTeamSize("");
+                          setIndustries("");
+                          setLocations("");
+                          setRemoteFriendly(false);
+                          setResultLimit("10");
+                        }}
+                        className="rp-reset-btn"
+                      >
+                        <Glyph icon={RotateCcw} size={12} /> Reset filters
+                      </button>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3.5 max-sm:grid-cols-1">
+                      <label className="rp-field">
+                        <span className="rp-field-label">AI model</span>
+                        <select className="rp-input" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} disabled={modelOptions.length === 0}>
+                          {modelOptions.length === 0 && <option value="">No configured models</option>}
+                          {modelOptions.map((model) => <option key={model.id} value={model.id}>{model.label} · {model.provider}</option>)}
+                        </select>
+                      </label>
+                      <label className="rp-field">
+                        <span className="rp-field-label">Maximum team size</span>
+                        <input className="rp-input" type="number" min="1" max="100000" value={maxTeamSize} onChange={(event) => setMaxTeamSize(event.target.value)} placeholder="No maximum" />
+                      </label>
+                      <label className="rp-field">
+                        <span className="rp-field-label">Industries <span className="rp-field-hint">comma-separated</span></span>
+                        <input className="rp-input" value={industries} onChange={(event) => setIndustries(event.target.value)} placeholder="Climate tech, healthcare" />
+                      </label>
+                      <label className="rp-field">
+                        <span className="rp-field-label">Locations <span className="rp-field-hint">comma-separated</span></span>
+                        <input className="rp-input" value={locations} onChange={(event) => setLocations(event.target.value)} placeholder="United States, Canada" />
+                      </label>
+                      <label className="rp-field">
+                        <span className="rp-field-label">Number of companies</span>
+                        <select className="rp-input" value={resultLimit} onChange={(event) => setResultLimit(event.target.value)}>
+                          {[10, 15, 20].map((limit) => <option key={limit} value={limit}>{limit} companies</option>)}
+                        </select>
+                      </label>
+                      <label className="rp-toggle-row">
+                        <span className="flex flex-col">
+                          <span className="rp-toggle-title">Remote-friendly only</span>
+                          <span className="rp-toggle-sub">Hide teams with no remote evidence</span>
+                        </span>
+                        <span className="relative inline-flex shrink-0">
+                          <input className="peer sr-only" type="checkbox" checked={remoteFriendly} onChange={(event) => setRemoteFriendly(event.target.checked)} />
+                          <span className="h-6 w-10 rounded-full bg-[#d8d2c5] transition peer-checked:bg-[#4f6e44] peer-focus-visible:ring-4 peer-focus-visible:ring-[#8fae78]/25" aria-hidden="true" />
+                          <span className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition peer-checked:translate-x-4" aria-hidden="true" />
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {reviewingCriteria && (
+                    <section className="rp-review" aria-label="Review search criteria">
+                      <div className="rp-review-head">
+                        <span className="rp-review-check" aria-hidden="true">
+                          <Glyph icon={Check} size={11} strokeWidth={3} />
+                        </span>
+                        <p>Review before search</p>
+                      </div>
+                      <div className="p-4">
+                        <p className="rp-review-text whitespace-pre-wrap">{prompt}</p>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {splitList(industries).map((value) => (
+                            <span key={`industry-${value}`} className="rp-filter-chip">{value}</span>
+                          ))}
+                          {splitList(locations).map((value) => (
+                            <span key={`location-${value}`} className="rp-filter-chip">{value}</span>
+                          ))}
+                          {maxTeamSize && <span className="rp-filter-chip">Up to {maxTeamSize} people</span>}
+                          {remoteFriendly && <span className="rp-filter-chip">Verified remote-friendly</span>}
+                          {!splitList(industries).length && !splitList(locations).length && !maxTeamSize && !remoteFriendly && (
+                            <span className="rp-review-note">No structured filters — matching the written brief</span>
+                          )}
+                        </div>
+                        <p className="rp-review-note mt-3">
+                          Structured filters are enforced; your prompt guides the relevance ranking. Confirm when the brief looks right.
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#d9e5cf] pt-3">
+                          <span className="rp-review-note">Changed your mind? Go back and edit — nothing is lost.</span>
+                          <button
+                            type="button"
+                            onClick={() => setReviewingCriteria(false)}
+                            className="rp-mini-btn"
+                          >
+                            <Glyph icon={ArrowLeft} size={12} /> Back to editing
+                          </button>
+                        </div>
+                      </div>
+                    </section>
                   )}
-                  {profileMessage && (
-                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#d9e0cc] border-l-4 border-l-emerald-500 bg-[#f6f8ef] px-3 py-2.5 text-sm text-[#2f3a22]" role="status">
-                      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5f7247] text-white" aria-hidden="true"><Glyph icon={Check} size={11} strokeWidth={3} /></span>
-                      <span>{profileMessage}</span>
+
+                  <div className="rp-action-bar">
+                    <div className="min-w-0 max-w-md lg:flex-1">
+                      <p className="rp-action-note">
+                        Every search skips companies you have already seen, so you always get fresh matches. Sources are cited; fit scores are estimates.
+                      </p>
+                      <p className="rp-saved-note">
+                        <Glyph icon={Check} size={11} strokeWidth={3} /> Brief &amp; filters saved on this device — restored when you return
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+                      <button
+                        type="button"
+                        onClick={() => jumpToStep("resume")}
+                        disabled={researching}
+                        className="btn-ghost !min-h-11 !px-4 !text-sm disabled:opacity-50 max-sm:w-full max-sm:justify-center"
+                      >
+                        <Glyph icon={ArrowLeft} size={14} /> Back · Resume
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveResearchPreferences()}
+                        disabled={loadingPage || researching || savingPreferences}
+                        className="btn-ghost !min-h-11 !px-4 !text-sm disabled:opacity-50 max-sm:w-full max-sm:justify-center"
+                      >
+                        {savingPreferences ? "Saving…" : "Save as my defaults"}
+                      </button>
+                      <button
+                        className="btn-primary disabled:cursor-not-allowed max-sm:w-full max-sm:justify-center"
+                        disabled={loadingPage || researching || !resume || !prompt.trim() || !models?.aiConfigured || !models.searchConfigured}
+                      >
+                        <Glyph icon={reviewingCriteria ? Search : Sparkles} size={15} />
+                        {reviewingCriteria ? "Confirm and find companies" : "Review search"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {preferencesMessage && (
+                    <div className="alert alert-success mt-4" role="status">
+                      <span className="flex items-start gap-2">
+                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#4f6e44] text-white" aria-hidden="true">
+                          <Glyph icon={Check} size={11} strokeWidth={3} />
+                        </span>
+                        {preferencesMessage}
+                      </span>
+                      <button type="button" onClick={() => setPreferencesMessage("")} className="alert-dismiss" aria-label="Dismiss saved preferences message">Dismiss</button>
                     </div>
                   )}
-                </div>
-              )}
-              {resumeError && <div className="alert alert-error mt-3" role="alert">{resumeError}</div>}
-              <p className="mt-3 text-[10px] leading-5 text-neutral-500">Your resume is analyzed by your selected AI provider. Company searches use a compact profile; your full resume is not sent to web search.</p>
+                </form>
+              </div>
             </section>
 
-            {models && (!models.aiConfigured || !models.searchConfigured) && (
-              <div className="alert alert-warning">
-                {!models.aiConfigured && <>Configure <code>OPENAI_API_KEY</code> or <code>GEMINI_API_KEY</code>. </>}
-                {!models.searchConfigured && <>Configure <code>TAVILY_API_KEY</code> for live web search. </>}
-                Add them to <code>server/.env</code> and restart the API.
-              </div>
-            )}
-
-            <section id="search-step" ref={searchStepRef} className="scroll-mt-24 md:scroll-mt-6 card-dark border-dark animate-in delay-2 p-5 sm:p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${resume ? "bg-[#5f7247] text-white" : "bg-neutral-100 text-neutral-500"}`}>2</span>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#55613f]">Step 2</p>
-                    <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-neutral-900">Describe the companies you want to find</h2>
-                    <p className="mt-1 max-w-xl text-sm leading-6 text-neutral-500">Start from the brief we wrote for you, or pick a focus below. Every word is editable.</p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef2e4] px-3 py-1 text-[11px] font-semibold text-[#4f5f3c] ring-1 ring-inset ring-[#d9e0cc]">
-                  <span className="size-1.5 rounded-full bg-[#7f9a5f]" aria-hidden="true" />
-                  Always fresh results
-                </span>
-              </div>
-              <form onSubmit={(event) => void startResearch(event)} className="mt-6">
-            <div className="rounded-2xl border border-neutral-200 bg-[#fffdf9] p-4 transition focus-within:border-[#8ea06f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#a4b885]/15 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-neutral-500">Research brief</p>
-                <span className="text-[11px] font-medium text-neutral-500">What kinds of companies are you looking for?</span>
-              </div>
-              <div className="mt-3 flex items-start justify-between gap-3">
-                <label className="sr-only" htmlFor="research-prompt">Research prompt</label>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-neutral-500">Name the stage, market and must-haves, and say what to skip (agencies, consultancies, job boards). Specific briefs produce stronger matches.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPromptEditorOpen(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#ddd9cd] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#a4b885] hover:text-[#4f5f3c] hover:shadow-md"
-                >
-                  <Glyph icon={Expand} size={13} />
-                  Full screen
-                </button>
-              </div>
-              <div
-                className="group relative mt-3 cursor-text rounded-2xl border border-[#e3dfd3] bg-white transition duration-300 ease-out hover:border-[#b9c9a1] hover:shadow-[0_18px_40px_-28px_rgba(26,24,19,.35)] focus-within:border-[#8ea06f] focus-within:shadow-[0_0_0_4px_rgba(164,184,133,.16),0_24px_48px_-30px_rgba(26,24,19,.28)]"
-                onClick={(event) => {
-                  const target = event.target as HTMLElement;
-                  if (target.closest("textarea") || target.closest("button")) return;
-                  (document.getElementById("research-prompt") as HTMLTextAreaElement | null)?.focus();
-                }}
-              >
-                <textarea
-                  id="research-prompt"
-                  className="min-h-56 w-full resize-y rounded-2xl border-0 bg-transparent p-4 text-sm leading-7 text-neutral-800 outline-none placeholder:text-neutral-500 sm:p-5"
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  minLength={10}
-                  maxLength={3000}
-                  placeholder="Find 10-15 remote-friendly B2B SaaS product companies (Seed to Series B) where a full-stack TypeScript/React/Node engineer can own features end to end. Skip agencies and consultancies."
-                  required
-                />
-                <div className="pointer-events-none absolute bottom-3 right-3 hidden rounded-md bg-[#f7f5ee] px-2 py-1 text-[10px] font-medium text-neutral-500 opacity-0 transition duration-200 group-hover:opacity-100 sm:block">
-                  Click “Full screen” for a focused editor
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#ece8dc] pt-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {briefPresets.map((preset) => {
-                    const active = prompt === preset.text;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setPrompt(preset.text)}
-                        className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ring-1 ring-inset transition duration-200 ease-out hover:-translate-y-0.5 ${
-                          active
-                            ? "bg-[#5f7247] text-white shadow-sm ring-[#5f7247]"
-                            : "bg-white text-neutral-600 ring-[#ddd9cd] hover:bg-[#f8f7f2] hover:text-[#4f5f3c] hover:shadow-sm hover:ring-[#a4b885]"
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className={`text-[10px] font-medium tabular-nums ${prompt.length > 2700 ? "text-[#b54a24]" : "text-neutral-500"}`}>{prompt.length.toLocaleString()}/3,000</span>
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#eef2e4] text-[#5f7247]" aria-hidden="true">
-                    <Glyph icon={SlidersHorizontal} size={16} />
+            {/* Step 3 — Results */}
+            <section
+              id="results-step"
+              ref={resultsStepRef}
+              className="rp-card rp-section"
+              style={{ "--rp-delay": "200ms" } as CSSProperties}
+              aria-live={researching ? "polite" : undefined}
+              aria-busy={researching}
+            >
+              <div className="rp-card-head">
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <span className={`rp-step-badge ${completedRun?.status === "COMPLETED" ? "is-done" : researching ? "is-active" : ""}`}>
+                    {completedRun?.status === "COMPLETED"
+                      ? <Glyph icon={Check} size={18} strokeWidth={2.8} />
+                      : <Glyph icon={Target} size={17} />}
                   </span>
-                  <div>
-                    <p className="text-sm font-semibold text-neutral-900">Refine your search</p>
-                    <p className="mt-0.5 text-[11px] leading-5 text-neutral-500">Optional — the brief guides relevance, these filters enforce hard limits.</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMaxTeamSize("");
-                    setIndustries("");
-                    setLocations("");
-                    setRemoteFriendly(false);
-                    setResultLimit("10");
-                  }}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-800"
-                >
-                  <Glyph icon={RotateCcw} size={12} /> Reset filters
-                </button>
-              </div>
-              <div className="mt-4 grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-                <label className="grid gap-1.5">
-                  <span className="text-[11px] font-semibold text-neutral-600">AI model</span>
-                  <select className="field-input" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} disabled={modelOptions.length === 0}>
-                    {modelOptions.length === 0 && <option value="">No configured models</option>}
-                    {modelOptions.map((model) => <option key={model.id} value={model.id}>{model.label} · {model.provider}</option>)}
-                  </select>
-                </label>
-                <label className="grid gap-1.5">
-                  <span className="text-[11px] font-semibold text-neutral-600">Maximum team size</span>
-                  <input className="h-11 w-full rounded-xl border border-neutral-200 px-3 text-sm font-medium text-neutral-800 outline-none transition placeholder:font-normal placeholder:text-neutral-500 focus:border-[#8ea06f] focus:ring-4 focus:ring-[#a4b885]/15" type="number" min="1" max="100000" value={maxTeamSize} onChange={(event) => setMaxTeamSize(event.target.value)} placeholder="No maximum" />
-                </label>
-                <label className="grid gap-1.5">
-                  <span className="flex items-baseline justify-between gap-2 text-[11px] font-semibold text-neutral-600">
-                    Industries <span className="text-[10px] font-normal text-neutral-500">comma-separated</span>
-                  </span>
-                  <input className="h-11 w-full rounded-xl border border-neutral-200 px-3 text-sm font-medium text-neutral-800 outline-none transition placeholder:font-normal placeholder:text-neutral-500 focus:border-[#8ea06f] focus:ring-4 focus:ring-[#a4b885]/15" value={industries} onChange={(event) => setIndustries(event.target.value)} placeholder="Climate tech, healthcare" />
-                </label>
-                <label className="grid gap-1.5">
-                  <span className="flex items-baseline justify-between gap-2 text-[11px] font-semibold text-neutral-600">
-                    Locations <span className="text-[10px] font-normal text-neutral-500">comma-separated</span>
-                  </span>
-                  <input className="h-11 w-full rounded-xl border border-neutral-200 px-3 text-sm font-medium text-neutral-800 outline-none transition placeholder:font-normal placeholder:text-neutral-500 focus:border-[#8ea06f] focus:ring-4 focus:ring-[#a4b885]/15" value={locations} onChange={(event) => setLocations(event.target.value)} placeholder="United States, Canada" />
-                </label>
-                <label className="grid gap-1.5">
-                  <span className="text-[11px] font-semibold text-neutral-600">Number of companies</span>
-                  <select className="field-input" value={resultLimit} onChange={(event) => setResultLimit(event.target.value)}>
-                    {[10, 15, 20].map((limit) => <option key={limit} value={limit}>{limit} companies</option>)}
-                  </select>
-                </label>
-                <label className="flex cursor-pointer items-center justify-between gap-3 self-end rounded-xl border border-neutral-200 bg-[#fffdf9] px-3.5 py-2.5 transition hover:border-neutral-300 max-sm:col-span-1">
-                  <span className="flex flex-col">
-                    <span className="text-[11px] font-semibold text-neutral-700">Remote-friendly only</span>
-                    <span className="text-[10px] text-neutral-500">Hide teams with no remote evidence</span>
-                  </span>
-                  <span className="relative inline-flex shrink-0">
-                    <input className="peer sr-only" type="checkbox" checked={remoteFriendly} onChange={(event) => setRemoteFriendly(event.target.checked)} />
-                    <span className="h-6 w-10 rounded-full bg-neutral-300 transition peer-checked:bg-[#5f7247] peer-focus-visible:ring-4 peer-focus-visible:ring-[#a4b885]/25" aria-hidden="true" />
-                    <span className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition peer-checked:translate-x-4" aria-hidden="true" />
-                  </span>
-                </label>
-              </div>
-            </div>
-            {reviewingCriteria && (
-              <section className="mt-4 overflow-hidden rounded-2xl border border-[#dbe4c4] bg-[#f6f8ef]/70" aria-label="Review search criteria">
-                <div className="flex items-center gap-2 border-b border-[#dbe4c4] bg-white/80 px-4 py-2.5">
-                  <span className="grid size-5 place-items-center rounded-full bg-[#5f7247] text-white" aria-hidden="true"><Glyph icon={Check} size={11} strokeWidth={3} /></span>
-                  <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#5f7247]">Review before search</p>
-                </div>
-                <div className="p-4">
-                  <p className="whitespace-pre-wrap text-xs leading-5 text-neutral-700">{prompt}</p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {splitList(industries).map((value) => <span key={`industry-${value}`} className="rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-[#4f5f3c] ring-1 ring-inset ring-[#d9e0cc]">{value}</span>)}
-                    {splitList(locations).map((value) => <span key={`location-${value}`} className="rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-[#4f5f3c] ring-1 ring-inset ring-[#d9e0cc]">{value}</span>)}
-                    {maxTeamSize && <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-[#4f5f3c] ring-1 ring-inset ring-[#d9e0cc]">Up to {maxTeamSize} people</span>}
-                    {remoteFriendly && <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-[#4f5f3c] ring-1 ring-inset ring-[#d9e0cc]">Verified remote-friendly</span>}
-                    {!splitList(industries).length && !splitList(locations).length && !maxTeamSize && !remoteFriendly && <span className="text-[10px] text-neutral-500">No structured filters — matching the written brief</span>}
-                  </div>
-                  <p className="mt-3 text-[10px] leading-5 text-neutral-500">Structured filters are enforced; your prompt guides the relevance ranking. Confirm when the brief looks right.</p>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#dbe4c4] pt-3">
-                    <span className="text-[10px] text-neutral-500">Changed your mind? Go back and edit — nothing is lost.</span>
-                    <button type="button" onClick={() => setReviewingCriteria(false)} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#cdd8bd] bg-white px-2.5 text-[11px] font-semibold text-[#41502f] shadow-sm transition hover:border-[#a4b885] hover:bg-[#f5f8ee]">
-                      <Glyph icon={ArrowLeft} size={12} /> Back to editing
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-            <div className="mt-5 flex flex-col gap-4 border-t border-neutral-100 pt-5 lg:flex-row lg:items-center lg:justify-between">
-              <div className="max-w-md">
-                <p className="text-[11px] leading-5 text-neutral-500">Every search skips companies you have already seen, so you always get fresh matches. Sources are cited; fit scores are estimates.</p>
-                <p className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-[#55613f]"><Glyph icon={Check} size={11} strokeWidth={3} /> Brief &amp; filters saved on this device — restored when you return</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
-                <button type="button" onClick={() => jumpToStep("resume")} disabled={researching} className="btn-ghost !min-h-11 !px-4 !text-sm disabled:opacity-50 max-sm:flex-1 max-sm:justify-center">
-                  <Glyph icon={ArrowLeft} size={14} /> Back · Resume
-                </button>
-                <button type="button" onClick={() => void saveResearchPreferences()} disabled={loadingPage || researching || savingPreferences} className="btn-ghost !min-h-11 !px-4 !text-sm disabled:opacity-50 max-sm:flex-1 max-sm:justify-center">
-                  Save as my defaults
-                </button>
-                <button className="btn-primary disabled:cursor-not-allowed max-sm:w-full max-sm:justify-center" disabled={loadingPage || researching || !resume || !prompt.trim() || !models?.aiConfigured || !models.searchConfigured}>
-                  <Glyph icon={Sparkles} size={15} />
-                  {reviewingCriteria ? "Confirm and find companies" : "Review search"}
-                </button>
-              </div>
-            </div>
-            {preferencesMessage && (
-              <div className="alert alert-success mt-4" role="status">
-                <span className="flex items-start gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5f7247] text-white" aria-hidden="true"><Glyph icon={Check} size={11} strokeWidth={3} /></span>{preferencesMessage}</span>
-                <button type="button" onClick={() => setPreferencesMessage("")} className="alert-dismiss" aria-label="Dismiss saved preferences message">Dismiss</button>
-              </div>
-            )}
-              </form>
-            </section>
-
-            <section id="results-step" ref={resultsStepRef} className="scroll-mt-24 md:scroll-mt-6 card-dark border-dark animate-in delay-3 p-5 sm:p-6" aria-live={researching ? "polite" : undefined} aria-busy={researching}>
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${completedRun?.status === "COMPLETED" ? "bg-[#5f7247] text-white" : "bg-[#ece9e2] text-[#5c574f]"}`}>3</span>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#55613f]">Step 3</p>
-                    <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-neutral-900">Your company matches</h2>
-                    <p className="mt-1 max-w-xl text-sm leading-6 text-neutral-500">Results and source links appear here, and matches are saved automatically.</p>
+                  <div className="min-w-0">
+                    <p className="rp-kicker">Step 3 · Matches</p>
+                    <h2 className="rp-title">Your company matches</h2>
+                    <p className="rp-desc">Results and source links appear here, and matches are saved automatically.</p>
                   </div>
                 </div>
                 {completedRun?.status === "COMPLETED" && completedRun.companies.length > 0 && (
@@ -1144,409 +1415,519 @@ export function ResearchPage({
                     <button type="button" onClick={() => setResultsOpen(true)} className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center">
                       <Glyph icon={Eye} size={14} /> Quick summary
                     </button>
-                    <button type="button" onClick={onOpenCompanies} className="btn-primary btn-sm max-sm:flex-1 max-sm:justify-center"><Glyph icon={Building2} size={14} /> Open saved companies</button>
+                    <button type="button" onClick={onOpenCompanies} className="btn-primary btn-sm max-sm:flex-1 max-sm:justify-center">
+                      <Glyph icon={Building2} size={14} /> Open saved companies
+                    </button>
                   </div>
                 )}
               </div>
 
-              {researching ? (
-                <div className="mt-5" role="status" aria-live="polite">
-                  <div className="rounded-2xl border border-[#cdd8bd] bg-[#f4f6ee] p-4 sm:p-5">
-                    <div className="flex items-start gap-3">
-                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#5f7247] text-white shadow-sm">
-                        <span className="size-5 animate-spin rounded-full border-[2.5px] border-white/30 border-t-white" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-base font-semibold text-neutral-900">Researching live companies</p>
-                        <p className="mt-0.5 min-h-[72px] font-mono text-[13px] leading-6 text-neutral-600 sm:min-h-10 sm:leading-5" aria-hidden="true">
-                          {streamedText}
-                          <span className="type-cursor" />
-                        </p>
-                        <span className="sr-only">
-                          Researching live companies — step {Math.min(researchStage + 1, researchStepLabels.length)} of {researchStepLabels.length}:{" "}
-                          {researchStepLabels[Math.min(researchStage, researchStepLabels.length - 1)]}. Usually 20–40 seconds.
+              <div className="rp-card-body">
+                {researching ? (
+                  <div className="mt-1" role="status" aria-live="polite">
+                    <div className="rp-loading">
+                      <div className="rp-loading-head">
+                        <span className="rp-loader-mark">
+                          <span className="rp-spinner" aria-hidden="true" />
                         </span>
-                        <div className="mt-1 flex min-h-6 flex-wrap items-center gap-1.5" aria-hidden="true">
-                          {researchProviders
-                            .filter((provider) => researchStage >= provider.stage)
-                            .map((provider) => {
-                              const providerDone = researchStage > provider.stage;
-                              return (
-                                <span
-                                  key={provider.name}
-                                  className={`slide-up inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors duration-500 ${
-                                    providerDone
-                                      ? "border-[#d9e0cc] bg-white/50 text-neutral-500"
-                                      : "border-[#b9c9a1] bg-white text-[#41502f] shadow-sm"
-                                  }`}
-                                >
-                                  {providerDone ? (
-                                    <Glyph icon={Check} size={11} strokeWidth={3} />
-                                  ) : (
-                                    <Glyph icon={provider.icon} size={12} />
-                                  )}
-                                  {provider.name}
-                                </span>
-                              );
-                            })}
-                          {researchStage >= 2 && (
-                            <span className="fade-in text-[10px] font-medium text-neutral-500">automatic fallback ready</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <ol className="mt-5 grid gap-2" aria-label="Research progress">
-                      {researchStepLabels.slice(0, researchStage + 1).map((label, index) => {
-                        const state = index < researchStage ? "done" : "active";
-                        return (
-                          <li
-                            key={label}
-                            className={`slide-up flex items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors duration-500 ${
-                              state === "active" ? "border-[#c3d1ab] bg-white shadow-sm" : "border-[#dbe3d0] bg-white/60"
-                            }`}
-                          >
-                            <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${
-                              state === "done" ? "bg-[#5f7247] text-white" : "border-2 border-[#7f9a5f] bg-white text-[#5f7247]"
-                            }`}>
-                              {state === "done" ? <Glyph icon={Check} size={12} strokeWidth={3} /> : <Glyph icon={researchStepIcons[index]} size={11} />}
-                            </span>
-                            <span className={`text-[13px] leading-5 ${state === "active" ? "font-semibold text-neutral-900" : "text-neutral-600"}`}>
-                              {label}
-                              {state === "active" && (
-                                <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle" aria-hidden="true">
-                                  {[0, 1, 2].map((dot) => (
-                                    <span key={dot} className="size-1 animate-bounce rounded-full bg-[#7f9a5f]" style={{ animationDelay: `${dot * 140}ms` }} />
-                                  ))}
-                                </span>
-                              )}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                    <div className="workspace-progress mt-4 h-1.5 rounded-full" aria-hidden="true" />
-                  </div>
-                  <ul className="mt-4 grid gap-3" aria-label="Company result placeholders">
-                    {[0, 1, 2].map((item) => (
-                      <li key={item} className="animate-pulse rounded-xl border border-slate-100 bg-slate-50/70 p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="size-11 rounded-xl bg-slate-200" />
-                          <div className="min-w-0 flex-1">
-                            <div className="h-4 w-1/3 rounded bg-slate-200" />
-                            <div className="mt-2 h-3 w-2/3 rounded bg-slate-200" />
+                        <div className="min-w-0 flex-1">
+                          <p className="rp-kicker text-[#4f6e44]">Live research</p>
+                          <p className="rp-loading-title">Researching real companies…</p>
+                          <p className="rp-typewrite" aria-hidden="true">
+                            {streamedText}
+                            <span className="type-cursor" />
+                          </p>
+                          <span className="sr-only">
+                            Researching live companies — step {Math.min(researchStage + 1, researchStepLabels.length)} of {researchStepLabels.length}:{" "}
+                            {researchStepLabels[Math.min(researchStage, researchStepLabels.length - 1)]}. Usually 20–40 seconds.
+                          </span>
+                          <div className="rp-provider-row" aria-hidden="true">
+                            {researchProviders
+                              .filter((provider) => researchStage >= provider.stage)
+                              .map((provider) => {
+                                const providerDone = researchStage > provider.stage;
+                                return (
+                                  <span
+                                    key={provider.name}
+                                    className={`rp-provider ${providerDone ? "is-done" : "is-active"}`}
+                                  >
+                                    {providerDone
+                                      ? <Glyph icon={Check} size={11} strokeWidth={3} />
+                                      : <Glyph icon={provider.icon} size={12} />}
+                                    {provider.name}
+                                  </span>
+                                );
+                              })}
+                            {researchStage >= 2 && (
+                              <span className="rp-fallback-note fade-in">automatic fallback ready</span>
+                            )}
                           </div>
-                          <div className="h-7 w-16 rounded-lg bg-slate-200" />
                         </div>
-                        <div className="mt-3 h-3 w-5/6 rounded bg-slate-200" />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : error ? (
-                <div className="mt-5 flex flex-wrap items-start justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-                  <p className="min-w-0 flex-1">{error}</p>
-                  <div className="flex shrink-0 items-center gap-3">
-                    {limitReached && (
-                      <button
-                        type="button"
-                        className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-neutral-800"
-                        onClick={onUpgrade}
-                      >
-                        See plans
-                      </button>
-                    )}
-                    <button className="text-xs font-medium underline underline-offset-2" onClick={() => { setError(""); setLimitReached(false); }} aria-label="Dismiss error">Dismiss</button>
-                  </div>
-                </div>
-              ) : completedRun?.status === "FAILED" ? (
-                <div className="alert alert-error mt-5" role="alert">
-                  <div>
-                    <p className="text-base font-semibold">This search could not be completed</p>
-                    <p className="mt-1 text-sm leading-6">{completedRun.error || "Retry this saved brief when your providers are available."}</p>
-                  </div>
-                </div>
-              ) : completedRun?.status === "PENDING" ? (
-                <div className="alert alert-warning mt-5" role="status">
-                  <div>
-                    <p className="text-base font-semibold">This search is still in progress</p>
-                    <p className="mt-1 text-sm leading-6">It may have stopped before results were saved. Start the search again to retry.</p>
-                  </div>
-                </div>
-              ) : completedRun ? (
-                completedRun.companies.length === 0 ? (
-                  <div className="mt-5 rounded-lg border border-dashed border-neutral-300 bg-[#fffdf9] px-5 py-8 text-center">
-                    <span className="mx-auto grid size-10 place-items-center rounded-full bg-neutral-100 text-neutral-600" aria-hidden="true"><Glyph icon={Search} size={17} /></span>
-                    <p className="mt-3 text-sm font-semibold text-neutral-800">No matches found this time</p>
-                    <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-neutral-500">Try widening your location or industry criteria, or clear the team-size limit. Your search brief and filters are saved in Recent searches.</p>
-                  </div>
-                ) : (
-                  <div className="mt-5">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <p className="text-xs font-medium text-neutral-600">{completedRun.companies.length} evidence-backed {completedRun.companies.length === 1 ? "match" : "matches"} found</p>
-                      {providersUsed.length > 0 && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9e0cc] bg-[#f4f6ee] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c]">
-                          <span className="size-1.5 rounded-full bg-[#7f9a5f]" />
-                          Live search: {providersUsed.join(" → ")}
-                        </span>
-                      )}
-                      <p className="text-[10px] text-neutral-500">Review sources before reaching out</p>
-                    </div>
-                    {completedRun.companies.length < Math.max(10, completedRun.filters.resultLimit) && (
-                      <div className="alert alert-warning mb-3" role="status">
-                        We found {completedRun.companies.length} verified matches, below your target of {Math.max(10, completedRun.filters.resultLimit)}. We won’t invent companies to fill the list. Broaden the industry or location filters and search again.
                       </div>
-                    )}
-                    <ul className="grid gap-3">
-                      {completedRun.companies.map((company, index) => {
-                        const intel = (company.enrichment ?? null) as CompanyEnrichment | null;
-                        const host = (() => {
-                          try { return new URL(company.website).hostname.replace(/^www\./, ""); } catch { return company.website; }
-                        })();
-                        const links = [
-                          { label: "Website", url: company.website, tone: "ink" as const },
-                          { label: "LinkedIn", url: intel?.linkedinUrl ?? null, tone: "linkedin" as const },
-                          { label: "Wellfound", url: intel?.wellfoundUrl ?? null, tone: "sage" as const },
-                          { label: intel?.ycBatch ? `YC ${intel.ycBatch}` : "YC", url: intel?.ycUrl ?? null, tone: "orange" as const },
-                          { label: "X", url: intel?.twitterUrl ?? null, tone: "ink" as const },
-                          { label: "Crunchbase", url: intel?.crunchbaseUrl ?? null, tone: "ink" as const },
-                          { label: "Careers", url: intel?.careersUrl ?? null, tone: "ink" as const },
-                          ...(intel?.jobBoardUrls ?? []).slice(0, 2).map((url) => ({ label: "Open role", url, tone: "sage" as const }))
-                        ].filter((link) => Boolean(link.url));
-                        const badgeTone = index % 2 === 0
-                          ? "border-l-[#a4b885] bg-[#fbfcf7]"
-                          : "border-l-[#f4976c] bg-[#fdfaf7]";
-                        return (
-                          <li key={company.id} data-reveal style={{ transitionDelay: `${(index % 5) * 55}ms` }} className={`card-dark border-dark overflow-hidden border-l-4 p-5 ${badgeTone}`}>
-                            <div className="flex flex-wrap items-start gap-3">
-                              <CompanyLogo name={company.name} website={company.website} logoUrl={intel?.logoUrl ?? null} size="md" />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <h3 className="text-sm font-semibold text-neutral-900">{company.name}</h3>
-                                  {intel?.ycBatch && <span className="inline-flex items-center gap-1 rounded-full bg-[#f26625] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"><YCombinatorIcon className="size-3 rounded-[2px]" /> YC {intel.ycBatch}</span>}
-                                  {company.remoteFriendly === true && <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Remote</span>}
-                                  {intel?.fundingStage && <span className="rounded-full border border-[#e9d9a6] bg-[#fdf6e3] px-2 py-0.5 text-[9px] font-semibold text-[#7a6423]">{intel.fundingStage}{intel.fundingTotal ? ` · ${intel.fundingTotal}` : ""}</span>}
-                                  {intel?.foundedYear && <span className="rounded-full border border-neutral-200 bg-white px-2 py-0.5 text-[9px] font-semibold text-neutral-600">Founded {intel.foundedYear}</span>}
-                                </div>
-                                <p className="mt-1 truncate text-xs text-neutral-500">{[company.industry, company.location, company.teamSize ? `~${company.teamSize} people` : "", host].filter(Boolean).join(" · ") || "Company details are still being verified"}</p>
-                              </div>
-                              <span className="shrink-0 rounded-lg border border-[#dbe3d0] bg-white px-3 py-1.5 text-xs font-bold text-neutral-800 shadow-sm">{company.score}<span className="font-medium text-neutral-500"> / 100 fit</span></span>
+
+                      <ol className="rp-stage-list" aria-label="Research progress">
+                        {researchStepLabels.slice(0, researchStage + 1).map((label, index) => {
+                          const state = index < researchStage ? "done" : "active";
+                          return (
+                            <li key={label} className={`rp-stage ${state === "done" ? "is-done" : "is-active"}`}>
+                              <span className={`rp-stage-dot ${state === "done" ? "is-done" : ""}`}>
+                                {state === "done"
+                                  ? <Glyph icon={Check} size={12} strokeWidth={3} />
+                                  : <Glyph icon={researchStepIcons[index]} size={11} />}
+                              </span>
+                              <span className="rp-stage-label">
+                                {label}
+                                {state === "active" && (
+                                  <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle" aria-hidden="true">
+                                    {[0, 1, 2].map((dot) => (
+                                      <span
+                                        key={dot}
+                                        className="rp-bounce-dot"
+                                        style={{ animationDelay: `${dot * 140}ms` }}
+                                      />
+                                    ))}
+                                  </span>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                      <div className="workspace-progress mt-4 h-1.5 rounded-full" aria-hidden="true" />
+                    </div>
+
+                    <ul className="mt-4 grid gap-3" aria-label="Company result placeholders">
+                      {[0, 1, 2].map((item) => (
+                        <li key={item} className="rp-skeleton" style={{ animationDelay: `${item * 160}ms` }}>
+                          <div className="flex items-center gap-3">
+                            <div className="size-11 rounded-xl bg-[#eae4d8]" />
+                            <div className="min-w-0 flex-1">
+                              <div className="h-3.5 w-1/3 rounded bg-[#eae4d8]" />
+                              <div className="mt-2 h-2.5 w-2/3 rounded bg-[#f0ece3]" />
                             </div>
-
-                            <p className="mt-3 text-[13px] leading-6 text-neutral-700">{company.description}</p>
-                            <p className="mt-2 text-[13px] leading-6 text-neutral-600"><span className="font-semibold text-neutral-800">Why it fits: </span>{company.fitReason}</p>
-
-                            {intel?.matchReasons && intel.matchReasons.length > 0 && (
-                              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                {intel.matchReasons.slice(0, 4).map((reason) => (
-                                  <span key={reason} className="rounded-md bg-[#f2f4ec] px-2 py-1 text-[10px] font-medium text-[#55613f]">{reason}</span>
-                                ))}
-                              </div>
-                            )}
-
-                            {(intel?.technologies?.length ?? 0) > 0 && (
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <span className="text-[9px] font-semibold uppercase tracking-wide text-neutral-500">Stack</span>
-                                {intel?.technologies?.slice(0, 6).map((technology) => (
-                                  <span key={technology} className="rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 text-[9px] font-medium text-neutral-600">{technology}</span>
-                                ))}
-                              </div>
-                            )}
-
-                            <p className="mt-2.5 text-[13px] leading-6 text-neutral-600"><span className="font-semibold text-neutral-800">Hiring signal: </span>{intel?.hiringSignals || hiringSignal(company.evidence)}</p>
-
-                            {intel?.founders && intel.founders.length > 0 && (
-                              <div className="mt-3 rounded-xl border border-neutral-200 bg-white/70 p-3">
-                                <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">FOUNDERS &amp; LEADERSHIP</p>
-                                <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-                                  {intel.founders.slice(0, 4).map((founder) => (
-                                    <li key={`${founder.name}-${founder.role}`} className="flex items-center gap-2">
-                                      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eef0e8] text-[10px] font-bold text-[#5f7247]">{founder.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span>
-                                      <span className="min-w-0">
-                                        <span className="block truncate text-[11px] font-semibold text-neutral-800">{founder.name}</span>
-                                        <span className="block truncate text-[10px] text-neutral-500">{founder.role || "Founder"}</span>
-                                      </span>
-                                      {founder.linkedinUrl && (
-                                        <a className="ml-auto shrink-0 rounded p-0.5 transition hover:opacity-80" href={founder.linkedinUrl} target="_blank" rel="noreferrer" aria-label={`Open ${founder.name} on LinkedIn`} title={`${founder.name} on LinkedIn`}>
-                                          <LinkedInIcon />
-                                        </a>
-                                      )}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200/70 pt-3">
-                              {links.map((link) => (
-                                <a
-                                  key={`${link.label}-${link.url}`}
-                                  className={`inline-flex min-h-8 items-center rounded-md px-2.5 py-1 text-[10px] font-semibold transition hover:brightness-95 ${
-                                    link.tone === "linkedin" ? "bg-[#eef1e6] text-[#4f5f3c]" :
-                                    link.tone === "orange" ? "bg-[#fdeee6] text-[#b4522f]" :
-                                    link.tone === "sage" ? "bg-[#eef1e6] text-[#4f5f3c]" :
-                                    "bg-[#f2f0e9] text-neutral-700"
-                                  }`}
-                                  href={link.url!}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {link.label}
-                                </a>
-                              ))}
-                              {company.evidence.slice(0, 2).map((source) => (
-                                <a key={source.url} className="max-w-[180px] truncate rounded-md bg-[#f2f0e9] px-2 py-1 text-[10px] font-medium text-neutral-500 hover:bg-neutral-200" href={source.url} target="_blank" rel="noreferrer">{source.title || "Source"}</a>
-                              ))}
-                              {company.leadId && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenCompany(company.leadId!)}
-                                  className="btn-primary btn-xs ml-auto max-sm:w-full max-sm:justify-center"
-                                >
-                                  Find people &amp; email
-                                </button>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
+                            <div className="h-8 w-16 rounded-lg bg-[#eae4d8]" />
+                          </div>
+                          <div className="mt-3 h-2.5 w-5/6 rounded bg-[#f0ece3]" />
+                          <div className="mt-2 h-2.5 w-3/5 rounded bg-[#f0ece3]" />
+                        </li>
+                      ))}
                     </ul>
                   </div>
-                )
-              ) : (
-                <div className="mt-5 rounded-lg border border-dashed border-neutral-300 bg-[#fffdf9] px-5 py-8 text-center">
-                  <span className="mx-auto grid size-10 place-items-center rounded-full bg-neutral-100 text-neutral-600" aria-hidden="true"><Glyph icon={Search} size={17} /></span>
-                  <p className="mt-3 text-sm font-semibold text-neutral-800">Your matches will show up here</p>
-                  <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-neutral-500">{loadingPage ? "We’re checking your workspace and previous searches." : resume ? "Review your brief above and select Find matching companies. We’ll show the results and their sources here." : "First upload your resume above. Then describe the companies you want to find and start your search."}</p>
-                  {!loadingPage && !resume && <button type="button" onClick={() => jumpToStep("resume")} className="mt-4 inline-flex min-h-9 items-center rounded-lg bg-neutral-800 px-3 text-xs font-medium text-white hover:bg-neutral-700">Add your resume</button>}
+                ) : error ? (
+                  <div className="rp-error-box mt-1" role="alert">
+                    <span className="rp-error-icon" aria-hidden="true">
+                      <Glyph icon={AlertCircle} size={16} />
+                    </span>
+                    <p className="rp-error-text min-w-0 flex-1">{error}</p>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {limitReached && (
+                        <button type="button" className="rp-error-cta" onClick={onUpgrade}>
+                          See plans
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="rp-error-dismiss"
+                        onClick={() => { setError(""); setLimitReached(false); }}
+                        aria-label="Dismiss error"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ) : completedRun?.status === "FAILED" ? (
+                  <div className="rp-state-box is-error mt-1" role="alert">
+                    <span className="rp-state-icon" aria-hidden="true">
+                      <Glyph icon={AlertCircle} size={20} />
+                    </span>
+                    <div>
+                      <p className="rp-state-title">This search could not be completed</p>
+                      <p className="rp-state-text">{completedRun.error || "Retry this saved brief when your providers are available."}</p>
+                      <button type="button" onClick={() => jumpToStep("search")} className="btn-ghost btn-sm mt-3">
+                        <Glyph icon={ArrowLeft} size={13} /> Adjust brief &amp; retry
+                      </button>
+                    </div>
+                  </div>
+                ) : completedRun?.status === "PENDING" ? (
+                  <div className="rp-state-box is-warning mt-1" role="status">
+                    <span className="rp-state-icon" aria-hidden="true">
+                      <Glyph icon={RefreshCw} size={20} />
+                    </span>
+                    <div>
+                      <p className="rp-state-title">This search is still in progress</p>
+                      <p className="rp-state-text">It may have stopped before results were saved. Start the search again to retry.</p>
+                      <button type="button" onClick={() => jumpToStep("search")} className="btn-ghost btn-sm mt-3">
+                        <Glyph icon={ArrowLeft} size={13} /> Back to brief
+                      </button>
+                    </div>
+                  </div>
+                ) : completedRun ? (
+                  completedRun.companies.length === 0 ? (
+                    <div className="rp-empty mt-1">
+                      <span className="rp-empty-icon" aria-hidden="true">
+                        <Glyph icon={Compass} size={22} />
+                      </span>
+                      <p className="rp-empty-title">No matches found this time</p>
+                      <p className="rp-empty-text">
+                        Try widening your location or industry criteria, or clear the team-size limit. Your search brief and filters are saved on this device.
+                      </p>
+                      <button type="button" onClick={() => jumpToStep("search")} className="btn-ghost btn-sm mt-4">
+                        <Glyph icon={ArrowLeft} size={13} /> Adjust your brief
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-1">
+                      <div className="rp-results-summary">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rp-results-count">
+                            {completedRun.companies.length} evidence-backed {completedRun.companies.length === 1 ? "match" : "matches"} found
+                          </span>
+                          {providersUsed.length > 0 && (
+                            <span className="rp-provider-badge">
+                              <span className="rp-live-dot" aria-hidden="true" />
+                              Live search: {providersUsed.join(" → ")}
+                            </span>
+                          )}
+                        </div>
+                        <p className="rp-results-hint">Review sources before reaching out</p>
+                      </div>
+
+                      {completedRun.companies.length < Math.max(10, completedRun.filters.resultLimit) && (
+                        <div className="alert alert-warning mb-3" role="status">
+                          We found {completedRun.companies.length} verified matches, below your target of {Math.max(10, completedRun.filters.resultLimit)}. We won’t invent companies to fill the list. Broaden the industry or location filters and search again.
+                        </div>
+                      )}
+
+                      <ul className="rp-results-list">
+                        {completedRun.companies.map((company, index) => {
+                          const intel = (company.enrichment ?? null) as CompanyEnrichment | null;
+                          const host = (() => {
+                            try { return new URL(company.website).hostname.replace(/^www\./, ""); } catch { return company.website; }
+                          })();
+                          const links = [
+                            { label: "Website", url: company.website, tone: "ink" as const },
+                            { label: "LinkedIn", url: intel?.linkedinUrl ?? null, tone: "linkedin" as const },
+                            { label: "Wellfound", url: intel?.wellfoundUrl ?? null, tone: "sage" as const },
+                            { label: intel?.ycBatch ? `YC ${intel.ycBatch}` : "YC", url: intel?.ycUrl ?? null, tone: "orange" as const },
+                            { label: "X", url: intel?.twitterUrl ?? null, tone: "ink" as const },
+                            { label: "Crunchbase", url: intel?.crunchbaseUrl ?? null, tone: "ink" as const },
+                            { label: "Careers", url: intel?.careersUrl ?? null, tone: "ink" as const },
+                            ...(intel?.jobBoardUrls ?? []).slice(0, 2).map((url) => ({ label: "Open role", url, tone: "sage" as const }))
+                          ].filter((link) => Boolean(link.url));
+                          const score = Math.max(0, Math.min(100, Number(company.score) || 0));
+                          return (
+                            <li
+                              key={company.id}
+                              className="rp-company"
+                              style={{ "--rp-i": String(index) } as CSSProperties}
+                            >
+                              <div className="rp-company-top">
+                                <span className="rp-rank max-sm:hidden" aria-hidden="true">
+                                  {String(index + 1).padStart(2, "0")}
+                                </span>
+                                <CompanyLogo name={company.name} website={company.website} logoUrl={intel?.logoUrl ?? null} size="md" />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <h3 className="rp-company-name">{company.name}</h3>
+                                    {intel?.ycBatch && (
+                                      <span className="rp-tag is-yc">
+                                        <YCombinatorIcon className="size-3 rounded-[2px]" /> YC {intel.ycBatch}
+                                      </span>
+                                    )}
+                                    {company.remoteFriendly === true && <span className="rp-tag is-remote">Remote</span>}
+                                    {intel?.fundingStage && (
+                                      <span className="rp-tag is-funding">
+                                        {intel.fundingStage}{intel.fundingTotal ? ` · ${intel.fundingTotal}` : ""}
+                                      </span>
+                                    )}
+                                    {intel?.foundedYear && <span className="rp-tag">Founded {intel.foundedYear}</span>}
+                                  </div>
+                                  <p className="rp-company-meta">
+                                    {[company.industry, company.location, company.teamSize ? `~${company.teamSize} people` : "", host].filter(Boolean).join(" · ") || "Company details are still being verified"}
+                                  </p>
+                                </div>
+                                <div className="rp-score" aria-label={`Fit score ${score} out of 100`}>
+                                  <span className="rp-score-line">
+                                    <span className="rp-score-num">{company.score}</span>
+                                    <span className="rp-score-den">/100</span>
+                                  </span>
+                                  <span className="rp-score-bar" aria-hidden="true">
+                                    <span style={{ width: `${score}%` }} />
+                                  </span>
+                                  <span className="rp-score-label">Fit score</span>
+                                </div>
+                              </div>
+
+                              <div className="rp-company-body">
+                                <p className="rp-company-desc">{company.description}</p>
+
+                                <div className="rp-why">
+                                  <span className="rp-why-label">
+                                    <Glyph icon={BadgeCheck} size={12} /> Why it fits
+                                  </span>
+                                  <p className="rp-why-text mt-1">{company.fitReason}</p>
+                                </div>
+
+                                {intel?.matchReasons && intel.matchReasons.length > 0 && (
+                                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                    {intel.matchReasons.slice(0, 4).map((reason) => (
+                                      <span key={reason} className="rp-reason">{reason}</span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {(intel?.technologies?.length ?? 0) > 0 && (
+                                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                    <span className="rp-mini-label">Stack</span>
+                                    {intel?.technologies?.slice(0, 6).map((technology) => (
+                                      <span key={technology} className="rp-stack-chip">{technology}</span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="rp-signal">
+                                  <span className="rp-signal-label">
+                                    <Glyph icon={Target} size={12} /> Hiring signal
+                                  </span>
+                                  <p>{intel?.hiringSignals || hiringSignal(company.evidence)}</p>
+                                </div>
+
+                                {intel?.founders && intel.founders.length > 0 && (
+                                  <div className="rp-founders">
+                                    <p className="rp-mini-label">Founders &amp; leadership</p>
+                                    <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                                      {intel.founders.slice(0, 4).map((founder) => (
+                                        <li key={`${founder.name}-${founder.role}`} className="flex items-center gap-2">
+                                          <span className="rp-founder-avatar">
+                                            {founder.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}
+                                          </span>
+                                          <span className="min-w-0">
+                                            <span className="rp-founder-name">{founder.name}</span>
+                                            <span className="rp-founder-role">{founder.role || "Founder"}</span>
+                                          </span>
+                                          {founder.linkedinUrl && (
+                                            <a
+                                              className="ml-auto shrink-0 rounded p-0.5 transition hover:opacity-80"
+                                              href={founder.linkedinUrl}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              aria-label={`Open ${founder.name} on LinkedIn`}
+                                              title={`${founder.name} on LinkedIn`}
+                                            >
+                                              <LinkedInIcon />
+                                            </a>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="rp-company-footer">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  {links.map((link) => (
+                                    <a
+                                      key={`${link.label}-${link.url}`}
+                                      className={`rp-link ${link.tone === "linkedin" || link.tone === "sage" ? "is-sage" : link.tone === "orange" ? "is-orange" : ""}`}
+                                      href={link.url!}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {link.label}
+                                    </a>
+                                  ))}
+                                  {company.evidence.slice(0, 2).map((source) => (
+                                    <a
+                                      key={source.url}
+                                      className="rp-link is-source"
+                                      href={source.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={source.title || "Source"}
+                                    >
+                                      {source.title || "Source"}
+                                    </a>
+                                  ))}
+                                </div>
+                                {company.leadId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenCompany(company.leadId!)}
+                                    className="btn-primary btn-sm shrink-0 max-sm:w-full max-sm:justify-center"
+                                  >
+                                    Find people &amp; email
+                                    <Glyph icon={ArrowRight} size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )
+                ) : (
+                  <div className="rp-empty mt-1">
+                    <span className="rp-empty-icon" aria-hidden="true">
+                      <Glyph icon={Search} size={21} />
+                    </span>
+                    <p className="rp-empty-title">Your matches will show up here</p>
+                    <p className="rp-empty-text">
+                      {loadingPage
+                        ? "We’re checking your workspace and previous searches."
+                        : resume
+                          ? "Review your brief above and select Find matching companies. We’ll show the results and their sources here."
+                          : "First upload your resume above. Then describe the companies you want to find and start your search."}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      {!loadingPage && !resume && (
+                        <button
+                          type="button"
+                          onClick={() => jumpToStep("resume")}
+                          className="btn-primary btn-sm"
+                        >
+                          <Glyph icon={FileText} size={13} /> Add your resume
+                        </button>
+                      )}
+                      {!loadingPage && resume && (
+                        <button
+                          type="button"
+                          onClick={() => jumpToStep("search")}
+                          className="btn-ghost btn-sm"
+                        >
+                          <Glyph icon={SlidersHorizontal} size={13} /> Go to your brief
+                        </button>
+                      )}
+                    </div>
+                    <div className="rp-empty-points">
+                      <span><Glyph icon={ShieldCheck} size={12} /> Sources cited</span>
+                      <span><Glyph icon={Building2} size={12} /> Real companies only</span>
+                      <span><Glyph icon={Check} size={12} /> Saved automatically</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="rp-result-footer">
+                  <button
+                    type="button"
+                    onClick={() => jumpToStep("search")}
+                    disabled={researching}
+                    className="btn-ghost btn-sm disabled:opacity-50 max-sm:flex-1 max-sm:justify-center"
+                  >
+                    <Glyph icon={ArrowLeft} size={14} /> Back · Search brief
+                  </button>
+                  <p className="rp-step-note hidden md:block" aria-live="polite">
+                    Step 3 of 3{completedRun ? " · matches saved" : researching ? " · searching…" : " · results appear here after your first search"}
+                  </p>
+                  <span className="rp-step-note" aria-hidden="true">Step 3 of 3</span>
                 </div>
-              )}
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
-                <button type="button" onClick={() => jumpToStep("search")} disabled={researching} className="btn-ghost btn-sm disabled:opacity-50 max-sm:flex-1 max-sm:justify-center">
-                  <Glyph icon={ArrowLeft} size={14} /> Back · Search brief
-                </button>
-                <p className="hidden text-[11px] font-medium text-neutral-500 md:block" aria-live="polite">
-                  Step 3 of 3{completedRun ? " · matches saved — reopen anytime from Recent searches" : researching ? " · searching…" : " · results appear here after your first search"}
-                </p>
-                <span className="text-[11px] font-medium text-neutral-500" aria-hidden="true">Step 3 of 3</span>
               </div>
             </section>
           </div>
 
-          <aside className="grid min-w-0 gap-5 lg:sticky lg:top-6">
-            {resume && (
-              <section className="card-glow animate-in overflow-hidden">
-                <div className="h-1 w-full bg-[#a4b885]" />
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#5f7247] text-[11px] font-bold text-white shadow-sm shadow-[#a4b885]/30">
-                        {(resume.profile.fullName || user.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+          <aside className="rp-aside lg:sticky lg:top-[116px]">
+            <section className="rp-aside-card">
+              <div className="rp-aside-head">
+                <div className="flex items-center gap-2.5">
+                  <span className="rp-panel-icon" aria-hidden="true">
+                    <Glyph icon={ListChecks} size={15} />
+                  </span>
+                  <h2 className="rp-aside-title">Search readiness</h2>
+                </div>
+                <span className="rp-readiness-pill">{readinessDone}/{readinessItems.length} ready</span>
+              </div>
+              <div className="rp-aside-body">
+                <div
+                  className="rp-readiness-bar"
+                  role="progressbar"
+                  aria-label="Search readiness"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={readinessPercent}
+                >
+                  <span style={{ width: `${readinessPercent}%` }} />
+                </div>
+                <ul className="mt-2">
+                  {readinessItems.map((item) => (
+                    <li key={item.key} className={`rp-check-row ${item.done ? "is-done" : ""}`}>
+                      <span className="rp-check-icon" aria-hidden="true">
+                        {item.done ? <Glyph icon={Check} size={11} strokeWidth={3} /> : <Glyph icon={Circle} size={10} />}
                       </span>
-                      <div className="min-w-0">
-                        <p className="font-mono text-[9px] font-semibold tracking-[.16em] text-neutral-600">YOUR PROFILE</p>
-                        <h2 className="mt-0.5 truncate text-sm font-semibold text-slate-900">
-                          {resume.profile.headline || resume.profile.fullName || user.name}
-                        </h2>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setResumeModalOpen(true)}
-                      className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-[#a4b885] hover:bg-[#f6f8ef] hover:text-[#4f5f3c]"
-                    >
-                      Change
-                    </button>
-                  </div>
+                      <span className="min-w-0 flex-1">
+                        <span className="rp-check-title">{item.label}</span>
+                        <span className="rp-check-sub">{item.hint}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => jumpToStep(nextReadiness?.step ?? "search")}
+                  disabled={loadingPage || researching}
+                  className={`${readinessDone === readinessItems.length ? "btn-ghost" : "btn-primary"} btn-sm mt-3 w-full disabled:opacity-50`}
+                >
+                  {nextReadiness
+                    ? nextReadiness.key === "resume"
+                      ? "Add your resume"
+                      : "Continue to brief"
+                    : "Review your search"}
+                  <Glyph icon={ArrowRight} size={14} />
+                </button>
+                <p className="rp-note mt-3">
+                  {filtersActive ? "Custom filters will be applied as hard limits. " : "No filters set — matching follows your written brief. "}
+                  Sources are cited and matches are saved to your companies.
+                </p>
+              </div>
+            </section>
 
-                  <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-slate-600">
+            {resume && (
+              <section className="rp-aside-card">
+                <div className="rp-accent-bar" aria-hidden="true" />
+                <div className="rp-aside-head">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="rp-avatar is-lg" aria-hidden="true">{profileInitials}</span>
+                    <div className="min-w-0">
+                      <p className="rp-kicker">Your profile</p>
+                      <h2 className="rp-aside-title truncate">{resume.profile.headline || resume.profile.fullName || user.name}</h2>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setResumeModalOpen(true)}
+                    className="rp-mini-btn shrink-0"
+                  >
+                    Change
+                  </button>
+                </div>
+                <div className="rp-aside-body">
+                  <div className="rp-profile-meta">
                     <span className="inline-flex items-center gap-1">
                       <Glyph icon={MapPin} size={12} />
                       {resume.profile.location || "Location not specified"}
                     </span>
-                    <span className="text-slate-300">•</span>
                     <span>
                       {resume.profile.yearsExperience !== null && resume.profile.yearsExperience > 0
                         ? `${resume.profile.yearsExperience} yrs experience`
                         : "Experience not specified"}
                     </span>
-                  </p>
-
+                  </div>
                   {resume.profile.summary && (
-                    <p className="mt-3 line-clamp-4 text-[12px] leading-5 text-slate-600">{resume.profile.summary}</p>
+                    <p className="rp-copy-sm mt-3 line-clamp-4 text-[#575044]">{resume.profile.summary}</p>
                   )}
-
                   {resume.profile.skills.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {resume.profile.skills.slice(0, 5).map((skill) => (
-                        <span key={skill} className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">{skill}</span>
+                        <span key={skill} className="rp-skill">{skill}</span>
                       ))}
                       {resume.profile.skills.length > 5 && (
-                        <span className="px-1 py-0.5 text-[10px] font-medium text-slate-500">+{resume.profile.skills.length - 5}</span>
+                        <span className="rp-skill is-more">+{resume.profile.skills.length - 5}</span>
                       )}
                     </div>
                   )}
                 </div>
               </section>
             )}
-
-            <section className="card-glow animate-in delay-2 overflow-hidden">
-              <div className="h-1 w-full bg-[#c8d6b0]" />
-              <div className="p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-slate-900">Recent searches</h2>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{runs.length} saved</span>
-                </div>
-                {loadingPage ? (
-                  <div className="mt-4 space-y-2" role="status">
-                    {[0, 1, 2].map((item) => <div key={item} className="animate-pulse rounded-xl border border-slate-100 bg-slate-50 p-3"><div className="h-3 w-4/5 rounded bg-slate-200" /><div className="mt-2 h-2.5 w-2/5 rounded bg-slate-200" /></div>)}
-                    <p className="text-[11px] font-medium text-slate-500">Loading your previous searches…</p>
-                  </div>
-                ) : runs.length === 0 ? (
-                  <div className="mt-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center">
-                    <p className="text-[11px] leading-5 text-slate-600">Your searches will be saved here so you can reopen them later.</p>
-                  </div>
-                ) : (
-                  <ul className="mt-3 grid max-h-[28rem] min-w-0 grid-cols-1 gap-2 overflow-y-auto pr-0.5">
-                    {runs.map((run) => {
-                      const isActive = completedRun?.id === run.id;
-                      const isOpening = openingRunId === run.id;
-                      const matchCount = typeof run.companyCount === "number" ? run.companyCount : 0;
-                      const statusMeta = isOpening
-                        ? { label: "Opening…", tone: "bg-slate-100 text-slate-600 ring-slate-200" }
-                        : run.status === "FAILED"
-                          ? { label: "Failed", tone: "bg-rose-50 text-rose-700 ring-rose-200" }
-                          : run.status === "PENDING"
-                            ? { label: "In progress", tone: "bg-amber-50 text-amber-700 ring-amber-200" }
-                            : { label: `${matchCount} ${matchCount === 1 ? "match" : "matches"}`, tone: "bg-[#f6f8ef] text-[#5f7247] ring-[#d9e0cc]" };
-                      return (
-                        <li key={run.id} className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => void openRun(run)}
-                            aria-current={isActive ? "page" : undefined}
-                            disabled={isOpening}
-                            className={`w-full min-w-0 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-60 ${
-                              isActive
-                                ? "border-[#b9c9a1] bg-[#f6f8ef] shadow-sm"
-                                : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-[#c8d6b0] hover:bg-[#f6f8ef]/70 hover:shadow-sm"
-                            }`}
-                          >
-                            <span className="line-clamp-2 text-[12px] font-medium leading-5 text-slate-800">{run.prompt || "Untitled search"}</span>
-                            <span className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${statusMeta.tone}`}>
-                                <span className={`size-1.5 rounded-full ${run.status === "FAILED" ? "bg-rose-500" : run.status === "PENDING" ? "bg-amber-500" : isOpening ? "bg-slate-400" : "bg-[#7f9a5f]"}`} />
-                                {statusMeta.label}
-                              </span>
-                              <span className="text-[10px] font-medium tabular-nums text-slate-500">{formatDate(run.createdAt)}</span>
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </section>
           </aside>
         </div>
       </div>
@@ -1607,34 +1988,48 @@ export function ResearchPage({
         }
       >
         {(completedRun?.companies.length ?? 0) === 0 ? (
-          <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">No companies came back this time. Try widening the filters or rewording your brief.</p>
+          <p className="rp-empty-note">No companies came back this time. Try widening the filters or rewording your brief.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {completedRun?.companies.slice(0, 6).map((company, index) => (
-              <div key={company.id} className={`card-glow animate-in delay-${(index % 5) + 1} flex flex-col p-4`}>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="grid size-9 place-items-center rounded-xl bg-slate-900 text-xs font-bold text-white">
-                    {(company.name[0] ?? "?").toUpperCase()}
-                  </span>
-                  <span className="rounded-full bg-[#5f7247] px-2.5 py-1 text-[11px] font-bold text-white">
-                    {company.score}<span className="font-medium text-white/70"> /100</span>
-                  </span>
-                </div>
-                <h3 className="mt-3 truncate text-sm font-semibold text-slate-900">{company.name}</h3>
-                <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                  {[company.industry, company.location, company.teamSize ? `~${company.teamSize} people` : ""].filter(Boolean).join(" · ") || "Details still being verified"}
-                </p>
-                <p className="mt-2 line-clamp-3 flex-1 text-xs leading-5 text-slate-600">{company.fitReason || company.description || "A strong potential fit for your background."}</p>
-                <button
-                  type="button"
-                  onClick={() => { setResultsOpen(false); onOpenCompany(company.leadId ?? ""); }}
-                  className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5f7247] transition hover:text-[#3f4d2f]"
+            {completedRun?.companies.slice(0, 6).map((company, index) => {
+              const score = Math.max(0, Math.min(100, Number(company.score) || 0));
+              const intel = (company.enrichment ?? null) as CompanyEnrichment | null;
+              return (
+                <div
+                  key={company.id}
+                  className="rp-summary-card"
+                  style={{ "--rp-i": String(index) } as CSSProperties}
                 >
-                  Meet the decision-makers
-                  <Glyph icon={ArrowRight} size={14} />
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-start justify-between gap-2">
+                    <CompanyLogo name={company.name} website={company.website} logoUrl={intel?.logoUrl ?? null} size="sm" />
+                    <span className="rp-score rp-score-compact" aria-label={`Fit score ${score} out of 100`}>
+                      <span className="rp-score-line">
+                        <span className="rp-score-num">{company.score}</span>
+                        <span className="rp-score-den">/100</span>
+                      </span>
+                      <span className="rp-score-bar" aria-hidden="true">
+                        <span style={{ width: `${score}%` }} />
+                      </span>
+                    </span>
+                  </div>
+                  <h3 className="mt-3 truncate text-sm font-semibold text-[#1a1813]">{company.name}</h3>
+                  <p className="rp-small mt-0.5 truncate text-[#8a8375]">
+                    {[company.industry, company.location, company.teamSize ? `~${company.teamSize} people` : ""].filter(Boolean).join(" · ") || "Details still being verified"}
+                  </p>
+                  <p className="mt-2 line-clamp-3 flex-1 text-xs leading-5 text-[#575044]">
+                    {company.fitReason || company.description || "A strong potential fit for your background."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => { setResultsOpen(false); onOpenCompany(company.leadId ?? ""); }}
+                    className="rp-summary-link"
+                  >
+                    Meet the decision-makers
+                    <Glyph icon={ArrowRight} size={13} />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </FullscreenModal>

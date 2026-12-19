@@ -469,14 +469,14 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
             <p className="eyebrow">Quick send</p>
             <h1 className="page-title">Paste the post. Send the email.</h1>
             <p className="page-subtitle">
-              Drop in a post, job ad or thread that mentions an email address. We pull out the person, company and role,
+              On Starter and Pro, drop in a post, job ad or thread that mentions an email address. We pull out the person, company and role,
               add verified company context, then write one personal email with your resume attached.
             </p>
           </div>
 
-          <div className="w-full max-w-sm rounded-2xl border border-[#e8e3d6] bg-white p-3.5 shadow-[0_18px_40px_-34px_rgba(35,32,22,0.5)] sm:w-auto">
+          <div className="w-full max-w-sm rounded-2xl border border-[#e8e1d4] bg-white p-3.5 shadow-[0_18px_40px_-34px_rgba(35,32,22,0.5)] sm:w-auto">
             <div className="flex items-center gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#eef1e6] text-[#5f7247]" aria-hidden="true">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#eaf2e2] text-[#4f6e44]" aria-hidden="true">
                 <Glyph icon={FileText} size={16} />
               </span>
               <div className="min-w-0 flex-1">
@@ -525,11 +525,11 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
 
         {lastSent && (
           <div
-            className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#dbe4c4] bg-[#f4f8ec] p-4 shadow-[0_18px_40px_-38px_rgba(35,32,22,0.5)] sm:flex-row sm:items-center sm:gap-4"
+            className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#cfe0bf] bg-[#f2f7ec] p-4 shadow-[0_18px_40px_-38px_rgba(35,32,22,0.5)] sm:flex-row sm:items-center sm:gap-4"
             role="status"
             aria-live="polite"
           >
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#e2eccc] text-[#4f6238]">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#e3eedb] text-[#4f6238]">
               <Check size={18} />
             </span>
             <div className="min-w-0 flex-1">
@@ -556,10 +556,10 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
           </div>
         )}
 
-        <section className="mt-6 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
+        <section className="mt-6 rounded-[22px] border border-[#e8e1d4] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="grid size-8 place-items-center rounded-lg bg-[#111009] text-[#cfe0b0]" aria-hidden="true">
+              <span className="grid size-8 place-items-center rounded-lg bg-[#0f0e0a] text-[#c3d8b0]" aria-hidden="true">
                 <Glyph icon={ClipboardPaste} size={15} />
               </span>
               <div>
@@ -567,7 +567,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                 <p className="text-[11px] text-neutral-400">LinkedIn post, job ad, DM or email thread.</p>
               </div>
             </div>
-            <span className="rounded-full bg-[#f6f4ee] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
+            <span className="rounded-full bg-[#f4f0e8] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
               {postText.length.toLocaleString()} / 20,000
             </span>
           </div>
@@ -606,7 +606,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
         </section>
 
         {warnings.length > 0 && (
-          <div className="mt-4 rounded-2xl border border-[#f3e2b4] bg-[#fffdf2] px-4 py-3 text-[12px] leading-5 text-[#7a5a1f]">
+          <div className="mt-4 rounded-2xl border border-[#f3e2b4] bg-[#fefaee] px-4 py-3 text-[12px] leading-5 text-[#75561f]">
             <ul className="list-disc space-y-1 pl-4">
               {warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
@@ -617,10 +617,10 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
 
         {form && (
           <section className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-            <div className="min-w-0 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-52px_rgba(35,32,22,0.5)] sm:p-6">
+            <div className="min-w-0 rounded-[22px] border border-[#e8e1d4] bg-white p-5 shadow-[0_24px_60px_-52px_rgba(35,32,22,0.5)] sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="grid size-8 place-items-center rounded-lg bg-[#eef1e6] text-[#5f7247]" aria-hidden="true">
+                  <span className="grid size-8 place-items-center rounded-lg bg-[#eaf2e2] text-[#4f6e44]" aria-hidden="true">
                     <UserRound size={15} />
                   </span>
                   <div>
@@ -628,7 +628,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                     <p className="text-[11px] text-neutral-400">Everything here is editable before we write.</p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#eef1e6] px-2 py-1 text-[10px] font-semibold text-[#52663c]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf2e2] px-2 py-1 text-[10px] font-semibold text-[#4f6a42]">
                   <PenLine size={11} /> Editable
                 </span>
               </div>
@@ -674,8 +674,8 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                         onClick={() => updateField("email", email)}
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
                           form.email === email
-                            ? "border-[#c9d6b2] bg-[#eef1e6] text-[#4f6238]"
-                            : "border-[#e8e3d6] bg-white text-neutral-500 hover:border-neutral-300"
+                            ? "border-[#c2d6b2] bg-[#eaf2e2] text-[#4f6238]"
+                            : "border-[#e8e1d4] bg-white text-neutral-500 hover:border-neutral-300"
                         }`}
                       >
                         <Mail size={11} /> {email}
@@ -702,7 +702,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Chat with ${form.personName || "this person"} on WhatsApp`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c9d6b2] bg-[#eef1e6] px-3.5 py-2 text-[12px] font-semibold text-[#42532c] transition hover:bg-[#e2eccc]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#c2d6b2] bg-[#eaf2e2] px-3.5 py-2 text-[12px] font-semibold text-[#3c5330] transition hover:bg-[#e3eedb]"
                   >
                     <MessageCircle size={14} /> Chat on WhatsApp
                   </a>
@@ -800,8 +800,8 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
             </div>
 
             <aside className="min-w-0 space-y-5">
-              <div className="rounded-[22px] border border-[#e8e3d6] bg-[#111009] p-5 text-white shadow-[0_24px_60px_-45px_rgba(17,16,9,0.7)]">
-                <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#cfe0b0]">
+              <div className="rounded-[22px] border border-[#e8e1d4] bg-[#0f0e0a] p-5 text-white shadow-[0_24px_60px_-45px_rgba(17,16,9,0.7)]">
+                <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#c3d8b0]">
                   <Building2 size={12} /> Company snapshot
                 </div>
                 <h3 className="mt-2 text-lg font-semibold tracking-[-0.02em]">
@@ -813,14 +813,14 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                       href={form.website}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1.5 break-all text-[#cfe0b0] hover:underline"
+                      className="flex items-center gap-1.5 break-all text-[#c3d8b0] hover:underline"
                     >
                       <Globe size={12} /> {form.website.replace(/^https?:\/\//, "")}
                     </a>
                   )}
                   {form.industry && (
                     <p className="flex items-center gap-1.5">
-                      <span className="size-1 rounded-full bg-[#a4b885]" aria-hidden="true" /> {form.industry}
+                      <span className="size-1 rounded-full bg-[#8fae78]" aria-hidden="true" /> {form.industry}
                     </p>
                   )}
                   {form.location && (
@@ -836,7 +836,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                           href={formWhatsappUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="font-semibold text-[#cfe0b0] hover:underline"
+                          className="font-semibold text-[#c3d8b0] hover:underline"
                         >
                           · WhatsApp
                         </a>
@@ -848,7 +848,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                       href={form.personLinkedinUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1.5 break-all text-[#cfe0b0] hover:underline"
+                      className="flex items-center gap-1.5 break-all text-[#c3d8b0] hover:underline"
                     >
                       <Link2 size={12} /> {form.personName || "LinkedIn profile"}
                     </a>
@@ -862,7 +862,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
               </div>
 
               {analysis && analysis.evidence.length > 0 && (
-                <div className="rounded-[22px] border border-[#e8e3d6] bg-white p-4">
+                <div className="rounded-[22px] border border-[#e8e1d4] bg-white p-4">
                   <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-400">
                     <Globe size={12} /> Verified sources
                   </div>
@@ -893,10 +893,10 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
         )}
 
         {draft && result && (
-          <div ref={draftRef} className="mt-5 scroll-mt-24 rounded-[22px] border border-[#e8e3d6] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
+          <div ref={draftRef} className="mt-5 scroll-mt-24 rounded-[22px] border border-[#e8e1d4] bg-white p-5 shadow-[0_24px_60px_-50px_rgba(35,32,22,0.55)] sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-[#111009] text-[#cfe0b0]" aria-hidden="true">
+                <span className="grid size-8 place-items-center rounded-lg bg-[#0f0e0a] text-[#c3d8b0]" aria-hidden="true">
                   <Mail size={15} />
                 </span>
                 <div>
@@ -910,7 +910,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                 <span className="text-[10px] font-medium text-neutral-400" aria-live="polite">
                   {savingQuickDraft ? "Saving draft…" : quickDraftSavedAt ? `Draft saved ${quickDraftSavedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
                 </span>
-                <span className="rounded-full bg-[#f6f4ee] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
+                <span className="rounded-full bg-[#f4f0e8] px-2.5 py-1 text-[10px] font-medium text-neutral-500">
                   {draftWords} words
                 </span>
               </span>
@@ -947,7 +947,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                 </div>
 
                 {showFollowUp && (
-                  <div className="mt-3 rounded-2xl border border-[#eee9dd] bg-[#fbfaf6] p-4">
+                  <div className="mt-3 rounded-2xl border border-[#efe9dd] bg-[#fcf9f4] p-4">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-400">
                       Automatic follow-up · 4 days
                     </p>
@@ -968,7 +968,7 @@ export function QuickSendPage({ navigate }: { navigate: (path: string, state?: u
                   </div>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#eee9dd] bg-[#fbfaf6] p-2.5">
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#efe9dd] bg-[#fcf9f4] p-2.5">
                   <span className="inline-flex items-center gap-1.5 px-1 text-[11px] font-medium text-neutral-500">
                     <Sparkles size={12} className="text-[#6f8a52]" /> Polish
                   </span>
