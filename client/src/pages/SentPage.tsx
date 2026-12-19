@@ -58,7 +58,7 @@ const statusStyles: Record<string, string> = {
   SENT: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   DELIVERED: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   OPENED: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-  REPLIED: 'bg-[#eef1e6] text-[#4f5f3c] ring-[#dbe4c4]',
+  REPLIED: 'bg-[#eaf2e2] text-[#435e3a] ring-[#cfe0bf]',
   BOUNCED: 'bg-rose-50 text-rose-700 ring-rose-200',
   FAILED: 'bg-rose-50 text-rose-700 ring-rose-200',
   PENDING: 'bg-neutral-100 text-neutral-600 ring-neutral-200',
@@ -203,6 +203,13 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <button
               type="button"
+              onClick={() => navigate('/follow-ups')}
+              className="btn-secondary !min-h-11 !text-sm max-sm:flex-1 max-sm:justify-center"
+            >
+              <Glyph icon={Inbox} size={15} /> Follow-ups
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('/campaigns')}
               className="btn-ghost !min-h-11 !text-sm max-sm:flex-1 max-sm:justify-center"
             >
@@ -220,10 +227,10 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
 
         <div className="mt-6 grid grid-cols-4 gap-3 max-sm:grid-cols-2">
           {[
-            { label: 'Emails sent', value: totals.messages, icon: MailCheck, accent: 'text-[#4f5f3c] bg-[#eef1e6]' },
-            { label: 'Companies', value: totals.companies, icon: Building2, accent: 'text-[#8a4a2e] bg-[#fbeee6]' },
-            { label: 'People', value: totals.people, icon: Users, accent: 'text-[#6b5a1f] bg-[#fdf6e3]' },
-            { label: 'Resumes attached', value: totals.resumes, icon: Paperclip, accent: 'text-[#3f4d2e] bg-[#f2f5ea]' }
+            { label: 'Emails sent', value: totals.messages, icon: MailCheck, accent: 'text-[#435e3a] bg-[#eaf2e2]' },
+            { label: 'Companies', value: totals.companies, icon: Building2, accent: 'text-[#874329] bg-[#fbeee6]' },
+            { label: 'People', value: totals.people, icon: Users, accent: 'text-[#6b5a1f] bg-[#fbf2d8]' },
+            { label: 'Resumes attached', value: totals.resumes, icon: Paperclip, accent: 'text-[#3f4d2e] bg-[#ebf3e4]' }
           ].map((stat) => (
             <div key={stat.label} className="stat-card animate-in">
               <span className={`mb-2 grid size-8 place-items-center rounded-lg ${stat.accent}`} aria-hidden="true">
@@ -321,13 +328,13 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
                     type="button"
                     onClick={() => toggleCompany(company.id)}
                     aria-expanded={open}
-                    className="flex w-full items-center gap-3 px-4 py-4 text-left transition hover:bg-[#fbfaf6] sm:px-5"
+                    className="flex w-full items-center gap-3 px-4 py-4 text-left transition hover:bg-[#fcf9f4] sm:px-5"
                   >
                     <CompanyLogo name={company.name} website={company.website} size="sm" />
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="truncate text-base font-semibold text-neutral-900">{company.name}</span>
-                        <span className="rounded-full bg-[#eef1e6] px-2 py-0.5 text-[10px] font-semibold text-[#4f5f3c]">
+                        <span className="rounded-full bg-[#eaf2e2] px-2 py-0.5 text-[10px] font-semibold text-[#435e3a]">
                           {company.messageCount} {company.messageCount === 1 ? 'email' : 'emails'}
                         </span>
                       </span>
@@ -350,8 +357,8 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
                     <div className="border-t border-neutral-100">
                       {company.contacts.map((contact) => (
                         <div key={contact.id} className="border-b border-neutral-100 last:border-b-0">
-                          <div className="flex flex-wrap items-center gap-3 bg-[#fdfdfb] px-4 py-3 sm:px-5">
-                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[10px] font-bold text-[#4f5f3c]">
+                          <div className="flex flex-wrap items-center gap-3 bg-[#fffdfa] px-4 py-3 sm:px-5">
+                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eaf2e2] text-[10px] font-bold text-[#435e3a]">
                               {contact.fullName.slice(0, 2).toUpperCase()}
                             </span>
                             <div className="min-w-0 flex-1">
@@ -372,9 +379,9 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
                                 <button
                                   type="button"
                                   onClick={() => openMessage(company, contact, message)}
-                                  className="group flex w-full flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left transition hover:border-[#c5d3a5] hover:bg-[#f8faf3]"
+                                  className="group flex w-full flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left transition hover:border-[#aec99b] hover:bg-[#f3f7ef]"
                                 >
-                                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f2f5ea] text-[#5f7247]" aria-hidden="true">
+                                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#ebf3e4] text-[#4f6e44]" aria-hidden="true">
                                     <Glyph icon={Send} size={13} />
                                   </span>
                                   <span className="min-w-0 flex-1">
@@ -459,7 +466,7 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
       >
         {selected && (
           <div className="grid gap-4">
-            <div className="grid gap-x-6 gap-y-3 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-4 text-sm text-neutral-700 sm:grid-cols-2 sm:p-5">
+            <div className="grid gap-x-6 gap-y-3 rounded-xl border border-neutral-200 bg-[#fcf9f4] p-4 text-sm text-neutral-700 sm:grid-cols-2 sm:p-5">
               {[
                 { label: 'To', value: selected.message.recipientEmail ?? selected.contact.email ?? selected.contact.fullName },
                 { label: 'Sent', value: formatDate(selected.message.sentAt, true) },
@@ -506,7 +513,7 @@ export default function SentPage({ navigate }: { navigate: (path: string) => voi
             </div>
 
             {selected.message.followUp && (
-              <div className="rounded-xl border border-neutral-200 bg-[#fbfaf6] p-4 text-sm text-neutral-700">
+              <div className="rounded-xl border border-neutral-200 bg-[#fcf9f4] p-4 text-sm text-neutral-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="flex flex-wrap items-center gap-2 font-semibold text-neutral-900">
                     <Glyph icon={Send} size={13} /> Follow-up

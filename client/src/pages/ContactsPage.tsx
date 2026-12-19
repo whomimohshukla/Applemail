@@ -222,12 +222,12 @@ export default function ContactsPage({ navigate }: { navigate: (path: string, st
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="text-lg font-semibold tracking-[-0.01em] text-neutral-900">Find a contact by LinkedIn</h2>
-                <p className="mt-0.5 text-xs text-neutral-500">Uses one ContactOut lookup credit per search.</p>
+                <p className="mt-0.5 text-xs text-neutral-500">Runs one ContactOut lookup for that profile.</p>
                 {!premium && (
-                  <p className="mt-2 rounded-lg border border-[#fbe8a6] bg-[#fffeef] px-3 py-2 text-[12px] leading-5 text-[#7d571f]">
-                    Finding contacts needs Full Access.{" "}
+                  <p className="mt-2 rounded-lg border border-[#f6dfa0] bg-[#fefaee] px-3 py-2 text-[12px] leading-5 text-[#75561f]">
+                    Finding contacts needs Starter or Pro.{" "}
                     <button type="button" onClick={() => navigate('/billing')} className="font-semibold underline underline-offset-2">
-                      Unlock Full Access
+                      See plans
                     </button>
                   </p>
                 )}
