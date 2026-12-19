@@ -58,7 +58,7 @@ export default function ContactCard({ contact, onSelect, selected, onPrimaryEmai
         onSelect ? 'cursor-pointer' : ''
       } ${
         selected
-          ? '!border-[#b9c9a1] bg-[#f6f8ef] ring-2 ring-[#a4b885]/30'
+          ? '!border-[#a8c594] bg-[#f3f7ef] ring-2 ring-[#8fae78]/30'
           : ''
       }`}
     >
@@ -71,7 +71,7 @@ export default function ContactCard({ contact, onSelect, selected, onPrimaryEmai
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="grid size-12 shrink-0 place-items-center rounded-full border border-[#dbe4c4] bg-[#eef1e6] text-sm font-semibold text-[#4a5f34]">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full border border-[#cfe0bf] bg-[#eaf2e2] text-sm font-semibold text-[#3f5a36]">
             {initials(contact.fullName)}
           </span>
         )}
@@ -79,7 +79,7 @@ export default function ContactCard({ contact, onSelect, selected, onPrimaryEmai
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-[15px] font-semibold text-neutral-900">{contact.fullName}</h2>
             {contact.emailVerified && (
-              <span className="rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#3a482b] ring-1 ring-inset ring-[#cdd8bd]">
+              <span className="rounded-full bg-[#e2eed9] px-2 py-0.5 text-[10px] font-semibold text-[#334a2f] ring-1 ring-inset ring-[#c2d6b2]">
                 Verified
               </span>
             )}
@@ -98,7 +98,7 @@ export default function ContactCard({ contact, onSelect, selected, onPrimaryEmai
             }}
             aria-pressed={Boolean(selected)}
             aria-label={selected ? `Deselect ${contact.fullName}` : `Select ${contact.fullName}`}
-            className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a4b885] ${
+            className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fae78] ${
               selected
                 ? 'border-transparent bg-indigo-700 text-white'
                 : 'border-slate-200 bg-white text-transparent group-hover:border-sky-300'
@@ -130,7 +130,7 @@ export default function ContactCard({ contact, onSelect, selected, onPrimaryEmai
                   {email}
                 </span>
                 {email === contact.email && (
-                  <span className="shrink-0 rounded-full bg-[#eaf0e0] px-1.5 py-0.5 text-[9px] font-semibold text-[#41502f]">Sending</span>
+                  <span className="shrink-0 rounded-full bg-[#e2eed9] px-1.5 py-0.5 text-[9px] font-semibold text-[#3a5033]">Sending</span>
                 )}
               </li>
             ))}

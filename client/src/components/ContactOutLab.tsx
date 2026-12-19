@@ -193,7 +193,7 @@ export function ContactOutLab({ hasSavedKey }: { hasSavedKey: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-[#f8f6f1] p-3 text-[11px] leading-5 text-neutral-600 shadow-sm">
+      <div className="rounded-xl border border-slate-200 bg-[#f6f2e9] p-3 text-[11px] leading-5 text-neutral-600 shadow-sm">
         <p>
           Run any ContactOut endpoint against your saved key and inspect the complete response. Tests use the saved key,
           so save a new key above before testing. Lookups can consume ContactOut credits.

@@ -13,7 +13,7 @@ export function FeatureCard({
   return (
     <article className="card-glow group relative h-full overflow-hidden p-6 animate-in">
       {icon && (
-        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-sky-100 text-sky-700 transition group-hover:bg-indigo-700 group-hover:text-white">
+        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-[#eaf2e2] text-[#3f5b36] transition group-hover:bg-[#3f5b36] group-hover:text-white">
           <Glyph icon={icon} size={18} />
         </span>
       )}
