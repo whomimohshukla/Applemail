@@ -11,7 +11,8 @@ import {
   getFreshGmailCredentials,
   extractResumeContact,
   generateOutreachEmail,
-  resolveEmailModelId
+  resolveEmailModelId,
+  normalizeFollowUpSubject
 } from "./outreach.service.js";
 import { renderPlainTextEmail, resumeSignatureLinks } from "./email-template.service.js";
 import { scheduleFollowUpOnce, sanitizeFollowUpBody, normalizeForComparison, messageRecipientEmail } from "./followup.service.js";
@@ -986,7 +987,7 @@ export async function sendOutreachMessage(messageId: string) {
       await scheduleFollowUpOnce({
         messageId: message.id,
         scheduledFor: followUpDate,
-        subject: perPersonSubject || `Re: ${message.subject}`,
+        subject: normalizeFollowUpSubject(perPersonSubject, message.subject),
         body: personalizedFollowUp,
         originalBody: message.body,
       });
@@ -1162,22 +1163,36 @@ async function cancelRepliedPendingFollowUps(now: Date) {
 /**
  * Process due follow-ups
  */
-export async function processFollowUps() {
+export async function processFollowUps(options?: { onlyFollowUpId?: string }) {
   const now = new Date();
-  await cancelRepliedPendingFollowUps(now);
+  // The worker's periodic sweep checks pending rows for replies early.
+  // A manual "send now" targets one row and does the reply check during
+  // its own send path below, so it skips the broad sweep.
+  if (!options?.onlyFollowUpId) {
+    await cancelRepliedPendingFollowUps(now);
+  }
   // A row stuck in SCHEDULED (claimed) for over 15 minutes means the
   // claiming run died mid-send; it may be claimed again. Fresh claims
   // are never touched, so a live sender is never duplicated.
   const staleClaimBefore = new Date(now.getTime() - 15 * 60 * 1000);
 
   const dueFollowUps = await prisma.followUp.findMany({
-    where: {
-      scheduledFor: { lte: now },
-      OR: [
-        { status: "PENDING" },
-        { status: "SCHEDULED", updatedAt: { lt: staleClaimBefore } },
-      ],
-    },
+    where: options?.onlyFollowUpId
+      ? {
+          id: options.onlyFollowUpId,
+          scheduledFor: { lte: now },
+          OR: [
+            { status: "PENDING" },
+            { status: "SCHEDULED", updatedAt: { lt: staleClaimBefore } },
+          ],
+        }
+      : {
+          scheduledFor: { lte: now },
+          OR: [
+            { status: "PENDING" },
+            { status: "SCHEDULED", updatedAt: { lt: staleClaimBefore } },
+          ],
+        },
     include: {
       message: {
         include: {
@@ -1206,8 +1221,10 @@ export async function processFollowUps() {
       // the same PENDING rows, but only the run that flips the status
       // proceeds — the other sees count 0 and skips. This is what makes
       // the automatic send happen exactly once.
+      // Include scheduledFor so a follow-up rescheduled to the future
+      // while this run was preparing to claim it is never sent early.
       const claimed = await prisma.followUp.updateMany({
-        where: { id: followUp.id, status: followUp.status },
+        where: { id: followUp.id, status: followUp.status, scheduledFor: { lte: now } },
         data: { status: "SCHEDULED", updatedAt: new Date() },
       });
       if (claimed.count === 0) {

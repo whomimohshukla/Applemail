@@ -31,6 +31,8 @@ export interface EmailMessage {
   replyTo?: string;
   attachments?: EmailAttachment[];
   threadId?: string;
+  inReplyTo?: string;
+  references?: string[];
 }
 
 export interface EmailAttachment {
@@ -243,6 +245,12 @@ export function createMimeMessage(message: EmailMessage): string {
     lines.push(`Reply-To: ${headerValue(message.replyTo)}`);
   }
   lines.push(`Subject: ${encodedHeader(message.subject)}`);
+  if (message.inReplyTo) {
+    lines.push(`In-Reply-To: ${headerValue(message.inReplyTo)}`);
+  }
+  if (message.references && message.references.length > 0) {
+    lines.push(`References: ${message.references.map(headerValue).join(" ")}`);
+  }
   lines.push("MIME-Version: 1.0");
 
   if (hasAttachments) {
@@ -566,4 +574,239 @@ export async function hasRecipientReplied(
     console.error("Failed to check recipient replies:", error);
     return false;
   }
+}
+
+export interface GmailThreadMessage {
+  id: string;
+  threadId: string;
+  rfcMessageId: string;
+  references: string[];
+  from: string;
+  fromName: string;
+  to: string;
+  subject: string;
+  snippet: string;
+  body: string;
+  receivedAt: string;
+  isFromMe: boolean;
+  isAutomated: boolean;
+}
+
+function decodeGmailBody(data: string): string {
+  try {
+    return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function gmailPayloadText(payload: any): string {
+  const textParts: string[] = [];
+  const htmlParts: string[] = [];
+  const walk = (part: any) => {
+    if (!part || typeof part !== "object") return;
+    const mime = String(part.mimeType ?? "").toLowerCase();
+    const data = part.body?.data;
+    if (typeof data === "string" && data) {
+      const decoded = decodeGmailBody(data);
+      if (mime === "text/plain" && decoded.trim()) textParts.push(decoded);
+      else if (mime === "text/html" && decoded.trim()) htmlParts.push(decoded);
+    }
+    if (Array.isArray(part.parts)) {
+      for (const child of part.parts) walk(child);
+    }
+  };
+  walk(payload);
+  if (textParts.length > 0) return textParts.join("\n").replace(/\r\n/g, "\n").trim();
+  if (htmlParts.length > 0) return htmlParts.map(htmlToPlainText).filter(Boolean).join("\n\n").trim();
+  return "";
+}
+
+/**
+ * Strip the quoted copy of our original email from a reply so the thread
+ * reads like Gmail's collapsed quotes. Falls back to the full text when
+ * stripping would remove everything.
+ */
+export function cleanReplyBody(raw: string): string {
+  const text = raw.replace(/\r\n/g, "\n").trim();
+  if (!text) return "";
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const trimmed = line.trim();
+    if (/^On\s+.+\s+wrote:\s*$/i.test(trimmed)) break;
+    if (/^-{2,}\s*Original Message\s*-{2,}$/i.test(trimmed)) break;
+    if (/^_{5,}\s*$/.test(trimmed)) break;
+    if (/^>{1,}/.test(trimmed)) continue;
+    // Gmail's mobile/desktop "From: ..." quote header followed by Sent/Date.
+    if (
+      /^From:\s+.+$/i.test(trimmed)
+      && index + 1 < lines.length
+      && /^(Sent|Date):\s+/i.test((lines[index + 1] ?? "").trim())
+    ) {
+      break;
+    }
+    kept.push(line.replace(/\s+$/, ""));
+  }
+  const cleaned = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return cleaned || text;
+}
+
+function parseGmailThreadMessage(message: any, accountEmail: string): GmailThreadMessage | null {
+  if (!message?.id) return null;
+  const headers = (message.payload?.headers ?? []) as Array<{ name?: string | null; value?: string | null }>;
+  const from = messageHeaderValue(headers, "From");
+  const fromEmail = emailAddressOf(from);
+  const nameMatch = /^\s*"?([^"<]+?)"?\s*<[^>]+>\s*$/.exec(from);
+  const internal = Number(message.internalDate ?? 0);
+  const dateHeader = messageHeaderValue(headers, "Date");
+  const parsedDate = internal > 0 ? new Date(internal) : new Date(dateHeader || Date.now());
+  const receivedAt = Number.isFinite(parsedDate.getTime()) ? parsedDate : new Date();
+  return {
+    id: message.id,
+    threadId: message.threadId ?? "",
+    rfcMessageId: messageHeaderValue(headers, "Message-ID"),
+    references: messageHeaderValue(headers, "References").split(/\s+/).filter(Boolean),
+    from,
+    fromName: nameMatch?.[1]?.trim() ?? "",
+    to: messageHeaderValue(headers, "To"),
+    subject: messageHeaderValue(headers, "Subject"),
+    snippet: typeof message.snippet === "string" ? message.snippet : "",
+    body: gmailPayloadText(message.payload) || (typeof message.snippet === "string" ? message.snippet : ""),
+    receivedAt: receivedAt.toISOString(),
+    isFromMe: fromEmail === accountEmail.trim().toLowerCase(),
+    isAutomated: isAutomatedMail(headers)
+  };
+}
+
+/**
+ * Read a Gmail thread (plus any later inbox reply from the recipient in a
+ * brand-new thread) with full message bodies. Used by the Follow-ups inbox
+ * to render the conversation and show replies.
+ *
+ * Fails only when both the thread and the inbox lookup fail; either source
+ * alone is enough to show something useful.
+ */
+export async function fetchThreadConversation(
+  credentials: GmailCredentials,
+  input: {
+    accountEmail: string;
+    threadId?: string | null;
+    originalMessageId?: string | null;
+    recipientEmail?: string | null;
+    since: Date;
+  }
+): Promise<GmailThreadMessage[]> {
+  const oauth2Client = createOAuth2Client(credentials);
+  const gmail = google.gmail({ version: "v1", auth: oauth2Client });
+  const found = new Map<string, GmailThreadMessage>();
+  let threadError: unknown = null;
+  let inboxError: unknown = null;
+  const sinceMs = input.since.getTime();
+  const recipient = input.recipientEmail?.trim().toLowerCase() ?? "";
+
+  if (input.threadId) {
+    try {
+      const response = await gmail.users.threads.get({
+        userId: "me",
+        id: input.threadId,
+        format: "full"
+      });
+      for (const message of response.data.messages ?? []) {
+        const parsed = parseGmailThreadMessage(message, input.accountEmail);
+        if (parsed) found.set(parsed.id, parsed);
+      }
+    } catch (error) {
+      threadError = error;
+    }
+  }
+
+  if (recipient) {
+    try {
+      const afterEpoch = Math.floor(sinceMs / 1000);
+      const list = await gmail.users.messages.list({
+        userId: "me",
+        q: `from:${recipient} after:${afterEpoch}`,
+        maxResults: 10
+      });
+      const extraThreadIds = new Set<string>();
+      for (const stub of list.data.messages ?? []) {
+        if (!stub?.id || found.has(stub.id)) continue;
+        try {
+          const detail = await gmail.users.messages.get({
+            userId: "me",
+            id: stub.id,
+            format: "full"
+          });
+          const labels = detail.data.labelIds ?? [];
+          if (!labels.includes("INBOX")) continue;
+          const parsed = parseGmailThreadMessage(detail.data, input.accountEmail);
+          if (!parsed || parsed.isFromMe || parsed.isAutomated) continue;
+          if (emailAddressOf(parsed.from) !== recipient) continue;
+          if (new Date(parsed.receivedAt).getTime() <= sinceMs) continue;
+          found.set(parsed.id, parsed);
+          // If their reply started a new thread, include our later replies
+          // in that thread too so the conversation stays complete.
+          if (parsed.threadId && (threadError || parsed.threadId !== input.threadId)) {
+            extraThreadIds.add(parsed.threadId);
+          }
+        } catch {
+          // One unreadable inbox message should not hide the rest.
+        }
+      }
+      for (const extraThreadId of extraThreadIds) {
+        try {
+          const response = await gmail.users.threads.get({
+            userId: "me",
+            id: extraThreadId,
+            format: "full"
+          });
+          for (const message of response.data.messages ?? []) {
+            const parsed = parseGmailThreadMessage(message, input.accountEmail);
+            if (parsed) found.set(parsed.id, parsed);
+          }
+        } catch {
+          // The inbound reply itself still renders even if its thread fails.
+        }
+      }
+    } catch (error) {
+      inboxError = error;
+    }
+  }
+
+  if (found.size === 0 && (threadError || inboxError)) {
+    const error = threadError ?? inboxError;
+    if (error instanceof GmailError) throw error;
+    const message = error instanceof Error ? error.message : "Could not load this conversation from Gmail.";
+    const code = (error as { code?: number; response?: { status?: number } } | null)?.code
+      ?? (error as { response?: { status?: number } } | null)?.response?.status;
+    if (code === 401 || code === 403) {
+      throw new GmailError("INVALID_CREDENTIALS", "Gmail credentials are invalid or expired. Reconnect Gmail in Settings.");
+    }
+    throw new GmailError("NETWORK_ERROR", message);
+  }
+
+  return [...found.values()].sort(
+    (a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime()
+  );
 }

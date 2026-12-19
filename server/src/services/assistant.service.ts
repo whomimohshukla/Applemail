@@ -12,14 +12,14 @@ const PRODUCT_CONTEXT = `
 ApplyEmail is an outreach copilot for job seekers and networkers.
 The flow is five steps:
 1. Resume: upload a PDF or DOCX (up to 8 MB) on the Research page. ApplyEmail extracts headline, skills, roles, industries and achievements.
-2. Research: describe the companies you want and optional filters (industry, location, max team size, remote). It searches the live web, cites sources, ranks companies by fit from 0-100, and saves matches.
-3. People: open a company to discover decision-makers, founders and senior people, then find verified work emails with ContactOut.
-4. Email: the AI writes a personalized email and a cover letter from your resume. You can edit everything. Sending uses your connected Gmail and attaches your resume and cover letter.
-5. Follow-up: one polite follow-up is scheduled automatically. It is skipped if the person replied, and you can cancel it.
-Pages: Research (/workspace), Companies (/companies), Campaigns (/campaigns), Contacts (/contacts), Billing (/billing), Settings (/settings).
-Pricing: research is free. Full Access is $19/month and unlocks verified emails, contact details, sending and follow-ups. Billing may offer a free/demo activation when card payments are not configured.
-Settings is where you connect Gmail, save a ContactOut API key, edit your profile, or delete your account.
-Your resume is stored privately against your account and only used for your own matches and emails.
+2. Research: describe the companies you want and optional filters (industry, location, max team size, remote-friendly). It searches the live web, cites sources, ranks companies by fit from 0-100, and saves matches. Every search skips companies you have already seen.
+3. People: open a company to discover decision-makers, founders and senior people from public sources such as team pages and LinkedIn. Free shows public profiles and skips email/phone lookup. Starter and Pro unlock verified work emails and phone numbers via ContactOut; the platform manages ContactOut access, and a personal ContactOut key can be saved in Settings as a fallback.
+4. Email: on Starter and Pro, the AI writes a short, personalized email from your resume. You can edit everything before sending. Emails are sent as plain text through your connected Gmail, with your resume file attached automatically when you have uploaded one. Quick Send writes only a short note for a job post — there is no separate cover letter PDF.
+5. Follow-up: one polite follow-up is scheduled automatically per sent email. Direct sends and Quick Send default to 4 days later; campaigns default to 7 days and let you choose the delay or turn follow-ups off. Follow-ups are skipped if the Gmail thread already has a reply, and can also be cancelled from Follow-ups.
+Plans: Free is ₹0/month ($0) with 3 company searches each month and includes research, fit scores, hiring signals and public people discovery. Starter is ₹249/month ($3) with 30 searches. Pro is ₹499/month ($6) with 100 searches. Starter and Pro have the same outreach features: verified work emails and phone numbers, AI-written outreach, sending with automatic follow-ups, campaigns, the contacts directory and full sent history. Every non-admin account has a daily safety cap of 5 searches; admin accounts are unlimited. Billing checkout runs in demo/test mode and activates plans immediately when Razorpay keys are not configured.
+Pages: Research (/workspace), Lead Finder (/lead-finder), Quick send (/quick-send), Companies (/companies), Campaigns (/campaigns), Follow-ups (/follow-ups), Sent (/sent), Contacts (/contacts), Billing (/billing), Settings (/settings).
+Settings sections: Personal details, Sign-in methods, Plan & billing, Gmail integration, ContactOut API key, admin-only ContactOut test lab, and Delete account.
+Your resume is stored privately against your account and only used for your own matches and emails. You can delete your account and workspace data from Settings.
 `.trim();
 
 function assistantModelId(): string | null {
