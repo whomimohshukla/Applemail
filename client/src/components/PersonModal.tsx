@@ -146,7 +146,7 @@ function Avatar({ name, photoUrl }: { name: string; photoUrl?: string | null }) 
     );
   }
   return (
-    <span className="grid size-20 shrink-0 place-items-center rounded-2xl border border-[#d9e0cc] bg-[#eef1e6] font-display text-2xl font-semibold text-[#4f5f3c]">
+    <span className="grid size-20 shrink-0 place-items-center rounded-2xl border border-[#cfe0bf] bg-[#eaf2e2] font-display text-2xl font-semibold text-[#435e3a]">
       {initials(name)}
     </span>
   );
@@ -170,8 +170,8 @@ function SocialLink({ href, label, children }: { href: string; label: string; ch
 function Chip({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "gold" }) {
   const tones = {
     neutral: "border-neutral-200 bg-white text-neutral-700",
-    sage: "border-[#d9e0cc] bg-[#eef1e6] text-[#4f5f3c]",
-    gold: "border-[#f0e2b4] bg-[#fdf6e3] text-[#7a6423]"
+    sage: "border-[#cfe0bf] bg-[#eaf2e2] text-[#435e3a]",
+    gold: "border-[#f0e2b4] bg-[#fbf2d8] text-[#755e22]"
   };
   return <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${tones[tone]}`}>{children}</span>;
 }
@@ -297,7 +297,7 @@ export function PersonModal({
       aria-label={`${contact.fullName} profile`}
     >
       <div
-        className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-neutral-200 bg-[#fbfaf6] shadow-2xl"
+        className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-neutral-200 bg-[#fcf9f4] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="relative border-b border-neutral-200 bg-white px-5 py-5 sm:px-6">
@@ -348,13 +348,13 @@ export function PersonModal({
                       <li key={address} className="flex flex-wrap items-center gap-1.5">
                         <span className="break-all text-sm font-medium text-neutral-900">{address}</span>
                         {address === contact.email ? (
-                          <span className="rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending</span>
+                          <span className="rounded-full bg-[#eaf2e2] px-1.5 py-0.5 text-[9px] font-semibold text-[#435e3a]">Sending</span>
                         ) : onSelectEmail ? (
                           <button
                             type="button"
                             disabled={findingEmail}
                             onClick={() => onSelectEmail(address)}
-                            className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#eaf0e0] disabled:opacity-50"
+                            className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#435e3a] transition hover:bg-[#e2eed9] disabled:opacity-50"
                             aria-label={`Send to ${address}`}
                           >
                             Use this
@@ -447,7 +447,7 @@ export function PersonModal({
                       {savingPhone ? "Saving…" : "Save"}
                     </button>
                   </form>
-                  {phoneError && <p className="mt-1 text-[10px] font-medium text-[#8a3d24]" role="alert">{phoneError}</p>}
+                  {phoneError && <p className="mt-1 text-[10px] font-medium text-[#823b23]" role="alert">{phoneError}</p>}
                 </div>
               ) : (
                 <p className="mt-1 text-sm font-medium text-neutral-900">Not provided</p>
@@ -490,7 +490,7 @@ export function PersonModal({
                     </p>
                   </div>
                   {(company.website || company.url) && (
-                    <a href={company.website ?? company.url ?? "#"} target="_blank" rel="noreferrer" className="shrink-0 rounded-md border border-neutral-200 px-2 py-1 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#f4f6ee]">Website</a>
+                    <a href={company.website ?? company.url ?? "#"} target="_blank" rel="noreferrer" className="shrink-0 rounded-md border border-neutral-200 px-2 py-1 text-[10px] font-semibold text-[#435e3a] transition hover:bg-[#f1f6ed]">Website</a>
                   )}
                 </div>
                 {company.overview && <p className="mt-2 text-xs leading-5 text-neutral-600">{company.overview}</p>}
@@ -646,13 +646,13 @@ export function PersonModal({
                           <span className="break-all">{email}</span>
                           {details?.workEmailStatus?.[email] && <Chip tone="sage">{details.workEmailStatus[email]}</Chip>}
                           {email === contact.email ? (
-                            <span className="rounded-full bg-[#eef1e6] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Sending</span>
+                            <span className="rounded-full bg-[#eaf2e2] px-1.5 py-0.5 text-[9px] font-semibold text-[#435e3a]">Sending</span>
                           ) : onSelectEmail ? (
                             <button
                               type="button"
                               disabled={findingEmail}
                               onClick={() => onSelectEmail(email)}
-                              className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#eaf0e0] disabled:opacity-50"
+                              className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#435e3a] transition hover:bg-[#e2eed9] disabled:opacity-50"
                             >
                               Use this
                             </button>
@@ -707,11 +707,11 @@ export function PersonModal({
           </div>
 
           {(evidenceUrl || reason) && (
-            <div className="rounded-xl border border-[#e3e8d8] bg-[#f4f6ee] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#5f7247]">How we found them</p>
+            <div className="rounded-xl border border-[#e3e8d8] bg-[#f1f6ed] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#4f6e44]">How we found them</p>
               {reason && <p className="mt-1 text-xs leading-5 text-neutral-700">{reason}</p>}
               {evidenceUrl && (
-                <a className="mt-1 block truncate text-[11px] font-medium text-[#4f5f3c] underline decoration-[#c3d1ab] underline-offset-2" href={evidenceUrl} target="_blank" rel="noreferrer">
+                <a className="mt-1 block truncate text-[11px] font-medium text-[#435e3a] underline decoration-[#b6cfa4] underline-offset-2" href={evidenceUrl} target="_blank" rel="noreferrer">
                   {evidenceUrl}
                 </a>
               )}
@@ -725,7 +725,7 @@ export function PersonModal({
           )}
 
           {!hasDeepProfile && !details && (
-            <p className="rounded-xl border border-dashed border-neutral-300 bg-[#fffdf9] px-4 py-3 text-xs leading-5 text-neutral-500">
+            <p className="rounded-xl border border-dashed border-neutral-300 bg-[#fffdfa] px-4 py-3 text-xs leading-5 text-neutral-500">
               ContactOut has not returned a full profile for this person yet. Use “Find work email” to enrich them.
             </p>
           )}

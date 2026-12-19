@@ -13,9 +13,9 @@ type LogoMarkProps = {
  * high-contrast and still legible at 16px.
  */
 export function LogoMark({ size = 32, className = "", tone = "dark" }: LogoMarkProps) {
-  const tile = tone === "dark" ? "#15130F" : "#FFFFFF";
-  const glyph = tone === "dark" ? "#FFFFFF" : "#15130F";
-  const accent = tone === "dark" ? "#A4B885" : "#708A53";
+  const tile = tone === "dark" ? "#16140f" : "#ffffff";
+  const glyph = tone === "dark" ? "#ffffff" : "#16140f";
+  const accent = tone === "dark" ? "#8fae78" : "#557648";
 
   return (
     <svg
@@ -42,7 +42,7 @@ export function LogoMark({ size = 32, className = "", tone = "dark" }: LogoMarkP
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="20" cy="8.6" r="1.8" fill="#F4976C" />
+      <circle cx="20" cy="8.6" r="1.8" fill="#ef8556" />
     </svg>
   );
 }
@@ -55,7 +55,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <span className={`font-sans font-semibold tracking-[-.04em] ${className}`}>
       apply
-      <span className="ml-[0.06em] font-script text-[1.4em] font-semibold leading-none text-[#b74b22]">email</span>
+      <span className="ml-[0.06em] font-script text-[1.4em] font-semibold leading-none text-[#9f4321]">email</span>
     </span>
   );
 }

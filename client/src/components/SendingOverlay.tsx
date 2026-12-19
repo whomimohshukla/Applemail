@@ -59,22 +59,22 @@ export function SendingOverlay({
       aria-busy="true"
       aria-label={title}
     >
-      <div className="absolute inset-0 bg-[#15130f]/82 backdrop-blur-md" aria-hidden="true" />
-      <div className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-[#a4b885]/25 blur-3xl" aria-hidden="true" />
-      <div className="pointer-events-none absolute -bottom-28 -right-16 size-96 rounded-full bg-[#f4976c]/20 blur-3xl" aria-hidden="true" />
-      <div className="pointer-events-none absolute left-1/2 top-1/2 size-72 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#fbe8a6]/20" aria-hidden="true" />
+      <div className="absolute inset-0 bg-[#16140f]/82 backdrop-blur-md" aria-hidden="true" />
+      <div className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-[#8fae78]/25 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute -bottom-28 -right-16 size-96 rounded-full bg-[#ef8556]/20 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute left-1/2 top-1/2 size-72 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#f6dfa0]/20" aria-hidden="true" />
 
-      <div className="sending-panel relative w-full max-w-md overflow-hidden rounded-[28px] border border-white/10 bg-[#1c1a15] p-7 text-white shadow-[0_50px_140px_-40px_rgba(0,0,0,.85)] sm:p-8">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#a4b885] via-[#f4976c] to-[#fbe8a6]" aria-hidden="true" />
+      <div className="sending-panel relative w-full max-w-md overflow-hidden rounded-[28px] border border-white/10 bg-[#201d17] p-7 text-white shadow-[0_50px_140px_-40px_rgba(0,0,0,.85)] sm:p-8">
+        <div className="absolute inset-x-0 top-0 h-1 bg-[#ef8556]" aria-hidden="true" />
         <p className="font-mono text-[10px] font-semibold tracking-[.22em] text-[#c8d6b1]">{eyebrow}</p>
         <h2 className="mt-2 font-display text-2xl font-semibold tracking-[-.04em]">{title}</h2>
         {subtitle && <p className="mt-1.5 text-sm leading-6 text-white/55">{subtitle}</p>}
 
         <div className="relative mx-auto mt-7 grid size-28 place-items-center" aria-hidden="true">
-          <span className="absolute inset-0 rounded-full border-2 border-[#a4b885]/20" />
-          <span className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[#a4b885] border-r-[#f4976c]" />
-          <span className="absolute inset-5 rounded-full border border-dashed border-[#fbe8a6]/35" />
-          <span className="grid size-12 place-items-center rounded-full bg-white/10 text-[#f4976c] ring-1 ring-white/15">
+          <span className="absolute inset-0 rounded-full border-2 border-[#8fae78]/20" />
+          <span className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[#8fae78] border-r-[#ef8556]" />
+          <span className="absolute inset-5 rounded-full border border-dashed border-[#f6dfa0]/35" />
+          <span className="grid size-12 place-items-center rounded-full bg-white/10 text-[#ef8556] ring-1 ring-white/15">
             <Glyph icon={icon} size={20} />
           </span>
         </div>
@@ -93,16 +93,16 @@ export function SendingOverlay({
                 <span
                   className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] ${
                     done
-                      ? "bg-[#a4b885] text-[#15130f]"
+                      ? "bg-[#8fae78] text-[#16140f]"
                       : current
-                        ? "bg-[#f4976c] text-[#15130f]"
+                        ? "bg-[#ef8556] text-[#16140f]"
                         : "border border-white/15 bg-white/[0.04]"
                   }`}
                 >
-                  {done ? <Glyph icon={Check} size={12} strokeWidth={3} /> : current ? <span className="size-2 animate-pulse rounded-full bg-[#15130f]" /> : index + 1}
+                  {done ? <Glyph icon={Check} size={12} strokeWidth={3} /> : current ? <span className="size-2 animate-pulse rounded-full bg-[#16140f]" /> : index + 1}
                 </span>
                 <span className="min-w-0 flex-1">{step}</span>
-                {current && <span className="text-[10px] font-semibold tracking-wide text-[#fbe8a6]">IN PROGRESS</span>}
+                {current && <span className="text-[10px] font-semibold tracking-wide text-[#f6dfa0]">IN PROGRESS</span>}
               </li>
             );
           })}
