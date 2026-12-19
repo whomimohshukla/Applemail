@@ -28,6 +28,14 @@ import { requireAuth } from "../middleware/require-auth.js";
 import { requirePremium } from "../middleware/require-premium.js";
 import { leadFinderRateLimiter, outreachRateLimiter, researchRateLimiter, resumeUploadRateLimiter } from "../middleware/rate-limit.js";
 import { discoverLeadFinder, saveLeadFinderResult } from "../controllers/lead-finder.controller.js";
+import {
+  generateFollowUpDraftController,
+  generateReplyDraftController,
+  getFollowUpInbox,
+  getFollowUpThreadController,
+  scheduleFollowUpController,
+  sendReplyController
+} from "../controllers/followup-inbox.controller.js";
 
 export const researchRouter = Router();
 
@@ -63,6 +71,14 @@ researchRouter.post("/leads/:leadId/contacts/:contactId/draft-save", outreachRat
 researchRouter.post("/leads/:leadId/contacts/:contactId/polish", outreachRateLimiter, requirePremium, polishContactEmail);
 researchRouter.post("/leads/:leadId/contacts/:contactId/send", outreachRateLimiter, requirePremium, sendContactEmail);
 researchRouter.post("/follow-ups/:followUpId/cancel", outreachRateLimiter, requirePremium, cancelContactFollowUp);
+
+// Follow-ups inbox: sent emails with their follow-up state and Gmail replies.
+researchRouter.get("/inbox", getFollowUpInbox);
+researchRouter.post("/inbox/:messageId/follow-up/draft", outreachRateLimiter, requirePremium, generateFollowUpDraftController);
+researchRouter.post("/inbox/:messageId/follow-up", outreachRateLimiter, requirePremium, scheduleFollowUpController);
+researchRouter.post("/inbox/:messageId/reply/draft", outreachRateLimiter, requirePremium, generateReplyDraftController);
+researchRouter.post("/inbox/:messageId/reply", outreachRateLimiter, requirePremium, sendReplyController);
+researchRouter.get("/inbox/:messageId", getFollowUpThreadController);
 
 // Paste-a-post quick send: analyse the text, then save+draft. Sending and
 // polishing reuse the normal lead/contact endpoints above.

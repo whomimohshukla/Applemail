@@ -1,13 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Glyph } from "../components/Glyph.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
-import { ArrowLeft, ArrowUpRight, Check, Fingerprint, FlaskConical, KeyRound, Mail, Trash2, UserRound } from "lucide-react";
+import { UserAvatar } from "../components/UserAvatar.js";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Camera,
+  Check,
+  CreditCard,
+  Fingerprint,
+  FlaskConical,
+  KeyRound,
+  LogOut,
+  Mail,
+  Trash2,
+  Upload,
+  UserRound,
+  X
+} from "lucide-react";
 import { GmailConnectButton } from "../components/GmailConnectButton.js";
 import { ContactOutLab } from "../components/ContactOutLab.js";
 import { getEmailAccount, getApiKey, getGmailAuthUrl, disconnectEmail, setApiKey } from "../lib/integrations-api.js";
 import { GoogleIcon, LinkedInIcon } from "../components/Icons.js";
 import { linkAuthUrl, request } from "../lib/api.js";
 import { toast } from "../lib/feedback.js";
+import {
+  clearStoredAvatar,
+  getStoredAvatar,
+  onAvatarChange,
+  setStoredAvatar
+} from "../lib/avatar.js";
 import type { User } from "../types/user.js";
 
 function providerName(provider: string) {
@@ -22,10 +44,6 @@ function ProviderIcon({ provider }: { provider: string }) {
   return <Glyph icon={Mail} size={16} />;
 }
 
-function initialsOf(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "A";
-}
-
 const accountErrorMessages: Record<string, string> = {
   linkedin_already_linked: "That LinkedIn account is already connected to a different ApplyEmail account.",
   google_already_linked: "That Google account is already connected to a different ApplyEmail account.",
@@ -35,6 +53,46 @@ const accountErrorMessages: Record<string, string> = {
   google_not_configured: "Google is not configured on this server yet.",
   signin_expired: "That connection attempt expired. Please start again."
 };
+
+const baseSectionIds = ["profile", "sign-in", "billing", "gmail", "contactout", "danger"];
+const adminSectionIds = ["profile", "sign-in", "billing", "gmail", "contactout", "lab", "danger"];
+
+/** Square-crop and resize an uploaded photo so it fits comfortably in local storage. */
+function resizeAvatarFile(file: File, size = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read-failed"));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error("decode-failed"));
+      image.onload = () => {
+        const sourceWidth = image.naturalWidth || image.width;
+        const sourceHeight = image.naturalHeight || image.height;
+        if (!sourceWidth || !sourceHeight) {
+          reject(new Error("empty-image"));
+          return;
+        }
+        const side = Math.min(sourceWidth, sourceHeight);
+        const offsetX = (sourceWidth - side) / 2;
+        const offsetY = (sourceHeight - side) / 2;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("canvas-unavailable"));
+          return;
+        }
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(image, offsetX, offsetY, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.88));
+      };
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function SettingsPage({
   user,
@@ -79,12 +137,22 @@ export function SettingsPage({
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
+  const [activeSection, setActiveSection] = useState("profile");
+  const [hasCustomAvatar, setHasCustomAvatar] = useState(() => Boolean(getStoredAvatar(user.id)));
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     loadIntegrations();
     void request<{ providers: { google: boolean; linkedin: boolean } }>("/auth/providers")
       .then((result) => setProvidersAvailable(result.providers))
       .catch(() => setProvidersAvailable(null));
   }, []);
+
+  useEffect(() => {
+    setHasCustomAvatar(Boolean(getStoredAvatar(user.id)));
+    return onAvatarChange(() => setHasCustomAvatar(Boolean(getStoredAvatar(user.id))));
+  }, [user.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -127,6 +195,34 @@ export function SettingsPage({
   }, []);
 
   useEffect(() => {
+    const ids = isAdmin ? adminSectionIds : baseSectionIds;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const marker = Math.min(window.innerHeight * 0.34, 240);
+      let current = ids[0];
+      for (const id of ids) {
+        const element = document.getElementById(`settings-${id}`);
+        if (element && element.getBoundingClientRect().top <= marker) current = id;
+      }
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 6;
+      if (atBottom && window.scrollY > 0) current = ids[ids.length - 1];
+      setActiveSection(current);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [isAdmin]);
+
+  useEffect(() => {
     const hash = window.location.hash;
     if (!hash.startsWith("#settings-")) return;
     const timer = window.setTimeout(() => {
@@ -134,6 +230,45 @@ export function SettingsPage({
     }, 80);
     return () => window.clearTimeout(timer);
   }, []);
+
+  function scrollToSection(id: string) {
+    setActiveSection(id);
+    const element = document.getElementById(`settings-${id}`);
+    if (!element) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+
+  async function handleAvatarFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Choose an image file (PNG, JPG, or WebP).");
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      toast.error("That image is larger than 12 MB. Choose a smaller photo.");
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await resizeAvatarFile(file);
+      setStoredAvatar(user.id, dataUrl);
+      setHasCustomAvatar(true);
+      toast.success("Profile photo updated.");
+    } catch {
+      toast.error("Could not read that image. Try another photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  function handleRemoveAvatar() {
+    clearStoredAvatar(user.id);
+    setHasCustomAvatar(false);
+    toast.success("Profile photo removed. Your email avatar is back.");
+  }
 
   async function loadIntegrations() {
     try {
@@ -216,56 +351,113 @@ export function SettingsPage({
 
   const sections = [
     {
-      icon: (
-        <Glyph icon={UserRound} size={20} />
-      ),
+      id: "profile",
+      icon: <Glyph icon={UserRound} size={19} />,
       title: "Personal details",
-      description: "Your name is shown across your ApplyEmail workspace.",
+      description: "Your name, photo, and sign-in email shown across the ApplyEmail workspace.",
       render: (
-        <form onSubmit={onSave}>
-          <div className="mb-5 flex items-center gap-3 rounded-xl border border-neutral-200 bg-[#fbfaf6] px-4 py-3">
-            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-neutral-900 text-sm font-semibold text-white ring-2 ring-[#a4b885]/45">
-              {initialsOf(user.name)}
+        <>
+          <div className="settings-profile-strip">
+            <span className="settings-avatar-ring">
+              <UserAvatar user={user} size={72} alt={`${user.name} profile photo`} />
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                className="settings-avatar-edit"
+                aria-label="Upload profile photo"
+                disabled={avatarBusy}
+              >
+                <Camera size={13} aria-hidden="true" />
+              </button>
             </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-neutral-900">{user.name}</p>
-              <p className="truncate text-xs text-neutral-500">{user.email}</p>
+            <div className="min-w-0 flex-1">
+              <p className="settings-block-title">Profile photo</p>
+              <p className="settings-block-note">
+                Uses your email photo when one exists, or upload your own. Photos are cropped square and saved on this device.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarBusy}
+                  className="settings-mini-btn"
+                >
+                  <Glyph icon={Upload} size={14} />
+                  {avatarBusy ? "Processing…" : hasCustomAvatar ? "Change photo" : "Upload photo"}
+                </button>
+                {hasCustomAvatar && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAvatar}
+                    disabled={avatarBusy}
+                    className="settings-mini-btn is-quiet"
+                  >
+                    <Glyph icon={X} size={14} />
+                    Remove
+                  </button>
+                )}
+              </div>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={(event) => void handleAvatarFile(event)}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+              />
             </div>
           </div>
-          <label className="mb-2 block text-xs font-medium text-neutral-600" htmlFor="name">Name</label>
-          <input
-            id="name"
-            value={name}
-            onChange={(event) => onNameChange(event.target.value)}
-            maxLength={80}
-            required
-            className="field-input"
-          />
-          <label className="mb-2 mt-4 block text-xs font-medium text-neutral-600" htmlFor="email">Email</label>
-          <input
-            id="email"
-            value={user.email}
-            readOnly
-            aria-describedby="email-note"
-            className="field-input"
-          />
-          <p id="email-note" className="mt-2 text-[10px] text-neutral-500">Your sign-in email comes from your identity provider.</p>
-          <div className="mt-5 flex justify-end">
-            <button
-              type="submit"
-              className="btn-primary btn-sm max-sm:w-full max-sm:justify-center"
-              disabled={busy || name.trim() === user.name}
-            >
-              <Glyph icon={Check} size={14} strokeWidth={2.5} /> Save changes
-            </button>
-          </div>
-        </form>
+
+          <div className="settings-divider" />
+
+          <form onSubmit={onSave}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-[#5f574a]" htmlFor="name">Display name</label>
+                <input
+                  id="name"
+                  value={name}
+                  onChange={(event) => onNameChange(event.target.value)}
+                  maxLength={80}
+                  required
+                  autoComplete="name"
+                  className="field-input"
+                />
+              </div>
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-[#5f574a]" htmlFor="email">Sign-in email</label>
+                <input
+                  id="email"
+                  value={user.email}
+                  readOnly
+                  aria-describedby="email-note"
+                  className="field-input !bg-[#f6f2e9] !text-[#6b6457]"
+                />
+              </div>
+            </div>
+            <p id="email-note" className="mt-2 text-[11px] leading-5 text-[#857d6e]">
+              Your sign-in email comes from your identity provider and can’t be changed here.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] text-[#857d6e]">
+                {name.trim() && name.trim() !== user.name ? "You have unsaved name changes." : "Your name appears in the sidebar and outgoing sign-offs."}
+              </span>
+              <button
+                type="submit"
+                className="btn-primary btn-sm max-sm:w-full max-sm:justify-center"
+                disabled={busy || !name.trim() || name.trim() === user.name}
+              >
+                <Glyph icon={Check} size={14} strokeWidth={2.5} /> Save changes
+              </button>
+            </div>
+          </form>
+        </>
       )
     },
     {
-      icon: (
-        <Glyph icon={Fingerprint} size={20} />
-      ),
+      id: "sign-in",
+      icon: <Glyph icon={Fingerprint} size={19} />,
       title: "Sign-in method",
       description: "These providers can sign you into this account.",
       render: (
@@ -283,47 +475,78 @@ export function SettingsPage({
           )}
           <ul className="grid gap-2">
             {user.providers.map((provider) => (
-              <li key={provider} className="flex min-h-11 items-center gap-3 rounded-xl border border-neutral-200 bg-[#f8f6f1] px-4 text-sm shadow-sm">
-                <span className="grid size-8 place-items-center rounded-full bg-white ring-1 ring-neutral-200"><ProviderIcon provider={provider} /></span>
-                <span className="font-medium text-neutral-800">{providerName(provider)}</span>
-                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-semibold text-[#4f5f3c]"><Glyph icon={Check} size={12} strokeWidth={2.8} /> Connected</span>
+              <li key={provider} className="settings-provider-row">
+                <span className="settings-provider-icon"><ProviderIcon provider={provider} /></span>
+                <span className="font-medium text-[#2b2820]">{providerName(provider)}</span>
+                <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-[#435e3a]">
+                  <Glyph icon={Check} size={12} strokeWidth={2.8} /> Connected
+                </span>
               </li>
             ))}
           </ul>
           {(["google", "linkedin"] as const).filter((provider) => !user.providers.includes(provider)).map((provider) => (
             providersAvailable?.[provider] === false ? (
-              <p key={provider} className="mt-3 rounded-xl border border-dashed border-neutral-300 bg-[#fffdf9] px-4 py-3 text-xs leading-5 text-neutral-500">
+              <p key={provider} className="mt-3 rounded-xl border border-dashed border-[#ddd5c6] bg-[#fffdfa] px-4 py-3 text-xs leading-5 text-[#6b6457]">
                 {providerName(provider)} sign-in is not configured on this server yet.
               </p>
             ) : (
               <a
                 key={provider}
                 href={linkAuthUrl(provider)}
-                className="mt-3 flex min-h-11 w-full items-center gap-3 rounded-xl border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 shadow-sm transition hover:border-[#b9c9a1] hover:bg-[#f4f6ee]"
+                className="settings-provider-row mt-3 !border-dashed !bg-[#fffdfa] transition hover:!border-[#a8c594] hover:!bg-[#f1f6ed]"
               >
-                <span className="grid size-8 place-items-center rounded-full bg-white ring-1 ring-neutral-200"><ProviderIcon provider={provider} /></span>
+                <span className="settings-provider-icon"><ProviderIcon provider={provider} /></span>
                 Connect {providerName(provider)}
-                <ArrowUpRight className="ml-auto size-3.5 text-neutral-400" />
+                <ArrowUpRight className="ml-auto size-3.5 text-[#8f8677]" />
               </a>
             )
           ))}
-          <button
-            type="button"
-            onClick={onSignOut}
-            disabled={busy}
-            className="mt-4 inline-flex min-h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:opacity-50"
-          >
-            Sign out
-          </button>
+          <div className="settings-divider" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[11px] leading-5 text-[#857d6e]">Sign out of ApplyEmail on this device. Campaigns and drafts stay saved.</p>
+            <button
+              type="button"
+              onClick={onSignOut}
+              disabled={busy}
+              className="settings-mini-btn"
+            >
+              <Glyph icon={LogOut} size={14} />
+              Sign out
+            </button>
+          </div>
         </>
       )
     },
     {
-      icon: (
-        <Glyph icon={Mail} size={20} />
-      ),
+      id: "billing",
+      icon: <Glyph icon={CreditCard} size={19} />,
+      title: "Plan & billing",
+      description: "Review your current plan, research usage, and payment history.",
+      render: (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[12.5px] font-semibold text-[#2b2820]">Manage your subscription</p>
+            <p className="mt-0.5 text-[11px] leading-5 text-[#857d6e]">
+              Upgrade, change, or cancel your plan and download receipts from the billing page.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/billing")}
+            className="settings-mini-btn"
+          >
+            <Glyph icon={CreditCard} size={14} />
+            Open billing
+            <Glyph icon={ArrowUpRight} size={13} />
+          </button>
+        </div>
+      )
+    },
+    {
+      id: "gmail",
+      icon: <Glyph icon={Mail} size={19} />,
       title: "Gmail integration",
-      description: "Connect your Gmail account to send campaign emails.",
+      description: "Connect your Gmail account to send direct outreach, Quick Send notes, and campaigns.",
       render: (
         <>
           {gmailNotice && (
@@ -340,22 +563,24 @@ export function SettingsPage({
 
           {loadingGmail ? (
             <div className="flex items-center gap-3 py-3">
-              <span className="size-5 animate-spin rounded-full border-2 border-slate-200 border-t-neutral-900" />
-              <span className="text-sm text-neutral-600">Loading connection status…</span>
+              <span className="size-5 animate-spin rounded-full border-2 border-[#e2dacb] border-t-[#557648]" />
+              <span className="text-sm text-[#6b6457]">Loading connection status…</span>
             </div>
           ) : gmailConnected ? (
             <div className="space-y-3">
-              <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-4 shadow-sm">
-                <span className="grid size-8 place-items-center rounded-full bg-[#5f7247] text-white shadow-sm"><Glyph icon={Check} size={15} strokeWidth={2.8} /></span>
-                <span className="text-neutral-800">{gmailEmail}</span>
-                <span className="ml-auto text-[10px] text-neutral-500">Connected</span>
+              <div className="settings-provider-row">
+                <span className="grid size-8 place-items-center rounded-full bg-[#4f6e44] text-white shadow-sm">
+                  <Glyph icon={Check} size={15} strokeWidth={2.8} />
+                </span>
+                <span className="min-w-0 truncate text-[#2b2820]">{gmailEmail}</span>
+                <span className="ml-auto shrink-0 text-[11px] font-semibold text-[#435e3a]">Connected</span>
               </div>
-              <p className="text-[10px] text-neutral-500">Your Gmail account is connected and ready to send emails.</p>
-              <div className="flex flex-wrap gap-2 mt-3">
+              <p className="text-[11px] text-[#857d6e]">Your Gmail account is connected and ready to send emails.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => void handleReconnectGmail()}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 hover:border-slate-300"
+                  className="settings-mini-btn"
                 >
                   Reconnect Gmail
                 </button>
@@ -363,7 +588,7 @@ export function SettingsPage({
                   type="button"
                   onClick={() => setDisconnectOpen(true)}
                   disabled={disconnecting}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-[12px] font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-300 disabled:opacity-50"
+                  className="settings-mini-btn is-danger"
                 >
                   {disconnecting ? "Disconnecting…" : "Disconnect"}
                 </button>
@@ -371,26 +596,26 @@ export function SettingsPage({
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-sm text-neutral-600">No Gmail account connected. Connect one to start sending campaigns.</p>
+              <p className="text-sm text-[#6b6457]">No Gmail account connected. Connect one to start sending campaigns.</p>
               <GmailConnectButton />
             </div>
           )}
 
           {isAdmin && gmailOauth && (
-            <div className="mt-4 rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3 text-[10px] leading-5 text-neutral-500">
-              <p className="font-semibold uppercase tracking-wide text-neutral-500">OAuth diagnostic</p>
-              <p className="mt-1 break-all">Client: <span className="font-mono text-neutral-700">{gmailOauth.clientId ?? "not configured"}</span></p>
-              <p className="break-all">Redirect: <span className="font-mono text-neutral-700">{gmailOauth.redirectUri}</span></p>
+            <div className="mt-4 rounded-xl border border-[#e4ddcf] bg-[#fcf9f4] p-3 text-[10px] leading-5 text-[#6b6457]">
+              <p className="font-semibold uppercase tracking-wide text-[#857d6e]">OAuth diagnostic</p>
+              <p className="mt-1 break-all">Client: <span className="font-mono text-[#2b2820]">{gmailOauth.clientId ?? "not configured"}</span></p>
+              <p className="break-all">Redirect: <span className="font-mono text-[#2b2820]">{gmailOauth.redirectUri}</span></p>
               {window.location.hostname === "127.0.0.1" && (
                 <p className="mt-1 font-medium text-amber-800">
                   You are on 127.0.0.1. Open http://localhost:5173 while connecting Gmail so the OAuth session cookie is preserved.
                 </p>
               )}
               <div className="mt-1.5 flex flex-wrap gap-3">
-                <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#4f5f3c] underline underline-offset-2">
+                <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#435e3a] underline underline-offset-2">
                   Audience / test users <Glyph icon={ArrowUpRight} size={10} />
                 </a>
-                <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#4f5f3c] underline underline-offset-2">
+                <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#435e3a] underline underline-offset-2">
                   OAuth clients <Glyph icon={ArrowUpRight} size={10} />
                 </a>
               </div>
@@ -400,86 +625,83 @@ export function SettingsPage({
       )
     },
     {
-      icon: (
-        <Glyph icon={KeyRound} size={20} />
-      ),
+      id: "contactout",
+      icon: <Glyph icon={KeyRound} size={19} />,
       title: "ContactOut API key",
-      description: "Add your ContactOut API key to discover contact information from LinkedIn profiles.",
+      description: "Optional fallback key for ContactOut lookups. Starter and Pro include verified email and phone lookups.",
       render: (
-        <>
-          <div className="space-y-3">
-            <div>
-              <label className="mb-2 block text-xs font-medium text-neutral-600" htmlFor="contactout-key">API Key</label>
-              <input
-                id="contactout-key"
-                type="password"
-                value={contactOutKey}
-                onChange={(e) => setContactOutKey(e.target.value)}
-                placeholder="Enter your ContactOut API key"
-                className="field-input"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <a
-                href="https://contactout.com/meeting?utm_source=api-access"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-[11px] font-medium text-neutral-600 shadow-sm transition hover:bg-neutral-50 hover:border-slate-300"
-              >
-                Get a full-access key <Glyph icon={ArrowUpRight} size={13} />
-              </a>
-              <button
-                type="button"
-                onClick={handleSaveContactOutKey}
-                disabled={savingContactOut || !contactOutKey.trim()}
-                className="btn-primary btn-sm"
-              >
-                Save key
-              </button>
-            </div>
-
-            {contactOutMessage && (
-              <div
-                className={`alert mt-2 ${
-                  contactOutTone === "success"
-                    ? "alert-success"
-                    : contactOutTone === "warning"
-                      ? "alert-warning"
-                      : "alert-error"
-                }`}
-                role={contactOutTone === "error" ? "alert" : "status"}
-              >
-                <p>{contactOutMessage}</p>
-              </div>
-            )}
-
-            <div className="mt-3 rounded-xl border border-slate-200 bg-[#f8f6f1] p-3 shadow-sm">
-              <p className="text-[10px] text-neutral-600 leading-5">
-                <strong>Note:</strong> ContactOut charges per API request. Each contact lookup uses credits from your ContactOut account.
-                Sandbox/demo keys only return sample data — use a full-access API key for real emails.
-                Check your usage at{" "}
-                <a href="https://contactout.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-neutral-900">contactout.com</a>
-              </p>
-            </div>
+        <div className="space-y-3">
+          <div>
+            <label className="mb-2 block text-xs font-semibold text-[#5f574a]" htmlFor="contactout-key">API Key</label>
+            <input
+              id="contactout-key"
+              type="password"
+              value={contactOutKey}
+              onChange={(event) => setContactOutKey(event.target.value)}
+              placeholder="Enter your ContactOut API key"
+              autoComplete="off"
+              className="field-input"
+            />
           </div>
-        </>
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <a
+              href="https://contactout.com/meeting?utm_source=api-access"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="settings-mini-btn is-quiet"
+            >
+              Get a full-access key <Glyph icon={ArrowUpRight} size={13} />
+            </a>
+            <button
+              type="button"
+              onClick={handleSaveContactOutKey}
+              disabled={savingContactOut || !contactOutKey.trim()}
+              className="btn-primary btn-sm"
+            >
+              {savingContactOut ? "Saving…" : "Save key"}
+            </button>
+          </div>
+
+          {contactOutMessage && (
+            <div
+              className={`alert mt-2 ${
+                contactOutTone === "success"
+                  ? "alert-success"
+                  : contactOutTone === "warning"
+                    ? "alert-warning"
+                    : "alert-error"
+              }`}
+              role={contactOutTone === "error" ? "alert" : "status"}
+            >
+              <p>{contactOutMessage}</p>
+            </div>
+          )}
+
+          <div className="settings-info-box">
+            <p>
+              <strong>Note:</strong> ApplyEmail uses its own ContactOut access on Starter and Pro, so you usually do not need to add a key here.
+              If you save a personal key, ContactOut may charge per request on your account.
+              Sandbox/demo keys only return sample data — use a full-access API key for real emails.
+              Check your usage at{" "}
+              <a href="https://contactout.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-[#2b2820]">contactout.com</a>
+            </p>
+          </div>
+        </div>
       )
     },
     ...(isAdmin
       ? [{
-          icon: (
-            <Glyph icon={FlaskConical} size={20} />
-          ),
+          id: "lab",
+          icon: <Glyph icon={FlaskConical} size={19} />,
           title: "ContactOut test lab",
           description: "Run each ContactOut endpoint against your saved key and inspect company, profile, people, and email data.",
           render: <ContactOutLab hasSavedKey={Boolean(contactOutKey.trim())} />
         }]
       : []),
     {
-      icon: (
-        <Glyph icon={Trash2} size={20} />
-      ),
+      id: "danger",
+      icon: <Glyph icon={Trash2} size={19} />,
       title: "Delete account",
       description: "Permanently remove your account, resume, contacts, campaigns, and connected sign-in records.",
       render: deleteOpen ? (
@@ -504,7 +726,7 @@ export function SettingsPage({
               type="button"
               onClick={() => { setDeleteOpen(false); setDeleteConfirmText(""); }}
               disabled={busy}
-              className="inline-flex min-h-10 items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:opacity-50"
+              className="settings-mini-btn is-quiet"
             >
               Cancel
             </button>
@@ -519,102 +741,134 @@ export function SettingsPage({
           </div>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setDeleteOpen(true)}
-          disabled={busy}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-sm font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-300 disabled:opacity-50"
-        >
-          Delete account
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[11px] leading-5 text-[#857d6e]">This action removes your workspace data and can’t be undone.</p>
+          <button
+            type="button"
+            onClick={() => setDeleteOpen(true)}
+            disabled={busy}
+            className="settings-mini-btn is-danger"
+          >
+            <Glyph icon={Trash2} size={14} />
+            Delete account
+          </button>
+        </div>
       )
     }
   ];
 
   return (
     <main className="workspace-ui app-aurora min-h-screen pb-24 text-neutral-900 sm:pb-0">
-
-      <section className="mx-auto w-full max-w-6xl px-6 py-10 max-sm:px-4 max-sm:py-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="eyebrow">Account &amp; integrations</p>
-            <h1 className="page-title">Settings</h1>
-            <p className="page-subtitle">
-              Manage your profile, connect Gmail to send outreach, and add your ContactOut key to discover contacts.
-            </p>
+      <section className="mx-auto w-full max-w-6xl px-6 py-8 max-sm:px-4 max-sm:py-5">
+        <header className="settings-hero animate-in">
+          <span className="settings-hero-ring is-one" aria-hidden="true" />
+          <span className="settings-hero-ring is-two" aria-hidden="true" />
+          <div className="settings-hero-main">
+            <div className="settings-hero-avatar">
+              <UserAvatar user={user} size={78} alt={`${user.name} profile photo`} />
+            </div>
+            <div className="min-w-0">
+              <p className="eyebrow !mb-1">Account settings</p>
+              <h1 className="page-title !mb-1.5 !text-[clamp(28px,4vw,40px)]">{user.name}</h1>
+              <p className="truncate text-sm text-[#6b6457]">{user.email}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <span className="settings-badge">
+                  <Glyph icon={Fingerprint} size={12} />
+                  {user.providers.length} sign-in {user.providers.length === 1 ? "method" : "methods"}
+                </span>
+                <span className={`settings-badge ${gmailConnected ? "is-positive" : ""}`}>
+                  <span className={`settings-badge-dot ${gmailConnected ? "is-on" : ""}`} aria-hidden="true" />
+                  {loadingGmail ? "Checking Gmail…" : gmailConnected ? "Gmail connected" : "Gmail not connected"}
+                </span>
+                {hasCustomAvatar && <span className="settings-badge">Custom photo</span>}
+              </div>
+            </div>
           </div>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
+          <div className="settings-hero-actions">
             <button
               type="button"
               onClick={() => navigate("/workspace")}
               className="btn-ghost btn-sm max-sm:w-full max-sm:justify-center"
             >
-              <Glyph icon={ArrowLeft} size={14} /> Workspace
+              <Glyph icon={ArrowLeft} size={14} /> Back to workspace
             </button>
           </div>
-        </div>
+        </header>
 
-        <nav className="mt-6 flex gap-2 overflow-x-auto pb-1 sm:hidden" aria-label="Settings sections">
+        {(message || error) && (
+          <div className="mt-4 grid gap-2">
+            {message && (
+              <div className="alert alert-info animate-in" role="status">
+                {message}
+              </div>
+            )}
+            {error && (
+              <div className="alert alert-error animate-in" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
+        )}
+
+        <nav className="settings-mobile-nav mt-5" aria-label="Settings sections">
           {sections.map((section) => (
             <button
-              key={section.title}
+              key={section.id}
               type="button"
-              onClick={() => document.getElementById(`settings-${section.title.toLowerCase().replace(/[^a-z]+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 text-[13px] font-medium text-neutral-700 shadow-sm transition hover:border-[#a4b885] hover:text-[#4f5f3c]"
+              onClick={() => scrollToSection(section.id)}
+              className={`settings-mobile-pill ${activeSection === section.id ? "is-active" : ""}`}
+              aria-current={activeSection === section.id ? "true" : undefined}
             >
-              <span className="text-neutral-400">{section.icon}</span>
               {section.title}
             </button>
           ))}
         </nav>
 
-        <div className="mt-6 grid gap-5 sm:grid-cols-[230px_minmax(0,1fr)]">
-          <aside className="sticky top-6 hidden sm:block">
-            <div className="space-y-2">
-              {sections.map((section) => (
-                <button
-                  key={section.title}
-                  type="button"
-                  onClick={() => document.getElementById(`settings-${section.title.toLowerCase().replace(/[^a-z]+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                  className="group flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left text-sm font-medium transition hover:border-neutral-200 hover:bg-white"
-                >
-                  <span className="grid size-8 place-items-center rounded-full bg-neutral-100 text-neutral-600 transition group-hover:bg-[#eef1e4] group-hover:text-[#596f43]">{section.icon}</span>
-                  <span className="text-neutral-700 transition group-hover:text-neutral-900">{section.title}</span>
-                </button>
-              ))}
+        <div className="mt-6 grid items-start gap-5 sm:grid-cols-[228px_minmax(0,1fr)]">
+          <aside className="settings-nav sticky hidden sm:block" aria-label="Settings sections">
+            <div className="settings-nav-card">
+              <p className="settings-nav-label">On this page</p>
+              <div className="grid gap-1">
+                {sections.map((section) => (
+                  <button
+                    key={section.id}
+                    type="button"
+                    onClick={() => scrollToSection(section.id)}
+                    className={`settings-nav-item ${activeSection === section.id ? "is-active" : ""}`}
+                    aria-current={activeSection === section.id ? "true" : undefined}
+                  >
+                    <span className="settings-nav-icon">{section.icon}</span>
+                    <span className="truncate">{section.title}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="settings-nav-foot">
+                <p className="text-[11px] font-semibold text-[#3f5b36]">Your workspace is secure</p>
+                <p className="mt-0.5 text-[10.5px] leading-[1.55] text-[#857d6e]">
+                  Integrations are encrypted at rest and only used for the actions you request.
+                </p>
+              </div>
             </div>
           </aside>
 
-          <div className="grid gap-5">
-            {sections.map((section) => (
-                <section
-                  key={section.title}
-                  id={`settings-${section.title.toLowerCase().replace(/[^a-z]+/g, "-")}`}
-                  className="card-dark border-dark animate-in scroll-mt-20 md:scroll-mt-6 p-5 sm:p-6"
-                >
-                <div className="flex items-start gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-700 shadow-sm">
-                    {section.icon}
-                  </span>
+          <div className="grid min-w-0 gap-5">
+            {sections.map((section, index) => (
+              <section
+                key={section.id}
+                id={`settings-${section.id}`}
+                className={`settings-card ${section.id === "danger" ? "is-danger" : ""}`}
+                style={{ "--settings-delay": `${Math.min(index, 5) * 60}ms` } as React.CSSProperties}
+              >
+                <div className="flex items-start gap-3.5">
+                  <span className="settings-icon-tile">{section.icon}</span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-xl font-semibold tracking-[-0.02em] text-neutral-900">{section.title}</h2>
-                    <p className="mt-0.5 text-sm leading-6 text-neutral-500">{section.description}</p>
+                    <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[#1b1812]">{section.title}</h2>
+                    <p className="mt-0.5 text-[12.5px] leading-6 text-[#6b6457]">{section.description}</p>
                   </div>
                 </div>
                 <div className="mt-5">{section.render}</div>
               </section>
             ))}
-
-            {message && (
-              <div className="alert alert-info" role="status">
-                {message}
-              </div>
-            )}
-            {error && (
-              <div className="alert alert-error" role="alert">
-                {error}
-              </div>
-            )}
           </div>
         </div>
       </section>
