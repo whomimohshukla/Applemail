@@ -230,7 +230,7 @@ export function AuthPage({
                 />
               </label>
               <p id="code-expiry" className="-mt-2 text-xs text-neutral-500">The code expires in 10 minutes.</p>
-              <p className="rounded-lg bg-[#f7f5f0] px-3 py-2.5 text-xs leading-5 text-neutral-600" role="status">
+              <p className="rounded-lg bg-[#f7f3eb] px-3 py-2.5 text-xs leading-5 text-neutral-600" role="status">
                 Your code is being delivered. Check your inbox and spam folder.
               </p>
               <button

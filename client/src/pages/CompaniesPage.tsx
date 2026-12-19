@@ -284,7 +284,7 @@ function ContactAvatar({ contact, size = "md" }: { contact: OutreachContact; siz
   if (photo && !failed) {
     return <img src={photo} alt="" className={`${dimension} shrink-0 border border-neutral-200 object-cover shadow-sm`} referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
   }
-  return <span className={`${dimension} grid shrink-0 place-items-center border border-[#d9e0cc] bg-[#eef1e6] font-semibold text-[#4f5f3c]`}>{initials}</span>;
+  return <span className={`${dimension} grid shrink-0 place-items-center border border-[#cfe0bf] bg-[#eaf2e2] font-semibold text-[#435e3a]`}>{initials}</span>;
 }
 
 export function CompaniesPage({ navigate }: { navigate: (path: string) => void }) {
@@ -576,10 +576,10 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
     : null;
   const sidebarSocials = selectedContact
     ? [
-        { url: contactOutSource?.linkedinUrl ?? selectedContact.linkedinUrl, label: "LinkedIn", icon: <LinkedInIcon />, hover: "hover:border-[#a4b885] hover:bg-[#eef1e6]" },
+        { url: contactOutSource?.linkedinUrl ?? selectedContact.linkedinUrl, label: "LinkedIn", icon: <LinkedInIcon />, hover: "hover:border-[#8fae78] hover:bg-[#eaf2e2]" },
         { url: contactOutSource?.githubUrl, label: "GitHub", icon: <GitHubIcon />, hover: "hover:border-neutral-300 hover:bg-neutral-50" },
         { url: contactOutSource?.twitterUrl, label: "X", icon: <XIcon />, hover: "hover:border-neutral-300 hover:bg-neutral-50" },
-        { url: contactOutSource?.facebookUrl, label: "Facebook", icon: <FacebookIcon />, hover: "hover:border-[#a4b885] hover:bg-[#eef1e6]" },
+        { url: contactOutSource?.facebookUrl, label: "Facebook", icon: <FacebookIcon />, hover: "hover:border-[#8fae78] hover:bg-[#eaf2e2]" },
         { url: contactOutSource?.websiteUrl, label: "Website", icon: <span className="text-neutral-600"><GlobeIcon /></span>, hover: "hover:border-neutral-300 hover:bg-neutral-50" }
       ].filter((link) => Boolean(link.url))
     : [];
@@ -1104,7 +1104,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
           <div>
             <p className="eyebrow">Company · people · email · follow-up</p>
             <h1 className="page-title">Companies &amp; outreach</h1>
-            <p className="page-subtitle">Open a company to find its senior people, get their work emails, write a personalized email from your resume, send it, and schedule the follow-up — all in one place.</p>
+            <p className="page-subtitle">Open a company to find its senior people from public sources. On Starter and Pro, get verified work emails, write a personalized email from your resume, send it, and schedule the follow-up — all in one place.</p>
           </div>
           <button type="button" onClick={() => navigate("/workspace")} className="btn-primary max-sm:w-full max-sm:justify-center">
             <Glyph icon={Search} size={16} />
@@ -1124,9 +1124,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
               key={item.number}
               data-reveal
               style={{ "--reveal-delay": `${index * 70}ms` } as React.CSSProperties}
-              className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#cdd8bd] hover:shadow-md"
+              className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#c2d6b2] hover:shadow-md"
             >
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#eef1e6] text-[#5f7247] shadow-sm transition-colors duration-200 group-hover:bg-[#5f7247] group-hover:text-white">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#eaf2e2] text-[#4f6e44] shadow-sm transition-colors duration-200 group-hover:bg-[#4f6e44] group-hover:text-white">
                 <Glyph icon={item.icon} size={16} />
               </span>
               <span className="min-w-0 flex-1">
@@ -1184,7 +1184,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
         )}
         {notice && <div className="alert alert-success mt-5" role="status"><p>{notice}</p><button type="button" className="alert-dismiss" onClick={() => setNotice("")}>Dismiss</button></div>}
 
-        <div className="sticky top-[68px] z-20 md:top-4 mt-6 rounded-2xl border border-neutral-200/80 bg-[#f7f5f0]/90 p-3 shadow-sm backdrop-blur-xl">
+        <div className="sticky top-[68px] z-20 lg:top-4 mt-6 rounded-2xl border border-neutral-200/80 bg-[#f7f3eb]/90 p-3 shadow-sm backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="relative min-w-48 flex-1 max-sm:min-w-full">
               <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" aria-hidden="true">
@@ -1193,7 +1193,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
               <label className="sr-only" htmlFor="company-search">Search companies</label>
               <input
                 id="company-search"
-                className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-10 text-sm shadow-sm outline-none transition placeholder:text-neutral-400 focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-10 text-sm shadow-sm outline-none transition placeholder:text-neutral-400 focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search name, industry, location..."
@@ -1291,18 +1291,18 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h2 className="break-words text-[17px] font-semibold tracking-[-0.01em] text-neutral-900">{lead.name}</h2>
-                        {intel?.ycBatch && <span className="inline-flex items-center gap-1 rounded-full bg-[#f26625] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white"><YCombinatorIcon className="size-2.5 rounded-[2px]" /> YC {intel.ycBatch}</span>}
-                        {lead.remoteFriendly === true && <span className="rounded-full bg-[#eaf0e0] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">Remote</span>}
+                        {intel?.ycBatch && <span className="inline-flex items-center gap-1 rounded-full bg-[#d56536] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white"><YCombinatorIcon className="size-2.5 rounded-[2px]" /> YC {intel.ycBatch}</span>}
+                        {lead.remoteFriendly === true && <span className="rounded-full bg-[#e2eed9] px-1.5 py-0.5 text-[9px] font-semibold text-[#435e3a]">Remote</span>}
                       </div>
                       <p className="mt-1 text-xs text-neutral-500">{[lead.industry, lead.location, lead.teamSize ? `~${lead.teamSize} people` : ""].filter(Boolean).join(" · ") || "Company details unverified"}</p>
-                      {intel?.fundingStage && <p className="mt-1 text-[10px] font-medium text-[#7a6423]">{intel.fundingStage}{intel.fundingTotal ? ` · ${intel.fundingTotal} raised` : ""}</p>}
+                      {intel?.fundingStage && <p className="mt-1 text-[10px] font-medium text-[#755e22]">{intel.fundingStage}{intel.fundingTotal ? ` · ${intel.fundingTotal} raised` : ""}</p>}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       {lead.score !== null && (
                         <>
-                          <span className="rounded-lg border border-[#dbe3d0] bg-[#f7f9f2] px-2.5 py-1 text-xs font-bold tabular-nums text-neutral-800">{lead.score}<span className="text-[9px] font-medium text-neutral-500">/100</span></span>
+                          <span className="rounded-lg border border-[#cfe0bf] bg-[#f4f8f0] px-2.5 py-1 text-xs font-bold tabular-nums text-neutral-800">{lead.score}<span className="text-[9px] font-medium text-neutral-500">/100</span></span>
                           <span className="h-1.5 w-16 overflow-hidden rounded-full bg-neutral-200/80" role="img" aria-label={`Fit score ${lead.score} of 100`}>
-                            <span className="block h-full rounded-full bg-[#8ba26b]" style={{ width: `${Math.max(0, Math.min(100, lead.score))}%` }} />
+                            <span className="block h-full rounded-full bg-[#74965f]" style={{ width: `${Math.max(0, Math.min(100, lead.score))}%` }} />
                           </span>
                         </>
                       )}
@@ -1310,7 +1310,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     </div>
                   </div>
                   {lead.website && (
-                    <a className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-neutral-500 transition hover:text-[#4f5f3c] hover:underline hover:decoration-[#c3d1ab] hover:underline-offset-4" href={lead.website} target="_blank" rel="noreferrer">
+                    <a className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-neutral-500 transition hover:text-[#435e3a] hover:underline hover:decoration-[#b6cfa4] hover:underline-offset-4" href={lead.website} target="_blank" rel="noreferrer">
                       <Glyph icon={Link2} size={12} />
                       <span className="truncate">{companyHost(lead.website)}</span>
                       <Glyph icon={ExternalLink} size={10} />
@@ -1319,15 +1319,15 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                   {lead.description && <p className="line-clamp-2 text-[13px] leading-6 text-neutral-600">{lead.description}</p>}
                   {lead.fitReason && <p className="line-clamp-2 text-[13px] leading-6 text-neutral-600"><span className="font-semibold text-neutral-700">Why it fits: </span>{lead.fitReason}</p>}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {intel?.linkedinUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eef1e6] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.linkedinUrl} target="_blank" rel="noreferrer"><LinkedInIcon /> LinkedIn</a>}
-                    {intel?.wellfoundUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eef1e6] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.wellfoundUrl} target="_blank" rel="noreferrer"><Glyph icon={Briefcase} size={11} /> Wellfound</a>}
-                    {intel?.ycUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#fdeee6] px-2.5 py-1 text-[10px] font-semibold text-[#b4522f] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.ycUrl} target="_blank" rel="noreferrer"><YCombinatorIcon className="size-3 rounded-[2px]" /> YC profile</a>}
-                    {intel?.careersUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#f2f0e9] px-2.5 py-1 text-[10px] font-semibold text-neutral-600 transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.careersUrl} target="_blank" rel="noreferrer"><Glyph icon={Briefcase} size={11} /> Careers</a>}
-                    {(intel?.jobBoardUrls ?? []).slice(0, 2).map((url) => <a key={url} className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eef1e6] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={url} target="_blank" rel="noreferrer">Open role <Glyph icon={ExternalLink} size={10} /></a>)}
+                    {intel?.linkedinUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eaf2e2] px-2.5 py-1 text-[10px] font-semibold text-[#435e3a] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.linkedinUrl} target="_blank" rel="noreferrer"><LinkedInIcon /> LinkedIn</a>}
+                    {intel?.wellfoundUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eaf2e2] px-2.5 py-1 text-[10px] font-semibold text-[#435e3a] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.wellfoundUrl} target="_blank" rel="noreferrer"><Glyph icon={Briefcase} size={11} /> Wellfound</a>}
+                    {intel?.ycUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#fce8dc] px-2.5 py-1 text-[10px] font-semibold text-[#b4522f] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.ycUrl} target="_blank" rel="noreferrer"><YCombinatorIcon className="size-3 rounded-[2px]" /> YC profile</a>}
+                    {intel?.careersUrl && <a className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#f2eee6] px-2.5 py-1 text-[10px] font-semibold text-neutral-600 transition duration-200 hover:-translate-y-px hover:shadow-sm" href={intel.careersUrl} target="_blank" rel="noreferrer"><Glyph icon={Briefcase} size={11} /> Careers</a>}
+                    {(intel?.jobBoardUrls ?? []).slice(0, 2).map((url) => <a key={url} className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-[#eaf2e2] px-2.5 py-1 text-[10px] font-semibold text-[#435e3a] transition duration-200 hover:-translate-y-px hover:shadow-sm" href={url} target="_blank" rel="noreferrer">Open role <Glyph icon={ExternalLink} size={10} /></a>)}
                   </div>
                   <CompanyEvidence evidence={lead.evidence} />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200/70 bg-[#fbfaf6] px-5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200/70 bg-[#fcf9f4] px-5 py-3">
                   <span className="relative inline-block shrink-0">
                     <select
                       aria-label={`Status for ${lead.name}`}
@@ -1396,18 +1396,18 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
         <div
           ref={companyOverlayRef}
           tabIndex={-1}
-          className="company-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[#f6f4ee] outline-none"
+          className="company-overlay fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[#f4f0e8] outline-none"
           role="dialog"
           aria-modal="true"
           aria-label="Company details and outreach"
         >
           <div className="company-page-enter min-h-full">
-            <header className="sticky top-0 z-20 border-b border-neutral-200/80 bg-[#f6f4ee]/92 backdrop-blur-xl">
+            <header className="sticky top-0 z-20 border-b border-neutral-200/80 bg-[#f4f0e8]/92 backdrop-blur-xl">
               <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
                 <button
                   type="button"
                   onClick={closeDetail}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 shadow-sm transition hover:-translate-x-0.5 hover:border-[#a4b885] hover:text-[#4f5f3c]"
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 shadow-sm transition hover:-translate-x-0.5 hover:border-[#8fae78] hover:text-[#435e3a]"
                 >
                   <Glyph icon={ArrowLeft} size={14} /> Back to companies
                 </button>
@@ -1417,7 +1417,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="truncate font-display text-lg font-semibold tracking-[-.035em]">{detail?.lead.name ?? "Loading company…"}</h2>
                     {detail && detail.lead.score !== null && (
-                      <span className="rounded-md border border-[#dbe3d0] bg-white px-2 py-0.5 text-[11px] font-bold text-neutral-800">{detail.lead.score}<span className="font-medium text-neutral-500"> /100 fit</span></span>
+                      <span className="rounded-md border border-[#cfe0bf] bg-white px-2 py-0.5 text-[11px] font-bold text-neutral-800">{detail.lead.score}<span className="font-medium text-neutral-500"> /100 fit</span></span>
                     )}
                     {detail && (
                       <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusStyle(detail.lead.status)}`}>{statusNames[detail.lead.status]}</span>
@@ -1492,7 +1492,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     </div>
                   )}
                   <section className="company-panel-in overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-100 bg-[#fbfaf6] p-5 sm:p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-100 bg-[#fcf9f4] p-5 sm:p-6">
                       <div className="min-w-0">
                         <p className="eyebrow">Company profile</p>
                         <h2 className="mt-1.5 font-display text-2xl font-semibold tracking-[-.045em] text-neutral-900">{detail.lead.name}</h2>
@@ -1507,9 +1507,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${statusStyle(detail.lead.status)}`}>{statusNames[detail.lead.status]}</span>
-                        {detail.lead.score !== null && <span className="rounded-full border border-[#dbe3d0] bg-white px-2.5 py-1 text-[11px] font-bold text-neutral-800">{detail.lead.score}<span className="font-medium text-neutral-500"> /100 fit</span></span>}
+                        {detail.lead.score !== null && <span className="rounded-full border border-[#cfe0bf] bg-white px-2.5 py-1 text-[11px] font-bold text-neutral-800">{detail.lead.score}<span className="font-medium text-neutral-500"> /100 fit</span></span>}
                         {detail.lead.website && (
-                          <a href={detail.lead.website} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 shadow-sm transition hover:-translate-y-0.5 hover:border-[#a4b885] hover:text-[#4f5f3c]">
+                          <a href={detail.lead.website} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 shadow-sm transition hover:-translate-y-0.5 hover:border-[#8fae78] hover:text-[#435e3a]">
                             Website <Glyph icon={ExternalLink} size={12} />
                           </a>
                         )}
@@ -1523,12 +1523,12 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                         {detailIntel?.matchReasons && detailIntel.matchReasons.length > 0 && (
                           <div className="mt-3 flex flex-wrap gap-1.5">
                             {detailIntel.matchReasons.slice(0, 6).map((reason) => (
-                              <span key={reason} className="rounded-full bg-[#f2f4ec] px-2.5 py-1 text-[10px] font-medium text-[#55613f]">{reason}</span>
+                              <span key={reason} className="rounded-full bg-[#f2f4ec] px-2.5 py-1 text-[10px] font-medium text-[#465c3f]">{reason}</span>
                             ))}
                           </div>
                         )}
                         {detailIntel?.hiringSignals && (
-                          <p className="mt-3 rounded-xl border border-[#e9d9a6] bg-[#fdf6e3] px-3 py-2 text-xs leading-5 text-[#7a6423]"><span className="font-semibold">Hiring signal: </span>{detailIntel.hiringSignals}</p>
+                          <p className="mt-3 rounded-xl border border-[#ecd9a9] bg-[#fbf2d8] px-3 py-2 text-xs leading-5 text-[#755e22]"><span className="font-semibold">Hiring signal: </span>{detailIntel.hiringSignals}</p>
                         )}
                         {topOutreachContact && (
                           <p className="mt-3 text-sm leading-5 text-neutral-600">{outreachTargetLine(topOutreachContact, detail.lead.name, detail.lead.location)}</p>
@@ -1541,7 +1541,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                       </div>
 
                       <div className="grid min-w-0 gap-3 content-start">
-                        <div className="rounded-2xl border border-neutral-200 bg-[#fbfaf6] p-4">
+                        <div className="rounded-2xl border border-neutral-200 bg-[#fcf9f4] p-4">
                           <p className="flex items-center gap-1.5 font-mono text-[9px] font-semibold tracking-[.14em] text-neutral-500"><Glyph icon={Building2} size={12} /> SNAPSHOT</p>
                           <dl className="mt-2.5 grid gap-2 text-[11px]">
                             {[
@@ -1583,7 +1583,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 { label: "Careers", url: detailIntel?.careersUrl },
                                 ...(detailIntel?.jobBoardUrls ?? []).map((url) => ({ label: "Open role", url }))
                               ].filter((link) => Boolean(link.url))).map((link) => (
-                                <a key={`${link.label}-${link.url}`} href={link.url!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-[#f2f0e9] px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:bg-[#e8ede0] hover:text-[#4f5f3c]">
+                                <a key={`${link.label}-${link.url}`} href={link.url!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-[#f2eee6] px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:bg-[#e8ede0] hover:text-[#435e3a]">
                                   {link.label} <Glyph icon={ExternalLink} size={10} />
                                 </a>
                               ))}
@@ -1597,7 +1597,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             <ul className="mt-2.5 grid gap-2">
                               {detailIntel.founders.slice(0, 6).map((founder) => (
                                 <li key={`${founder.name}-${founder.role}`} className="flex items-center gap-2">
-                                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[10px] font-bold text-[#4f5f3c]">
+                                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eaf2e2] text-[10px] font-bold text-[#435e3a]">
                                     {founder.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}
                                   </span>
                                   <span className="min-w-0">
@@ -1615,7 +1615,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-[#fbfaf6] px-4 py-3 text-[11px] text-neutral-500">
+                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-[#fcf9f4] px-4 py-3 text-[11px] text-neutral-500">
                           <span className="inline-flex items-center gap-1.5"><Glyph icon={Calendar} size={12} /> First seen</span>
                           <span className="font-medium text-neutral-700">{formatDate(detail.lead.firstSeenAt) || "—"}</span>
                         </div>
@@ -1628,7 +1628,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                       <div>
                         <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">STEP 3</p>
                         <h3 className="mt-1 text-xl font-semibold tracking-[-0.02em]">People &amp; work emails</h3>
-                        <p className="mt-1 text-xs leading-5 text-neutral-500">A research agent finds founders, executives, and senior team members from public sources, then ContactOut resolves their work email.</p>
+                        <p className="mt-1 text-xs leading-5 text-neutral-500">A research agent finds founders, executives, and senior team members from public sources. Starter and Pro then use ContactOut to resolve verified work emails.</p>
                       </div>
                       <button
                         type="button"
@@ -1640,7 +1640,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                       </button>
                     </div>
 
-                    {!detail.contactOutConfigured && (
+                    {!detail.contactOutConfigured && detail.premium && (
                       <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[11px] leading-5 text-amber-900">
                         <p className="font-semibold">Add ContactOut to fetch work emails</p>
                         <p className="mt-1">People and LinkedIn profiles are still found without it. Paste your ContactOut API key here to turn on email lookup without leaving this flow. Sandbox/demo keys only return sample data.</p>
@@ -1676,8 +1676,8 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     {!detail.premium && (
                       <>
                         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[11px] leading-5 text-amber-900">
-                          <p className="font-semibold">Full Access required for email lookups</p>
-                          <p className="mt-1">Unlock verified work emails, phone numbers, and sending with Full Access.</p>
+                          <p className="font-semibold">Starter or Pro required for email lookups</p>
+                          <p className="mt-1">Upgrade to unlock verified work emails, phone numbers, and sending.</p>
                           <button
                             type="button"
                             onClick={() => navigate("/billing")}
@@ -1693,7 +1693,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             void saveContactOutKey();
                           }}
                         >
-                          <p className="font-semibold text-xs text-amber-900 mt-1">Even with a key, email lookups require Full Access.</p>
+                          <p className="font-semibold text-xs text-amber-900 mt-1">Even with an API key, email lookups need Starter or Pro.</p>
                           <input
                             type="password"
                             value={contactOutKey}
@@ -1719,16 +1719,16 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     {detailError && detail && <div className="alert alert-error mt-3" role="alert">{detailError}</div>}
 
                     {detail.contacts.length === 0 ? (
-                      <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-[#fdfdfc] px-4 py-6 text-center">
+                      <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-[#fffdfa] px-4 py-6 text-center">
                         <p className="text-xs leading-5 text-neutral-500">
                           No people found yet. Select “Find decision makers” to search public team pages and LinkedIn profiles.
                         </p>
                         <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
                           <span className="text-[11px] text-neutral-500">Or search manually:</span>
-                          <a href={contactOutCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#a4b885]">
+                          <a href={contactOutCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#8fae78]">
                             ContactOut · {detail.lead.name} <Glyph icon={ExternalLink} size={10} />
                           </a>
-                          <a href={apolloCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#a4b885]">
+                          <a href={apolloCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#8fae78]">
                             Apollo · {detail.lead.name} <Glyph icon={ExternalLink} size={10} />
                           </a>
                         </div>
@@ -1745,8 +1745,8 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               key={contact.id}
                               data-reveal
                               className={`group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
-                                hasEmail ? "border-[#d7e0c8]" : "border-neutral-200"
-                              } ${selectedContactId === contact.id ? "ring-2 ring-[#a4b885]/50" : ""}`}
+                                hasEmail ? "border-[#cfe0bf]" : "border-neutral-200"
+                              } ${selectedContactId === contact.id ? "ring-2 ring-[#8fae78]/50" : ""}`}
                               style={{ "--reveal-delay": `${(index % 4) * 60}ms` } as React.CSSProperties}
                             >
                               <button type="button" onClick={() => setPersonViewId(contact.id)} className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left">
@@ -1755,19 +1755,19 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   <span className="flex flex-wrap items-center gap-1.5">
                                     <span className="truncate text-sm font-semibold text-neutral-900">{contact.fullName}</span>
                                     {contact.emailVerified && (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eaf0e0] px-1.5 py-0.5 text-[9px] font-semibold text-[#4f5f3c]">
+                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#e2eed9] px-1.5 py-0.5 text-[9px] font-semibold text-[#435e3a]">
                                         <Glyph icon={Check} size={9} strokeWidth={3} /> Verified
                                       </span>
                                     )}
                                   </span>
                                   <span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-neutral-600">{contact.position || "Senior team member"}</span>
-                                  <span className={`mt-2 grid gap-1 rounded-lg px-2 py-1.5 text-[11px] ${hasEmail ? "bg-[#f4f6ee] font-medium text-[#41502f]" : "bg-neutral-100 text-neutral-500"}`}>
+                                  <span className={`mt-2 grid gap-1 rounded-lg px-2 py-1.5 text-[11px] ${hasEmail ? "bg-[#f1f6ed] font-medium text-[#3a5033]" : "bg-neutral-100 text-neutral-500"}`}>
                                     {contactEmails.length > 0 ? contactEmails.map((email) => (
                                       <span key={email} className="flex min-w-0 items-center gap-1.5">
                                         <Glyph icon={Mail} size={10} className="shrink-0 opacity-70" />
                                         <span className="min-w-0 flex-1 truncate">{email}</span>
                                         {email === contact.email && (
-                                          <span className="shrink-0 rounded bg-white/80 px-1 text-[9px] font-semibold text-[#41502f]">Sending</span>
+                                          <span className="shrink-0 rounded bg-white/80 px-1 text-[9px] font-semibold text-[#3a5033]">Sending</span>
                                         )}
                                       </span>
                                     )) : (
@@ -1777,9 +1777,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 </span>
                                 <Glyph icon={ArrowRight} size={14} />
                               </button>
-                              <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 bg-[#fbfaf6]/70 px-3 py-2">
+                              <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 bg-[#fcf9f4]/70 px-3 py-2">
                                 {social?.linkedinUrl || contact.linkedinUrl ? (
-                                  <a href={social?.linkedinUrl ?? contact.linkedinUrl ?? "#"} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:border-[#a4b885] hover:bg-[#eef1e6]"><LinkedInIcon /></a>
+                                  <a href={social?.linkedinUrl ?? contact.linkedinUrl ?? "#"} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:border-[#8fae78] hover:bg-[#eaf2e2]"><LinkedInIcon /></a>
                                 ) : null}
                                 {social?.githubUrl ? (
                                   <a href={social.githubUrl} target="_blank" rel="noreferrer" aria-label="GitHub" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:bg-neutral-50"><GitHubIcon /></a>
@@ -1788,7 +1788,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   <a href={social.twitterUrl} target="_blank" rel="noreferrer" aria-label="X" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:bg-neutral-50"><XIcon /></a>
                                 ) : null}
                                 {social?.facebookUrl ? (
-                                  <a href={social.facebookUrl} target="_blank" rel="noreferrer" aria-label="Facebook" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:bg-[#e7f0fe]"><FacebookIcon /></a>
+                                  <a href={social.facebookUrl} target="_blank" rel="noreferrer" aria-label="Facebook" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white transition hover:bg-[#eaf2e2]"><FacebookIcon /></a>
                                 ) : null}
                                 {social?.websiteUrl ? (
                                   <a href={social.websiteUrl} target="_blank" rel="noreferrer" aria-label="Website" className="grid size-7 place-items-center rounded-md border border-neutral-200 bg-white text-neutral-600 transition hover:bg-neutral-50"><GlobeIcon /></a>
@@ -1800,7 +1800,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                       target="_blank"
                                       rel="noreferrer"
                                       title={`Search ${contact.fullName} on ContactOut — filtered by name, company and location`}
-                                      className="ml-auto inline-flex min-h-8 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#eef1e6]"
+                                      className="ml-auto inline-flex min-h-8 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:border-[#8fae78] hover:bg-[#eaf2e2]"
                                     >
                                       ContactOut <Glyph icon={ExternalLink} size={10} />
                                     </a>
@@ -1809,7 +1809,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                       target="_blank"
                                       rel="noreferrer"
                                       title={`Search ${contact.fullName} on Apollo`}
-                                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#eef1e6]"
+                                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 transition hover:border-[#8fae78] hover:bg-[#eaf2e2]"
                                     >
                                       Apollo <Glyph icon={ExternalLink} size={10} />
                                     </a>
@@ -1825,7 +1825,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 ) : (
                                   <>
                                     {selectableEmails.length > 0 && (
-                                      <label className="ml-auto flex min-w-0 items-center gap-1.5 rounded-lg border border-[#d7e0c8] bg-white px-2 py-1 text-[10px] font-semibold text-[#41502f]">
+                                      <label className="ml-auto flex min-w-0 items-center gap-1.5 rounded-lg border border-[#cfe0bf] bg-white px-2 py-1 text-[10px] font-semibold text-[#3a5033]">
                                         <span className="sr-only">Choose the sending email for {contact.fullName}</span>
                                         <select
                                           value={contact.email ?? ""}
@@ -1842,7 +1842,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     <button
                                       type="button"
                                       onClick={() => selectContact(contact, { scroll: true })}
-                                      className={`${selectableEmails.length > 0 ? "" : "ml-auto "}inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#5f7247] px-3 py-1.5 text-[10px] font-semibold text-white transition hover:bg-[#4f5f3c]`}
+                                      className={`${selectableEmails.length > 0 ? "" : "ml-auto "}inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#4f6e44] px-3 py-1.5 text-[10px] font-semibold text-white transition hover:bg-[#435e3a]`}
                                     >
                                       <Glyph icon={Send} size={11} /> Send email
                                     </button>
@@ -1855,16 +1855,16 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                       </ul>
                     )}
                     {detail.contacts.length > 0 && !detail.contacts.some((contact) => contact.email) && (
-                      <div className="mt-3 rounded-lg border border-dashed border-[#cdd8bd] bg-[#f7f9f2] px-3.5 py-3">
+                      <div className="mt-3 rounded-lg border border-dashed border-[#c2d6b2] bg-[#f4f8f0] px-3.5 py-3">
                         <p className="text-[11px] leading-4 text-neutral-600">
                           <span className="font-semibold text-neutral-800">No emails found automatically — search manually with your remaining credits.</span>{" "}
                           Open the company search on ContactOut or Apollo, then paste the address you find onto the person’s card (or into the composer) and we’ll save it and draft straight away.
                         </p>
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          <a href={contactOutCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#a4b885]">
+                          <a href={contactOutCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#8fae78]">
                             ContactOut · {detail.lead.name} <Glyph icon={ExternalLink} size={10} />
                           </a>
-                          <a href={apolloCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#a4b885]">
+                          <a href={apolloCompanySearchUrl(detail.lead.name, detail.lead.location)} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-semibold text-neutral-700 ring-1 ring-inset ring-neutral-200 transition hover:ring-[#8fae78]">
                             Apollo · {detail.lead.name} <Glyph icon={ExternalLink} size={10} />
                           </a>
                         </div>
@@ -1875,7 +1875,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                   {selectedContact && (
                     <section id="outreach-composer" className="scroll-mt-20 md:scroll-mt-6 overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-[0_24px_60px_-40px_rgba(26,24,19,.45)]">
                       {/* Header */}
-                      <header className="border-b border-neutral-200 bg-[#fbfaf6] px-5 py-4 sm:px-6">
+                      <header className="border-b border-neutral-200 bg-[#fcf9f4] px-5 py-4 sm:px-6">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">STEP 4 · OUTREACH COMPOSER</p>
@@ -1929,7 +1929,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             return (
                               <li key={item.step} className="relative flex flex-col items-center text-center">
                                 {index > 0 && (
-                                  <span aria-hidden="true" className={`absolute right-1/2 top-[15px] h-0.5 w-full -translate-y-1/2 ${draftStepsDone[index - 1] || isCurrent ? "bg-[#a4b885]" : "bg-neutral-200"}`} />
+                                  <span aria-hidden="true" className={`absolute right-1/2 top-[15px] h-0.5 w-full -translate-y-1/2 ${draftStepsDone[index - 1] || isCurrent ? "bg-[#8fae78]" : "bg-neutral-200"}`} />
                                 )}
                                 <button
                                   type="button"
@@ -1939,12 +1939,12 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   aria-label={`Step ${item.step}: ${item.label}${isDone ? " (completed)" : ""}`}
                                   className={`relative z-10 grid size-[31px] place-items-center rounded-full text-xs font-bold transition disabled:cursor-not-allowed ${
                                     isDone && !isCurrent
-                                      ? "bg-[#5f7247] text-white shadow-sm"
+                                      ? "bg-[#4f6e44] text-white shadow-sm"
                                       : isCurrent
-                                        ? "bg-neutral-900 text-white shadow-md ring-4 ring-[#f4976c]/30"
+                                        ? "bg-neutral-900 text-white shadow-md ring-4 ring-[#ef8556]/30"
                                         : reachable
-                                          ? "border border-neutral-300 bg-white text-neutral-600 hover:border-[#a4b885] hover:text-[#4f5f3c]"
-                                          : "border border-neutral-200 bg-[#f1efe8] text-neutral-400"
+                                          ? "border border-neutral-300 bg-white text-neutral-600 hover:border-[#8fae78] hover:text-[#435e3a]"
+                                          : "border border-neutral-200 bg-[#f0ece3] text-neutral-400"
                                   }`}
                                 >
                                   {isDone && !isCurrent ? <Glyph icon={Check} size={14} strokeWidth={3} /> : item.step}
@@ -1959,25 +1959,25 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
 
                       <div className="grid lg:grid-cols-[minmax(320px,344px)_minmax(0,1fr)] xl:grid-cols-[364px_minmax(0,1fr)]">
                         {/* Sidebar: who + where */}
-                        <aside className="border-b border-neutral-200 bg-[linear-gradient(180deg,#fcfbf7_0%,#f4f2e9_100%)] p-4 sm:p-5 lg:border-b-0 lg:border-r">
+                        <aside className="border-b border-neutral-200 bg-[#faf7f1] p-4 sm:p-5 lg:border-b-0 lg:border-r">
                           {/* Recipient card */}
                           <div className="relative overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-[0_16px_40px_-24px_rgba(60,70,40,0.45)] transition duration-200 hover:border-[#b9c99b] hover:shadow-[0_20px_48px_-24px_rgba(60,70,40,0.5)]">
-                            <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,#5f7247_0%,#a4b885_55%,#e9c46a_100%)]" />
+                            <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-[#ef8556]" />
                             <div className="p-4 pb-4 pt-5 sm:p-5 sm:pb-4 sm:pt-6">
                               <div className="flex items-center gap-3.5">
-                                <span className="shrink-0 rounded-full ring-4 ring-[#eef1e6]">
+                                <span className="shrink-0 rounded-full ring-4 ring-[#eaf2e2]">
                                   <ContactAvatar contact={selectedContact} size="lg" />
                                 </span>
                                 <div className="min-w-0 flex-1">
                                   <p className="truncate text-base font-bold leading-tight tracking-[-.01em] text-neutral-900">{selectedContact.fullName}</p>
                                   <p className="mt-1 line-clamp-2 text-[13px] font-medium leading-4 text-neutral-500">{selectedContact.position || "Senior team member"}</p>
                                   <p className="mt-2 flex flex-wrap items-center gap-1.5">
-                                    <span className="rounded-full bg-[#f1efe8] px-2 py-0.5 text-[10px] font-semibold text-neutral-500">{sourceLabel(selectedContact.sourceProvider)}</span>
+                                    <span className="rounded-full bg-[#f0ece3] px-2 py-0.5 text-[10px] font-semibold text-neutral-500">{sourceLabel(selectedContact.sourceProvider)}</span>
                                     {selectedContact.confidence !== null && (
-                                      <span className="rounded-full bg-[#fdf6e3] px-2 py-0.5 text-[10px] font-semibold text-[#8a6d1f]">{selectedContact.confidence}% match</span>
+                                      <span className="rounded-full bg-[#fbf2d8] px-2 py-0.5 text-[10px] font-semibold text-[#8a6d1f]">{selectedContact.confidence}% match</span>
                                     )}
                                     {selectedContact.emailVerified && (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#eef1e6] px-2 py-0.5 text-[10px] font-semibold text-[#4f5f3c]">
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf2e2] px-2 py-0.5 text-[10px] font-semibold text-[#435e3a]">
                                         <Glyph icon={ShieldCheck} size={11} /> Verified
                                       </span>
                                     )}
@@ -1990,13 +1990,13 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             <div className="border-t border-dashed border-neutral-200 px-5 pb-5 pt-4">
                               <div className="flex items-center justify-between gap-2">
                                 <p className="inline-flex items-center gap-2 text-sm font-bold tracking-[-.01em] text-neutral-900">
-                                  <span className="grid size-7 place-items-center rounded-lg bg-[#5f7247] text-white shadow-sm">
+                                  <span className="grid size-7 place-items-center rounded-lg bg-[#4f6e44] text-white shadow-sm">
                                     <Glyph icon={Mail} size={14} />
                                   </span>
                                   Sending to
                                 </p>
                                 {sidebarEmails.length > 1 && (
-                                  <span className="rounded-full bg-[#eef1e6] px-2.5 py-1 text-[10px] font-bold text-[#4f5f3c] ring-1 ring-inset ring-[#d7e0c8]">
+                                  <span className="rounded-full bg-[#eaf2e2] px-2.5 py-1 text-[10px] font-bold text-[#435e3a] ring-1 ring-inset ring-[#cfe0bf]">
                                     {selectedSendEmails.length} of {sidebarEmails.length} ticked
                                   </span>
                                 )}
@@ -2010,7 +2010,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     return (
                                       <li
                                         key={email}
-                                        className={`flex items-start gap-3 rounded-2xl border px-3.5 py-3 transition ${ticked ? "border-[#8fa873] bg-[linear-gradient(180deg,#f6f8f0,#eef3e4)] shadow-[0_8px_20px_-14px_rgba(95,114,71,0.7)]" : "border-neutral-200 bg-white hover:border-neutral-300"}`}
+                                        className={`flex items-start gap-3 rounded-2xl border px-3.5 py-3 transition ${ticked ? "border-[#557648] bg-[#eef4e8] shadow-[0_8px_20px_-14px_rgba(48,71,42,0.45)]" : "border-neutral-200 bg-white hover:border-neutral-300"}`}
                                       >
                                         <button
                                           type="button"
@@ -2018,7 +2018,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                           aria-checked={ticked}
                                           aria-label={`Send to ${email}`}
                                           onClick={() => toggleSendEmail(email)}
-                                          className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border-2 transition ${ticked ? "border-[#5f7247] bg-[#5f7247] text-white shadow-sm" : "border-neutral-300 bg-white text-transparent hover:border-[#5f7247] hover:bg-[#eef1e6]"}`}
+                                          className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border-2 transition ${ticked ? "border-[#4f6e44] bg-[#4f6e44] text-white shadow-sm" : "border-neutral-300 bg-white text-transparent hover:border-[#4f6e44] hover:bg-[#eaf2e2]"}`}
                                         >
                                           <Glyph icon={Check} size={15} strokeWidth={3} />
                                         </button>
@@ -2026,13 +2026,13 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                           <span className="flex flex-wrap items-center gap-1.5">
                                             <span className={`break-all text-[13px] font-bold leading-snug ${ticked ? "text-[#2f3d1c]" : "text-neutral-600"}`}>{email}</span>
                                             {isPrimary && (
-                                              <span className="shrink-0 rounded-full bg-[#5f7247] px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-white">
+                                              <span className="shrink-0 rounded-full bg-[#4f6e44] px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-white">
                                                 Primary
                                               </span>
                                             )}
                                           </span>
-                                          <span className={`mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold leading-tight ${ticked ? "text-[#5f7247]" : "text-neutral-400"}`}>
-                                            <span aria-hidden="true" className={`size-1.5 rounded-full ${ticked ? "bg-[#7ba05b]" : "bg-neutral-300"}`} />
+                                          <span className={`mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold leading-tight ${ticked ? "text-[#4f6e44]" : "text-neutral-400"}`}>
+                                            <span aria-hidden="true" className={`size-1.5 rounded-full ${ticked ? "bg-[#557648]" : "bg-neutral-300"}`} />
                                             {ticked ? "Will receive this email" : "Not sending"}
                                           </span>
                                           {!isPrimary && (
@@ -2040,7 +2040,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                               type="button"
                                               disabled={findingEmailId === selectedContact.id}
                                               onClick={() => void findEmail(selectedContact, { primary: email })}
-                                              className="mt-1 block rounded-md bg-[#f1efe8] px-2 py-0.5 text-[10px] font-semibold text-[#4f5f3c] transition hover:bg-[#e5ecd7] disabled:opacity-50"
+                                              className="mt-1 block rounded-md bg-[#f0ece3] px-2 py-0.5 text-[10px] font-semibold text-[#435e3a] transition hover:bg-[#e5ecd7] disabled:opacity-50"
                                               aria-label={`Make ${email} the primary sending address`}
                                             >
                                               Make primary
@@ -2050,7 +2050,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                         <button
                                           type="button"
                                           onClick={() => void copyValue(`email:${email}`, email)}
-                                          className="grid size-7 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-white hover:text-[#33411f] hover:shadow-sm"
+                                          className="grid size-7 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-white hover:text-[#35492c] hover:shadow-sm"
                                           aria-label={`Copy ${email}`}
                                           title="Copy email"
                                         >
@@ -2063,7 +2063,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 {sidebarEmails.length > 1 && (
                                   <>
                                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                                      <button type="button" onClick={() => setSendEmailSelection(null)} className="rounded-full border border-[#cdd8bd] bg-white px-2.5 py-1 text-[11px] font-bold text-[#4f5f3c] shadow-sm transition hover:bg-[#eef1e6]">
+                                      <button type="button" onClick={() => setSendEmailSelection(null)} className="rounded-full border border-[#c2d6b2] bg-white px-2.5 py-1 text-[11px] font-bold text-[#435e3a] shadow-sm transition hover:bg-[#eaf2e2]">
                                         Tick all
                                       </button>
                                       <button
@@ -2082,18 +2082,18 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 )}
                                 </>
                               ) : findingEmailId === selectedContact.id ? (
-                                <div className="mt-2 flex items-center gap-2.5 rounded-2xl border border-[#d7e0c8] bg-[#f4f6ee] px-3 py-3 text-xs font-medium text-[#41502f]" role="status" aria-live="polite">
-                                  <span className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-[#a4b885] border-t-transparent" />
+                                <div className="mt-2 flex items-center gap-2.5 rounded-2xl border border-[#cfe0bf] bg-[#f1f6ed] px-3 py-3 text-xs font-medium text-[#3a5033]" role="status" aria-live="polite">
+                                  <span className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-[#8fae78] border-t-transparent" />
                                   {["Searching ContactOut…", "Verifying the address…", "Almost there…"][findingStage]}
                                 </div>
                               ) : (
-                                <div className="mt-2 flex items-center gap-2.5 rounded-2xl border border-dashed border-[#e3cf9d] bg-[#fdf6e3] px-3 py-3">
-                                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[#e3cf9d] bg-white text-[#b98327] shadow-sm">
+                                <div className="mt-2 flex items-center gap-2.5 rounded-2xl border border-dashed border-[#e3cf9d] bg-[#fbf2d8] px-3 py-3">
+                                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[#e3cf9d] bg-white text-[#a67625] shadow-sm">
                                     <Glyph icon={Mail} size={13} />
                                   </span>
                                   <span className="min-w-0">
                                     <span className="block text-xs font-semibold leading-tight text-[#6b5618]">No work email yet</span>
-                                    <span className="mt-0.5 block text-[11px] leading-tight text-[#7a6423]">Add one in Step 1 to draft</span>
+                                    <span className="mt-0.5 block text-[11px] leading-tight text-[#755e22]">Add one in Step 1 to draft</span>
                                   </span>
                                 </div>
                               )}
@@ -2123,7 +2123,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 {(contactOutSource?.details?.skills?.length ?? 0) > 0 && (
                                   <div className="mt-2 flex flex-wrap gap-1">
                                     {contactOutSource?.details?.skills?.slice(0, 6).map((skill) => (
-                                      <span key={skill} className="rounded-full bg-[#eef1e6] px-2 py-0.5 text-[10px] font-medium text-[#4f5f3c]">{skill}</span>
+                                      <span key={skill} className="rounded-full bg-[#eaf2e2] px-2 py-0.5 text-[10px] font-medium text-[#435e3a]">{skill}</span>
                                     ))}
                                   </div>
                                 )}
@@ -2131,7 +2131,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             )}
 
                             {sidebarSocials.length > 0 && (
-                              <div className="flex items-center gap-2 border-t border-neutral-100 bg-[#fdfdfb] px-5 py-3.5">
+                              <div className="flex items-center gap-2 border-t border-neutral-100 bg-[#fffdfa] px-5 py-3.5">
                                 <span className="text-[10px] font-bold uppercase tracking-[.12em] text-neutral-400">Profiles</span>
                                 {sidebarSocials.map((link) => (
                                   <a
@@ -2153,7 +2153,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           {/* Company card */}
                           <div className="mt-4 rounded-3xl border border-neutral-200 bg-white p-5 shadow-[0_16px_40px_-24px_rgba(60,70,40,0.35)] transition duration-200 hover:border-[#b9c99b] hover:shadow-[0_20px_48px_-24px_rgba(60,70,40,0.45)]">
                             <div className="flex items-center gap-3">
-                              <span className="shrink-0 rounded-2xl ring-4 ring-[#eef1e6]">
+                              <span className="shrink-0 rounded-2xl ring-4 ring-[#eaf2e2]">
                                 <CompanyLogo name={detail.lead.name} website={detail.lead.website} logoUrl={detail.lead.enrichment?.logoUrl ?? null} size="md" />
                               </span>
                               <div className="min-w-0 flex-1">
@@ -2165,7 +2165,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             </div>
                             {detail.lead.website && (
                               <a
-                                className="mt-3.5 flex w-full items-center gap-1.5 rounded-xl bg-[#f4f6ee] px-3 py-2 text-[11.5px] font-semibold text-[#4f5f3c] ring-1 ring-inset ring-[#dfe8cf] transition hover:bg-[#e9f0dc] hover:text-[#33411f]"
+                                className="mt-3.5 flex w-full items-center gap-1.5 rounded-xl bg-[#f1f6ed] px-3 py-2 text-[11.5px] font-semibold text-[#435e3a] ring-1 ring-inset ring-[#dfe8cf] transition hover:bg-[#e9f0dc] hover:text-[#35492c]"
                                 href={detail.lead.website}
                                 target="_blank"
                                 rel="noreferrer"
@@ -2177,9 +2177,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                             )}
                             {((detailIntel?.technologies?.length ?? 0) > 0 || detailIntel?.foundedYear) && (
                               <div className="mt-3 flex flex-wrap gap-1.5 border-t border-neutral-100 pt-3">
-                                {detailIntel?.foundedYear && <span className="rounded-full bg-[#f1efe8] px-2 py-0.5 text-[10px] font-medium text-neutral-600">Founded {detailIntel.foundedYear}</span>}
+                                {detailIntel?.foundedYear && <span className="rounded-full bg-[#f0ece3] px-2 py-0.5 text-[10px] font-medium text-neutral-600">Founded {detailIntel.foundedYear}</span>}
                                 {detailIntel?.technologies?.slice(0, 4).map((technology) => (
-                                  <span key={technology} className="rounded-full bg-[#f1efe8] px-2 py-0.5 text-[10px] font-medium text-neutral-600">{technology}</span>
+                                  <span key={technology} className="rounded-full bg-[#f0ece3] px-2 py-0.5 text-[10px] font-medium text-neutral-600">{technology}</span>
                                 ))}
                               </div>
                             )}
@@ -2189,7 +2189,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                         {/* Main column: step content + forward/back footer */}
                         <div className="flex min-w-0 flex-col p-4 sm:p-5">
                           {composerError && (
-                            <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-[#e7b7a4] bg-[#fdeee6] px-3.5 py-2.5 text-xs font-medium text-[#8a3d24]" role="alert">
+                            <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-[#e7b7a4] bg-[#fce8dc] px-3.5 py-2.5 text-xs font-medium text-[#823b23]" role="alert">
                               <p>{composerError}</p>
                               <button type="button" onClick={() => setComposerError("")} className="shrink-0 rounded px-1.5 py-0.5 font-semibold hover:bg-white/60" aria-label="Dismiss error">Dismiss</button>
                             </div>
@@ -2198,12 +2198,12 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           {composerStep === 1 && (
                             <div className="grid flex-1 content-start gap-3" aria-label="Step 1: recipient email">
                               {composerHasEmail ? (
-                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cdd8bd] bg-[#f2f6ea] px-4 py-3.5">
+                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#c2d6b2] bg-[#f0f5ea] px-4 py-3.5">
                                   <div className="flex min-w-0 items-center gap-3">
-                                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#5f7247] text-white"><Glyph icon={Check} size={16} strokeWidth={3} /></span>
+                                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#4f6e44] text-white"><Glyph icon={Check} size={16} strokeWidth={3} /></span>
                                     <div className="min-w-0">
-                                      <p className="text-sm font-semibold text-[#33411f]">Ready to email {selectedContact.firstName}</p>
-                                      <p className="truncate text-xs text-[#55613f]">Sending to <span className="font-semibold">{selectedContact.email}</span>{selectedContact.emailVerified ? " · verified" : ""}</p>
+                                      <p className="text-sm font-semibold text-[#35492c]">Ready to email {selectedContact.firstName}</p>
+                                      <p className="truncate text-xs text-[#465c3f]">Sending to <span className="font-semibold">{selectedContact.email}</span>{selectedContact.emailVerified ? " · verified" : ""}</p>
                                     </div>
                                   </div>
                                   <button type="button" onClick={() => (draft ? goToStep(2) : void writeDraft(selectedContact))} disabled={drafting} className="btn-primary btn-sm shrink-0">
@@ -2219,14 +2219,14 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
 
                               <div className="grid gap-3 md:grid-cols-2">
                                 {/* Option A: ContactOut lookup */}
-                                <div className={`relative rounded-2xl border p-4 ${findingEmailId === selectedContact.id ? "border-[#a4b885] bg-[#f7f9f2]" : "border-neutral-200 bg-white"}`}>
-                                  <span className="grid size-10 place-items-center rounded-xl bg-[#eef1e6] text-[#4f5f3c]"><Glyph icon={Search} size={18} /></span>
+                                <div className={`relative rounded-2xl border p-4 ${findingEmailId === selectedContact.id ? "border-[#8fae78] bg-[#f4f8f0]" : "border-neutral-200 bg-white"}`}>
+                                  <span className="grid size-10 place-items-center rounded-xl bg-[#eaf2e2] text-[#435e3a]"><Glyph icon={Search} size={18} /></span>
                                   <p className="mt-3 text-sm font-semibold text-neutral-900">Look up with ContactOut</p>
                                   <p className="mt-1 text-xs leading-5 text-neutral-500">We search verified work profiles for {selectedContact.fullName} at {detail.lead.name} and save the address for you.</p>
                                   {findingEmailId === selectedContact.id ? (
                                     <div className="mt-3" role="status" aria-live="polite">
                                       <div className="workspace-progress h-1.5 rounded-full" aria-hidden="true" />
-                                      <p className="mt-2 text-xs font-medium text-[#4f5f3c]">{["Searching ContactOut profiles…", "Verifying the work email…", "Preparing your draft…"][findingStage]}</p>
+                                      <p className="mt-2 text-xs font-medium text-[#435e3a]">{["Searching ContactOut profiles…", "Verifying the work email…", "Preparing your draft…"][findingStage]}</p>
                                     </div>
                                   ) : detail.contactOutConfigured ? (
                                     <button type="button" onClick={() => void findEmail(selectedContact)} disabled={savingManualEmail} className="btn-primary btn-sm mt-3">
@@ -2265,7 +2265,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   onSubmit={(event) => { event.preventDefault(); void saveManualEmail(); }}
                                   noValidate
                                 >
-                                  <span className="grid size-10 place-items-center rounded-xl bg-[#fdf3e7] text-[#b74b22]"><Glyph icon={Mail} size={18} /></span>
+                                  <span className="grid size-10 place-items-center rounded-xl bg-[#fdf3e7] text-[#9f4321]"><Glyph icon={Mail} size={18} /></span>
                                   <p className="mt-3 text-sm font-semibold text-neutral-900">{composerHasEmail ? "Add another email" : "Paste an email you found"}</p>
                                   <p className="mt-1 text-xs leading-5 text-neutral-500">From LinkedIn or elsewhere. Add several, separated by commas — all are saved; the first becomes the sending address.</p>
                                   <label className="mt-3 block text-[11px] font-semibold text-neutral-600" htmlFor="composer-manual-email">
@@ -2282,23 +2282,23 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     placeholder="pritam@conveyd.co.uk"
                                     aria-invalid={Boolean(manualEmailError)}
                                     aria-describedby={manualEmailError ? "composer-manual-email-error" : "composer-manual-email-hint"}
-                                    className={`field-input mt-1.5 !h-11 ${manualEmailError ? "!border-[#d97a52] !ring-4 !ring-[#f4976c]/20" : ""}`}
+                                    className={`field-input mt-1.5 !h-11 ${manualEmailError ? "!border-[#d97a52] !ring-4 !ring-[#ef8556]/20" : ""}`}
                                   />
                                   <p id="composer-manual-email-hint" className="mt-1 text-[10px] text-neutral-400">We save it to this contact and draft straight away.</p>
                                   {manualParsed.valid.length > 0 && (
                                     <div className="mt-2 flex flex-wrap gap-1.5" aria-live="polite">
                                       {manualParsed.valid.map((email) => (
-                                        <span key={email} className="inline-flex items-center gap-1 rounded-full bg-[#eaf0e0] px-2 py-0.5 text-[10px] font-semibold text-[#41502f]">
+                                        <span key={email} className="inline-flex items-center gap-1 rounded-full bg-[#e2eed9] px-2 py-0.5 text-[10px] font-semibold text-[#3a5033]">
                                           <Glyph icon={Check} size={10} strokeWidth={3} /> {email}
                                         </span>
                                       ))}
                                     </div>
                                   )}
                                   {manualParsed.invalid.length > 0 && !manualEmailError && (
-                                    <p className="mt-2 text-[11px] font-medium text-[#b54a24]" aria-live="polite">Check: “{manualParsed.invalid[0]}” isn't a complete email yet{manualParsed.invalid.length > 1 ? ` (+${manualParsed.invalid.length - 1} more)` : ""}.</p>
+                                    <p className="mt-2 text-[11px] font-medium text-[#a64221]" aria-live="polite">Check: “{manualParsed.invalid[0]}” isn't a complete email yet{manualParsed.invalid.length > 1 ? ` (+${manualParsed.invalid.length - 1} more)` : ""}.</p>
                                   )}
                                   {manualEmailError && (
-                                    <p id="composer-manual-email-error" className="mt-2 rounded-lg bg-[#fdeee6] px-2.5 py-1.5 text-[11px] font-medium text-[#8a3d24]" role="alert">{manualEmailError}</p>
+                                    <p id="composer-manual-email-error" className="mt-2 rounded-lg bg-[#fce8dc] px-2.5 py-1.5 text-[11px] font-medium text-[#823b23]" role="alert">{manualEmailError}</p>
                                   )}
                                   <button type="submit" disabled={savingManualEmail || findingEmailId === selectedContact.id || manualParsed.valid.length === 0} className="btn-primary btn-sm mt-3">
                                     {composerHasEmail ? "Save email addresses" : "Save email & draft"}
@@ -2307,7 +2307,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                               </div>
 
                               {/* Readiness checklist */}
-                              <div className="rounded-2xl border border-neutral-200 bg-[#fbfaf6] p-4">
+                              <div className="rounded-2xl border border-neutral-200 bg-[#fcf9f4] p-4">
                                 <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Before you can send</p>
                                 <ul className="mt-2.5 grid gap-2 sm:grid-cols-3">
                                   {[
@@ -2316,7 +2316,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     { done: Boolean(detail.emailAccount), label: "Gmail connected" }
                                   ].map((item) => (
                                     <li key={item.label} className="flex items-center gap-2 text-xs font-medium text-neutral-700">
-                                      <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#5f7247] text-white" : "border border-neutral-300 bg-white text-transparent"}`}>
+                                      <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#4f6e44] text-white" : "border border-neutral-300 bg-white text-transparent"}`}>
                                         <Glyph icon={Check} size={11} strokeWidth={3} />
                                       </span>
                                       {item.label}
@@ -2333,9 +2333,9 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           {composerStep === 2 && (
                             <div className="grid flex-1 content-start gap-3" aria-label="Step 2: draft and polish">
                               {drafting ? (
-                                <div className="surface-shimmer rounded-2xl border border-[#dbe3d0] bg-[#f7f9f2] p-5" role="status" aria-live="polite">
+                                <div className="surface-shimmer rounded-2xl border border-[#cfe0bf] bg-[#f4f8f0] p-5" role="status" aria-live="polite">
                                   <div className="flex items-center gap-3">
-                                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#5f7247] text-white">
+                                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#4f6e44] text-white">
                                       <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                                     </span>
                                     <div>
@@ -2350,8 +2350,8 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                       `Writing for ${selectedContact.firstName}'s role`,
                                       "Adding your follow-up"
                                     ].map((label, index) => (
-                                      <li key={label} className={`flex items-center gap-2.5 text-xs font-medium transition ${index < draftStage ? "text-[#41502f]" : index === draftStage ? "text-neutral-900" : "text-neutral-400"}`}>
-                                        <span className={`grid size-5 shrink-0 place-items-center rounded-full ${index < draftStage ? "bg-[#5f7247] text-white" : index === draftStage ? "border-2 border-[#a4b885] border-t-transparent animate-spin" : "border border-neutral-300"}`}>
+                                      <li key={label} className={`flex items-center gap-2.5 text-xs font-medium transition ${index < draftStage ? "text-[#3a5033]" : index === draftStage ? "text-neutral-900" : "text-neutral-400"}`}>
+                                        <span className={`grid size-5 shrink-0 place-items-center rounded-full ${index < draftStage ? "bg-[#4f6e44] text-white" : index === draftStage ? "border-2 border-[#8fae78] border-t-transparent animate-spin" : "border border-neutral-300"}`}>
                                           {index < draftStage && <Glyph icon={Check} size={11} strokeWidth={3} />}
                                         </span>
                                         {label}
@@ -2367,7 +2367,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   </div>
                                 </div>
                               ) : !composerHasEmail ? (
-                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-10 text-center">
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fffdfa] px-5 py-10 text-center">
                                   <p className="text-sm font-semibold text-neutral-800">An email address comes first</p>
                                   <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-neutral-500">We draft as soon as {selectedContact.firstName} has a work email — so nothing is ever written for the wrong person.</p>
                                   <button type="button" onClick={() => setComposerStep(1)} className="btn-primary btn-sm mt-4">
@@ -2375,7 +2375,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   </button>
                                 </div>
                               ) : !draft ? (
-                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-10 text-center">
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fffdfa] px-5 py-10 text-center">
                                   <p className="text-sm font-semibold text-neutral-800">No draft yet for {selectedContact.firstName}</p>
                                   <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-neutral-500">Personalized from your resume, {detail.lead.name}'s research, and this role — never a generic template.</p>
                                   <button type="button" onClick={() => void writeDraft(selectedContact)} className="btn-primary btn-sm mt-4">
@@ -2386,7 +2386,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                 <>
                                   {/* Toolbar */}
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="inline-flex rounded-full border border-neutral-200 bg-[#f1efe8] p-1" role="tablist" aria-label="Editor view">
+                                    <div className="inline-flex rounded-full border border-neutral-200 bg-[#f0ece3] p-1" role="tablist" aria-label="Editor view">
                                       {([
                                         { id: "edit" as const, label: "Edit", icon: PenLine },
                                         { id: "preview" as const, label: "Preview", icon: Eye }
@@ -2404,10 +2404,10 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                       ))}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                      <button type="button" onClick={() => void writeDraft(selectedContact)} disabled={drafting || polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c] disabled:opacity-50">
+                                      <button type="button" onClick={() => void writeDraft(selectedContact)} disabled={drafting || polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a] disabled:opacity-50">
                                         <Glyph icon={RotateCcw} size={11} /> Rewrite
                                       </button>
-                                      <button type="button" onClick={() => setComposerEditor("body")} disabled={polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c] disabled:opacity-50">
+                                      <button type="button" onClick={() => setComposerEditor("body")} disabled={polishing} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-700 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a] disabled:opacity-50">
                                         <Glyph icon={Expand} size={11} /> Full screen
                                       </button>
                                       <button type="button" onClick={() => void copyValue("body", draft.body)} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 hover:bg-neutral-50">
@@ -2417,19 +2417,19 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   </div>
 
                                   {polishNotice && (
-                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#cdd8bd] bg-[#eaf0e0] px-3.5 py-2.5 text-xs text-[#33411f]" role="status">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c2d6b2] bg-[#e2eed9] px-3.5 py-2.5 text-xs text-[#35492c]" role="status">
                                       <p className="inline-flex items-center gap-1.5"><Glyph icon={Wand2} size={13} /> {polishNotice}</p>
                                       {polishSnapshot && (
-                                        <button type="button" onClick={undoPolish} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#41502f] shadow-sm transition hover:bg-[#f7f9f2]">
+                                        <button type="button" onClick={undoPolish} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#3a5033] shadow-sm transition hover:bg-[#f4f8f0]">
                                           <Glyph icon={RotateCcw} size={11} /> Undo polish
                                         </button>
                                       )}
                                     </div>
                                   )}
                                   {polishError && (
-                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7b7a4] bg-[#fdeee6] px-3.5 py-2.5 text-xs font-medium text-[#8a3d24]" role="alert">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7b7a4] bg-[#fce8dc] px-3.5 py-2.5 text-xs font-medium text-[#823b23]" role="alert">
                                       <p>{polishError}</p>
-                                      <button type="button" onClick={() => void polishDraft()} disabled={polishing} className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#8a3d24] shadow-sm hover:bg-[#fff7f2] disabled:opacity-50">Try again</button>
+                                      <button type="button" onClick={() => void polishDraft()} disabled={polishing} className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-[#823b23] shadow-sm hover:bg-[#fff5ee] disabled:opacity-50">Try again</button>
                                     </div>
                                   )}
 
@@ -2437,22 +2437,22 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   <div className="relative grid gap-3">
                                     {draftView === "preview" ? (
                                       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm" aria-label="Email preview">
-                                        <div className="grid gap-1 border-b border-neutral-100 bg-[#fbfaf6] px-4 py-3 text-xs">
+                                        <div className="grid gap-1 border-b border-neutral-100 bg-[#fcf9f4] px-4 py-3 text-xs">
                                           <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">From</span><span className="min-w-0 truncate font-medium text-neutral-800">{detail.emailAccount?.email ?? "your Gmail (connect on review step)"}</span></p>
                                           <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">To</span><span className="min-w-0 break-all font-medium text-neutral-800">{selectedSendEmails.join(" · ") || selectedContact.email}</span></p>
                                           <p className="flex gap-2"><span className="w-12 shrink-0 font-semibold text-neutral-400">Subject</span><span className="min-w-0 truncate font-semibold text-neutral-900">{draft.subject || "—"}</span></p>
                                         </div>
                                         <p className="max-h-96 overflow-y-auto whitespace-pre-wrap px-4 py-3.5 text-sm leading-6 text-neutral-800">{draft.body}</p>
-                                        <p className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 bg-[#fbfaf6] px-4 py-2 text-[10px] text-neutral-500">
+                                        <p className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 bg-[#fcf9f4] px-4 py-2 text-[10px] text-neutral-500">
                                           <Glyph icon={Paperclip} size={11} /> Resume attached automatically
                                         </p>
                                       </div>
                                     ) : (
                                       <div className="grid gap-3">
-                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#a4b885] focus-within:ring-4 focus-within:ring-[#a4b885]/15">
+                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#8fae78] focus-within:ring-4 focus-within:ring-[#8fae78]/15">
                                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2">
                                             <label htmlFor="composer-subject" className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Subject</label>
-                                            <span className={`text-[10px] tabular-nums ${draft.subject.length > 170 ? "font-semibold text-[#b54a24]" : "text-neutral-400"}`}>{draft.subject.length}/200</span>
+                                            <span className={`text-[10px] tabular-nums ${draft.subject.length > 170 ? "font-semibold text-[#a64221]" : "text-neutral-400"}`}>{draft.subject.length}/200</span>
                                           </div>
                                           <input
                                             id="composer-subject"
@@ -2464,7 +2464,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                             disabled={polishing}
                                           />
                                         </div>
-                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#a4b885] focus-within:ring-4 focus-within:ring-[#a4b885]/15">
+                                        <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm transition focus-within:border-[#8fae78] focus-within:ring-4 focus-within:ring-[#8fae78]/15">
                                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-2">
                                             <label htmlFor="composer-body" className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Message</label>
                                             <span className="text-[10px] tabular-nums text-neutral-400">{draftWords} words · {draft.body.length.toLocaleString()}/10,000</span>
@@ -2484,7 +2484,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
 
                                     {polishing && (
                                       <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-2xl bg-white/80 p-6 text-center backdrop-blur-[2px]" role="status" aria-live="polite">
-                                        <span className="grid size-12 place-items-center rounded-2xl bg-[#5f7247] text-white shadow-lg">
+                                        <span className="grid size-12 place-items-center rounded-2xl bg-[#4f6e44] text-white shadow-lg">
                                           <Glyph icon={Wand2} size={20} />
                                         </span>
                                         <div className="w-full max-w-xs">
@@ -2496,7 +2496,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                         <p className="max-w-xs text-xs leading-5 text-neutral-500">Your facts, links and sign-off stay exactly as they are — only the wording improves.</p>
                                         <span className="inline-flex items-center gap-1" aria-hidden="true">
                                           {[0, 1, 2].map((dot) => (
-                                            <span key={dot} className="size-1.5 animate-bounce rounded-full bg-[#5f7247]" style={{ animationDelay: `${dot * 150}ms` }} />
+                                            <span key={dot} className="size-1.5 animate-bounce rounded-full bg-[#4f6e44]" style={{ animationDelay: `${dot * 150}ms` }} />
                                           ))}
                                         </span>
                                       </div>
@@ -2504,13 +2504,13 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                   </div>
 
                                   {/* Polish panel */}
-                                  <div id="polish-panel" className="scroll-mt-20 md:scroll-mt-6 rounded-2xl border border-[#dbe3d0] bg-[#f7f9f2] p-4">
+                                  <div id="polish-panel" className="scroll-mt-20 md:scroll-mt-6 rounded-2xl border border-[#cfe0bf] bg-[#f4f8f0] p-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
-                                        <span className="grid size-7 place-items-center rounded-lg bg-[#5f7247] text-white"><Glyph icon={Wand2} size={14} /></span>
+                                        <span className="grid size-7 place-items-center rounded-lg bg-[#4f6e44] text-white"><Glyph icon={Wand2} size={14} /></span>
                                         Polish this email
                                       </p>
-                                      <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-semibold text-[#55613f] ring-1 ring-[#dbe3d0]">Undo anytime</span>
+                                      <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-semibold text-[#465c3f] ring-1 ring-[#cfe0bf]">Undo anytime</span>
                                     </div>
                                     <p className="mt-1.5 text-xs leading-5 text-neutral-500">Same facts, links and sign-off — just better wording. Pick a tone and length, then polish.</p>
                                     <p className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Tone</p>
@@ -2523,7 +2523,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                           aria-checked={polishTone === option.id}
                                           onClick={() => setPolishTone(option.id)}
                                           disabled={polishing}
-                                          className={`rounded-xl border px-3 py-1.5 text-left transition disabled:opacity-50 ${polishTone === option.id ? "border-[#5f7247] bg-[#5f7247] text-white shadow-sm" : "border-neutral-200 bg-white text-neutral-700 hover:border-[#a4b885] hover:bg-[#f5f8ee]"}`}
+                                          className={`rounded-xl border px-3 py-1.5 text-left transition disabled:opacity-50 ${polishTone === option.id ? "border-[#4f6e44] bg-[#4f6e44] text-white shadow-sm" : "border-neutral-200 bg-white text-neutral-700 hover:border-[#8fae78] hover:bg-[#f3f7ef]"}`}
                                         >
                                           <span className="block text-xs font-semibold leading-tight">{option.label}</span>
                                           <span className={`block text-[9px] leading-tight ${polishTone === option.id ? "text-white/75" : "text-neutral-400"}`}>{option.caption}</span>
@@ -2554,7 +2554,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     </div>
                                   </div>
 
-                                  <p className="rounded-lg bg-[#f4f6ee] px-3 py-2 text-[11px] leading-5 text-[#55613f]">
+                                  <p className="rounded-lg bg-[#f1f6ed] px-3 py-2 text-[11px] leading-5 text-[#465c3f]">
                                     Drafted from your resume and live company research. Edit anything above — polishing never changes your facts, links or sign-off.
                                   </p>
                                 </>
@@ -2565,24 +2565,24 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                           {composerStep === 3 && (
                             <div className="grid flex-1 content-start gap-3" aria-label="Step 3: review and send">
                               {!detail.emailAccount ? (
-                                <div className="rounded-2xl border border-[#e9d9a6] bg-[#fdf6e3] p-4">
+                                <div className="rounded-2xl border border-[#ecd9a9] bg-[#fbf2d8] p-4">
                                   <p className="text-sm font-semibold text-[#6b5618]">Connect Gmail to send</p>
-                                  <p className="mt-1 text-xs leading-5 text-[#7a6423]">ApplyEmail sends from your own Gmail and schedules the follow-up automatically. You'll come straight back to {selectedContact.firstName}.</p>
+                                  <p className="mt-1 text-xs leading-5 text-[#755e22]">ApplyEmail sends from your own Gmail and schedules the follow-up automatically. You'll come straight back to {selectedContact.firstName}.</p>
                                   <div className="mt-3">
                                     <GmailConnectButton returnTo={`/companies?lead=${encodeURIComponent(detail.lead.id)}&contact=${encodeURIComponent(selectedContact.id)}`} />
                                   </div>
                                 </div>
                               ) : (
-                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#cdd8bd] bg-[#f2f6ea] px-4 py-3 text-xs text-[#33411f]">
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#c2d6b2] bg-[#f0f5ea] px-4 py-3 text-xs text-[#35492c]">
                                   <p className="inline-flex items-center gap-1.5"><GmailIcon className="size-4" /> Sending from <span className="font-semibold">{detail.emailAccount.email}</span></p>
-                                  {detail.emailAccount.needsRefresh && <span className="text-[#55613f]">token refreshes automatically</span>}
+                                  {detail.emailAccount.needsRefresh && <span className="text-[#465c3f]">token refreshes automatically</span>}
                                 </div>
                               )}
 
                               {draft ? (
                                 <>
                                   <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-                                    <div className="grid gap-1 border-b border-neutral-100 bg-[#fbfaf6] px-4 py-3 text-xs">
+                                    <div className="grid gap-1 border-b border-neutral-100 bg-[#fcf9f4] px-4 py-3 text-xs">
                                       <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">To</span><span className="min-w-0 break-all font-medium text-neutral-800">{selectedContact.fullName} · {selectedSendEmails.join(" · ") || selectedContact.email || "—"}</span></p>
                                       <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">Subject</span><span className="min-w-0 truncate font-semibold text-neutral-900">{draft.subject || "—"}</span></p>
                                       <p className="flex gap-2"><span className="w-14 shrink-0 font-semibold text-neutral-400">Attach</span><span className="inline-flex items-center gap-1 text-neutral-600"><Glyph icon={Paperclip} size={11} /> Resume</span></p>
@@ -2590,7 +2590,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     <p className="max-h-64 overflow-y-auto whitespace-pre-wrap px-4 py-3.5 text-sm leading-6 text-neutral-800">{draft.body}</p>
                                   </div>
 
-                                  <div className="rounded-2xl border border-neutral-200 bg-[#fbfaf6]">
+                                  <div className="rounded-2xl border border-neutral-200 bg-[#fcf9f4]">
                                     <button
                                       type="button"
                                       onClick={() => setFollowUpOpen((open) => !open)}
@@ -2611,11 +2611,11 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                         <div className="grid gap-1">
                                           <div className="flex items-center justify-between gap-2">
                                             <span className="text-[11px] font-medium text-neutral-600">Follow-up body</span>
-                                            <button type="button" onClick={() => setComposerEditor("followUp")} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]">
+                                            <button type="button" onClick={() => setComposerEditor("followUp")} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[10px] font-medium text-neutral-600 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a]">
                                               <Glyph icon={Expand} size={11} /> Full screen
                                             </button>
                                           </div>
-                                          <textarea className="min-h-24 rounded-lg border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15" value={draft.followUpBody} onChange={(event) => setDraft({ ...draft, followUpBody: event.target.value })} maxLength={4000} />
+                                          <textarea className="min-h-24 rounded-lg border border-neutral-200 bg-white p-3 text-xs leading-5 outline-none transition focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15" value={draft.followUpBody} onChange={(event) => setDraft({ ...draft, followUpBody: event.target.value })} maxLength={4000} />
                                         </div>
                                         <p className="text-[10px] leading-4 text-neutral-500">Sent only if there is no reply in the Gmail thread. Edit it now, or polish it from the Draft step.</p>
                                       </div>
@@ -2632,7 +2632,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                         { done: Boolean(detail.emailAccount), label: "Gmail connected" }
                                       ].map((item) => (
                                         <li key={item.label} className="flex items-center gap-2">
-                                          <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#5f7247] text-white" : "border border-neutral-300 text-transparent"}`}>
+                                          <span className={`grid size-5 shrink-0 place-items-center rounded-full ${item.done ? "bg-[#4f6e44] text-white" : "border border-neutral-300 text-transparent"}`}>
                                             <Glyph icon={Check} size={11} strokeWidth={3} />
                                           </span>
                                           <span className="min-w-0 truncate">{item.label}</span>
@@ -2642,21 +2642,21 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                     <button
                                       type="button"
                                       onClick={() => { goToStep(2); requestAnimationFrame(() => document.getElementById("polish-panel")?.scrollIntoView({ behavior: "smooth", block: "center" })); }}
-                                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#4f5f3c] underline decoration-[#c3d1ab] underline-offset-4 hover:text-[#33411f]"
+                                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#435e3a] underline decoration-[#b6cfa4] underline-offset-4 hover:text-[#35492c]"
                                     >
                                       <Glyph icon={Wand2} size={13} /> Polish once more before sending
                                     </button>
                                   </div>
                                 </>
                               ) : (
-                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fdfdfc] px-5 py-8 text-center">
+                                <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#fffdfa] px-5 py-8 text-center">
                                   <p className="text-xs text-neutral-500">Write the draft first, then come back here to review and send.</p>
                                   <button type="button" onClick={() => setComposerStep(2)} className="btn-primary btn-sm mt-3">
                                     <Glyph icon={ArrowLeft} size={13} /> Back to Draft
                                   </button>
                                 </div>
                               )}
-                              {sendNotice && <p className="rounded-xl border border-[#cdd8bd] bg-[#eaf0e0] px-3.5 py-2.5 text-xs leading-5 text-[#41502f]" role="status">{sendNotice}</p>}
+                              {sendNotice && <p className="rounded-xl border border-[#c2d6b2] bg-[#e2eed9] px-3.5 py-2.5 text-xs leading-5 text-[#3a5033]" role="status">{sendNotice}</p>}
                             </div>
                           )}
 
@@ -2742,7 +2742,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                     <p className="font-mono text-[9px] font-medium tracking-[.14em] text-neutral-500">ACTIVITY</p>
                     <h3 className="mt-1 text-xl font-semibold tracking-[-0.02em]">Drafts, sent emails &amp; follow-ups</h3>
                     {detail.messages.length === 0 ? (
-                      <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-[#fdfdfc] px-4 py-5 text-center text-xs text-neutral-500">Nothing sent yet. Pick a person above to write and send the first email — once their email is found we draft from your resume and research, send straight to Gmail, and follow up automatically.</p>
+                      <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-[#fffdfa] px-4 py-5 text-center text-xs text-neutral-500">Nothing sent yet. Pick a person above to write and send the first email — once their email is found we draft from your resume and research, send straight to Gmail, and follow up automatically.</p>
                     ) : (
                       <ul className="mt-3 grid gap-2">
                         {detail.messages.map((message) => (
@@ -2760,7 +2760,7 @@ export function CompaniesPage({ navigate }: { navigate: (path: string) => void }
                                       const target = detail.contacts.find((contact) => contact.id === message.contactId);
                                       if (target) selectContact(target, { scroll: true });
                                     }}
-                                    className="rounded-full bg-[#5f7247] px-2.5 py-1 text-[10px] font-bold text-white shadow-sm transition hover:bg-[#4f5f3c]"
+                                    className="rounded-full bg-[#4f6e44] px-2.5 py-1 text-[10px] font-bold text-white shadow-sm transition hover:bg-[#435e3a]"
                                   >
                                     Open draft
                                   </button>
