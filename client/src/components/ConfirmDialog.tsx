@@ -112,7 +112,7 @@ export function ConfirmDialog({
           <div className="flex items-start gap-3.5 pr-8">
             <span
               className={`mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl ${
-                tone === "danger" ? "bg-[#fdeee6] text-[#b74b22]" : "bg-[#eef1e6] text-[#5f7247]"
+                tone === "danger" ? "bg-[#fce8dc] text-[#9f4321]" : "bg-[#eaf2e2] text-[#4f6e44]"
               }`}
               aria-hidden="true"
             >
@@ -130,7 +130,7 @@ export function ConfirmDialog({
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 bg-[#fbfaf6] px-6 py-4 sm:px-7">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 bg-[#fcf9f4] px-6 py-4 sm:px-7">
           <button
             ref={cancelRef}
             type="button"
