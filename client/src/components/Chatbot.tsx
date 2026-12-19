@@ -18,35 +18,35 @@ export const DEMO_SLIDES: Slide[] = [
     eyebrow: "STEP 1 · RESUME",
     title: "Drop in your resume",
     body: "We read your skills and experience to understand what makes you a strong fit.",
-    accent: "text-sky-300",
+    accent: "text-[#f6dfa0]",
     visual: "resume"
   },
   {
     eyebrow: "STEP 2 · RESEARCH",
     title: "Describe your ideal companies",
     body: "Tell us the size, industry and location you want. AI researches the web and ranks the best matches.",
-    accent: "text-indigo-300",
+    accent: "text-[#a8c594]",
     visual: "search"
   },
   {
     eyebrow: "STEP 3 · PEOPLE",
     title: "Find the decision-makers",
-    body: "Open any match and we surface the right people with verified work emails.",
-    accent: "text-teal-300",
+    body: "Open any match to discover founders and senior people from public sources. Starter and Pro unlock verified work emails.",
+    accent: "text-[#a8c594]",
     visual: "people"
   },
   {
     eyebrow: "STEP 4 · EMAIL",
-    title: "Send a personal cover letter",
-    body: "A short, tailored email written from your resume — with your resume attached automatically.",
-    accent: "text-sky-300",
+    title: "Send a tailored email",
+    body: "On Starter and Pro, a short personal email is written from your resume — review and edit it, then send with your resume attached automatically.",
+    accent: "text-[#efb594]",
     visual: "send"
   },
   {
     eyebrow: "STEP 5 · FOLLOW-UP",
     title: "Follow up on autopilot",
-    body: "If nobody replies, a polite follow-up goes out in 4 days. Replies stop it automatically.",
-    accent: "text-amber-300",
+    body: "If nobody replies, a polite follow-up goes out automatically. Replies stop it automatically.",
+    accent: "text-[#f6dfa0]",
     visual: "followup"
   }
 ];
@@ -67,42 +67,42 @@ function answerFor(raw: string): string {
     return "Hey! I'm Ava, your ApplyEmail guide. Ask me how the flow works, how we find emails, or how follow-ups are scheduled.";
   }
   if (/(what is|about|explain|overview|platform|applyemail do)/.test(q)) {
-    return "ApplyEmail is an outreach copilot. You upload a resume, describe the companies you want, and it researches and ranks matches. Then it finds decision-makers and their emails, writes a short cover letter from your resume, sends it through your Gmail with the resume attached, and schedules a follow-up if nobody replies.";
-  }
-  if (/(how.*(work|flow|step)|workflow|process|steps)/.test(q)) {
-    return "Five steps: 1) Upload your resume. 2) Describe ideal companies and run research. 3) Open a match and find decision-makers. 4) Review the AI-written cover letter and send it with your resume attached. 5) A follow-up is scheduled automatically in 4 days — skipped if they reply.";
+    return "ApplyEmail is an outreach copilot. You upload a resume, describe the companies you want, and it researches and ranks matches. Open a match to discover decision-makers; on Starter and Pro it finds verified work emails, writes a short tailored email from your resume, sends it through your connected Gmail with your resume attached, and schedules a follow-up if nobody replies.";
   }
   if (/(resume|cv|upload|pdf|docx)/.test(q)) {
     return "Upload a PDF or DOCX (up to 8 MB) from the Research page. We extract your headline, skills, roles, industries and achievements so every email can reference your real experience. Re-upload any time — the latest file is the one attached to your emails.";
   }
   if (/(gmail|send|email account|smtp|deliver)/.test(q)) {
-    return "Sending uses Gmail. Connect it once from Settings → Gmail, approve the scopes, and the app can send as you. Emails are sent as a short cover letter with your resume file attached. You always review and can edit the draft before it leaves.";
+    return "Sending uses your Gmail on Starter and Pro. Connect it once in Settings → Gmail integration, approve the Gmail scopes, and the app can send as you. Emails go out as a short tailored note with your resume file attached when you've uploaded one. You always review and can edit the draft before it leaves.";
   }
   if (/(contactout|find email|decision|contact|people|lead)/.test(q)) {
-    return "We use ContactOut to look up decision-makers and verified work emails for a company. Open any company, and people are discovered automatically. Each card shows role, location and social profiles, with a 'Find email' action or a direct 'Send email' when an address is already available.";
+    return "Open any company and people are discovered automatically from public sources. Free shows public profiles without email lookup. On Starter and Pro, ContactOut looks up verified work emails and phone numbers; each card shows role, location and social profiles with a Find email action, or Send email when an address is ready. The platform manages ContactOut access, and you can save a personal key in Settings as a fallback.";
   }
-  if (/(follow|reminder|automatic|autopilot|4 days|four days)/.test(q)) {
-    return "Every send schedules one polite follow-up 4 days later. If the Gmail thread already has a reply, the follow-up is skipped automatically. You can pause the whole campaign at any time from the campaign page.";
+  if (/(follow|reminder|automatic|autopilot|4 days|four days|7 days)/.test(q)) {
+    return "Direct sends and Quick Send schedule one polite follow-up 4 days later by default. Campaigns default to 7 days, and you can change the delay or turn follow-ups off. If the Gmail thread already has a reply, the follow-up is skipped automatically, and you can cancel or schedule one from Follow-ups.";
   }
   if (/(rank|match|score|fit|research|company|companies|shortlist)/.test(q)) {
     return "Research returns companies ranked by fit out of 100, with a short reason and links to the public sources behind each result. You can filter by industry, location, team size and remote-friendliness before running a search.";
   }
+  if (/(how.*(flow|step)|workflow|process|steps|how (it|this|applyemail) works?)/.test(q)) {
+    return "Five steps: 1) Upload your resume. 2) Describe ideal companies and run research. 3) Open a match to discover decision-makers. 4) On Starter and Pro, review the AI-written email and send it with your resume attached. 5) A polite follow-up is scheduled automatically — 4 days later for direct sends, or the delay you pick in a campaign — and skipped if they reply.";
+  }
   if (/(price|cost|free|plan|pay|subscription)/.test(q)) {
-    return "This workspace is your own instance — there are no per-seat plans here. You only need your own Gmail account and a ContactOut key for email lookups.";
+    return "Free includes 3 company searches a month with evidence-backed matches, fit scores and hiring signals. Starter is ₹249/month ($3) for 30 searches and Pro is ₹499/month ($6) for 100; both unlock verified work emails, phone numbers, AI-written outreach, sending with automatic follow-ups, campaigns, and the contacts directory. Non-admin accounts also have a 5-search daily safety cap. Pick or switch plans in Billing.";
   }
   if (/(safe|privacy|private|secure|data)/.test(q)) {
-    return "Your resume is stored privately against your account and only used to personalize your own emails and matches. Nothing is shared with other users, and you can delete your account and data from Settings.";
+    return "Your resume is stored privately against your account and only used to personalize your own emails and matches. Nothing is shared with other users, and you can delete your account and workspace data from Settings.";
   }
   if (/(login|sign in|sign up|account|start)/.test(q)) {
-    return "Create an account from the homepage, then head to the workspace. Step 1 is uploading a resume — everything else unlocks from there.";
+    return "Create an account from the homepage, choose a plan (Free, Starter or Pro), then head to the workspace. Step 1 is uploading a resume; Free covers research, while Starter and Pro unlock outreach.";
   }
   if (/(help|support|contact|issue|bug|problem)/.test(q)) {
-    return "Tell me what you're trying to do and I'll walk you through it. For integration issues, check Settings — Gmail and ContactOut both have a status pill and a reconnect action.";
+    return "Tell me what you're trying to do and I'll walk you through it. For integration issues, check Settings — you can reconnect Gmail or update your ContactOut API key there.";
   }
   if (/(thank|thanks|great|nice|awesome)/.test(q)) {
     return "Anytime! Want a tour of the five steps, or help with your first search?";
   }
-  return "Good question. ApplyEmail turns a resume and a goal into ranked companies, decision-maker emails, a tailored cover letter with your resume attached, and an automatic follow-up. Try asking about the resume step, email finding, Gmail sending, or follow-ups.";
+  return "Good question. ApplyEmail turns a resume and a goal into ranked companies. On Starter and Pro it adds verified decision-maker emails, a tailored email with your resume attached, and an automatic follow-up. Try asking about the resume step, email finding, Gmail sending, or follow-ups.";
 }
 
 function Visual({ kind }: { kind: Slide["visual"] }) {
@@ -110,7 +110,7 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
     return (
       <div className="mx-auto w-full max-w-[230px] rounded-xl border border-white/15 bg-white/5 p-3">
         <div className="flex items-center gap-2">
-          <span className="grid size-7 place-items-center rounded-md bg-sky-400/20 text-[10px] font-bold text-sky-300">CV</span>
+          <span className="grid size-7 place-items-center rounded-md bg-[#ef8556]/20 text-[10px] font-bold text-[#f3b38f]">CV</span>
           <div className="flex-1">
             <div className="h-1.5 w-20 rounded-full bg-white/30" />
             <div className="mt-1 h-1.5 w-12 rounded-full bg-white/15" />
@@ -122,9 +122,9 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
           <div className="h-1.5 w-2/3 rounded-full bg-white/12" />
         </div>
         <div className="mt-3 flex gap-1.5">
-          <span className="rounded-full bg-teal-400/20 px-2 py-0.5 text-[8px] text-teal-200">React</span>
-          <span className="rounded-full bg-sky-400/20 px-2 py-0.5 text-[8px] text-sky-200">Product</span>
-          <span className="rounded-full bg-indigo-400/20 px-2 py-0.5 text-[8px] text-indigo-200">+6</span>
+          <span className="rounded-full bg-[#8fae78]/20 px-2 py-0.5 text-[8px] text-[#c5d9b7]">React</span>
+          <span className="rounded-full bg-[#ef8556]/20 px-2 py-0.5 text-[8px] text-[#f3b38f]">Product</span>
+          <span className="rounded-full bg-[#f6dfa0]/20 px-2 py-0.5 text-[8px] text-[#f6dfa0]">+6</span>
         </div>
       </div>
     );
@@ -133,14 +133,14 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
     return (
       <div className="mx-auto w-full max-w-[230px] space-y-2">
         <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5">
-          <span className="size-1.5 rounded-full bg-teal-300" />
+          <span className="size-1.5 rounded-full bg-[#8fae78]" />
           <div className="h-1.5 flex-1 rounded-full bg-white/20" />
         </div>
         {[92, 80, 71].map((score, i) => (
           <div key={i} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
             <span className="grid size-5 place-items-center rounded-md bg-white/10 text-[8px] font-bold text-white/70">{i + 1}</span>
             <div className="h-1.5 flex-1 rounded-full bg-white/15" />
-            <span className="text-[9px] font-semibold text-teal-300">{score}</span>
+            <span className="text-[9px] font-semibold text-[#c5d9b7]">{score}</span>
           </div>
         ))}
       </div>
@@ -151,12 +151,12 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
       <div className="mx-auto w-full max-w-[230px] space-y-2">
         {["Head of Product", "Founder & CEO"].map((role, i) => (
           <div key={i} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 p-2">
-            <span className={`size-7 rounded-full ${i === 0 ? "bg-sky-400" : "bg-teal-400"}`} />
+            <span className={`size-7 rounded-full ${i === 0 ? "bg-[#ef8556]" : "bg-[#8fae78]"}`} />
             <div className="flex-1">
               <div className="h-1.5 w-16 rounded-full bg-white/30" />
               <div className="mt-1 h-1 w-20 rounded-full bg-white/15" />
             </div>
-            <span className="rounded-full bg-teal-400/20 px-2 py-0.5 text-[8px] font-semibold text-teal-200">@work</span>
+            <span className="rounded-full bg-[#8fae78]/20 px-2 py-0.5 text-[8px] font-semibold text-[#c5d9b7]">@work</span>
           </div>
         ))}
       </div>
@@ -171,12 +171,12 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
           <div className="h-1.5 w-11/12 rounded-full bg-white/12" />
           <div className="h-1.5 w-3/4 rounded-full bg-white/12" />
         </div>
-        <div className="mt-3 flex items-center justify-between rounded-lg border border-teal-400/30 bg-teal-400/10 px-2 py-1.5">
-          <span className="flex items-center gap-1.5 text-[9px] text-teal-200">
-            <span className="grid size-4 place-items-center rounded bg-teal-400/20 text-[7px]">PDF</span>
+        <div className="mt-3 flex items-center justify-between rounded-lg border border-[#8fae78]/30 bg-[#8fae78]/10 px-2 py-1.5">
+          <span className="flex items-center gap-1.5 text-[9px] text-[#c5d9b7]">
+            <span className="grid size-4 place-items-center rounded bg-[#8fae78]/20 text-[7px]">PDF</span>
             resume.pdf
           </span>
-          <span className="text-[9px] font-semibold text-teal-300">Attached</span>
+          <span className="text-[9px] font-semibold text-[#a8c594]">Attached</span>
         </div>
       </div>
     );
@@ -184,18 +184,18 @@ function Visual({ kind }: { kind: Slide["visual"] }) {
   return (
     <div className="mx-auto w-full max-w-[230px]">
       <div className="flex items-center gap-2">
-        <span className="size-2 rounded-full bg-amber-300" />
+        <span className="size-2 rounded-full bg-[#f6dfa0]" />
         <span className="text-[10px] text-white/60">Follow-up scheduled</span>
       </div>
       <div className="mt-2 rounded-xl border border-white/12 bg-white/5 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold text-white/80">In 4 days</span>
-          <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[8px] font-semibold text-amber-200">Auto</span>
+          <span className="text-[10px] font-semibold text-white/80">After a few days</span>
+          <span className="rounded-full bg-[#f6dfa0]/20 px-2 py-0.5 text-[8px] font-semibold text-[#f6dfa0]">Auto</span>
         </div>
         <div className="mt-2 h-1.5 w-full rounded-full bg-white/12" />
         <div className="mt-1.5 h-1.5 w-2/3 rounded-full bg-white/12" />
-        <div className="mt-2.5 flex items-center gap-1 text-[9px] text-emerald-300">
-          <span className="size-1.5 rounded-full bg-emerald-400" /> Skipped if they reply
+        <div className="mt-2.5 flex items-center gap-1 text-[9px] text-[#c5d9b7]">
+          <span className="size-1.5 rounded-full bg-[#8fae78]" /> Skipped if they reply
         </div>
       </div>
     </div>
@@ -294,15 +294,15 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
       {open && (
         <div className="chat-panel" role="dialog" aria-label="ApplyEmail assistant">
           {/* Header */}
-          <div className="relative overflow-hidden bg-[#111009] px-4 pb-3 pt-3.5 text-white">
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-teal-400/50" aria-hidden="true" />
-            <div className="pointer-events-none absolute -right-10 -top-16 size-32 rounded-full border border-teal-400/20" aria-hidden="true" />
+          <div className="relative overflow-hidden bg-[#0f0e0a] px-4 pb-3 pt-3.5 text-white">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[#8fae78]/50" aria-hidden="true" />
+            <div className="pointer-events-none absolute -right-10 -top-16 size-32 rounded-full border border-[#8fae78]/20" aria-hidden="true" />
             <div className="relative flex items-center gap-3">
               <LogoMark size={36} tone="light" className="shadow-lg" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold leading-tight">Ava · ApplyEmail guide</p>
                 <p className="flex items-center gap-1.5 text-[11px] text-white/55">
-                  <span className="size-1.5 rounded-full bg-[#a4b885]" /> AI guide · ready to help
+                  <span className="size-1.5 rounded-full bg-[#8fae78]" /> AI guide · ready to help
                 </p>
               </div>
               <button
@@ -321,7 +321,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                   type="button"
                   onClick={() => setTab(value)}
                   className={`flex-1 rounded-md px-3 py-1.5 text-[12px] font-semibold transition ${
-                    tab === value ? "bg-white text-slate-900 shadow-sm" : "text-white/70 hover:text-white"
+                    tab === value ? "bg-white text-[#2b2820] shadow-sm" : "text-white/70 hover:text-white"
                   }`}
                 >
                   {value === "demo" ? "Product tour" : "Ask a question"}
@@ -355,7 +355,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                       aria-label={`Show step ${index + 1}`}
                       onClick={() => setSlide(index)}
                       className={`h-1.5 rounded-full transition-all ${
-                        index === slide ? "w-5 bg-sky-500" : "w-1.5 bg-slate-300 hover:bg-slate-400"
+                        index === slide ? "w-5 bg-[#3f5b36]" : "w-1.5 bg-[#d8d1c3] hover:bg-[#b7ae9d]"
                       }`}
                     />
                   ))}
@@ -364,7 +364,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                   <button
                     type="button"
                     onClick={() => setSlide((s) => (s - 1 + slides.length) % slides.length)}
-                    className="grid size-7 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50"
+                    className="grid size-7 place-items-center rounded-lg border border-[#e6dfd2] text-[#6b6457] transition hover:bg-[#faf7f1]"
                     aria-label="Previous"
                   >
                     <Glyph icon={ChevronLeft} size={14} />
@@ -372,7 +372,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                   <button
                     type="button"
                     onClick={() => setSlide((s) => (s + 1) % slides.length)}
-                    className="grid size-7 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50"
+                    className="grid size-7 place-items-center rounded-lg border border-[#e6dfd2] text-[#6b6457] transition hover:bg-[#faf7f1]"
                     aria-label="Next"
                   >
                     <Glyph icon={ChevronRight} size={14} />
@@ -406,7 +406,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                       key={reply}
                       type="button"
                       onClick={() => send(reply)}
-                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+                      className="rounded-full border border-[#e6dfd2] bg-[#faf7f1] px-2.5 py-1 text-[11px] font-medium text-[#6b6457] transition hover:border-[#a8c594] hover:bg-[#f1f6ed] hover:text-[#3f5b36]"
                     >
                       {reply}
                     </button>
@@ -415,7 +415,7 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
               )}
 
               <form
-                className="flex items-center gap-2 border-t border-slate-100 p-2.5"
+                className="flex items-center gap-2 border-t border-[#efe9dd] p-2.5"
                 onSubmit={(event) => {
                   event.preventDefault();
                   send(input);
@@ -425,13 +425,13 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   placeholder="Ask about the flow, emails, follow-ups…"
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-[12px] text-slate-800 outline-none transition focus:border-sky-400 focus:bg-white focus:ring-4 focus:ring-sky-100"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-[#e6dfd2] bg-[#faf7f1] px-3 text-[12px] text-[#2b2820] outline-none transition focus:border-[#8fae78] focus:bg-white focus:ring-4 focus:ring-[#e7f0df]"
                   aria-label="Type your question"
                 />
                 <button
                   type="submit"
                   disabled={!input.trim() || typing}
-                  className="grid size-9 shrink-0 place-items-center rounded-lg bg-indigo-700 text-white transition hover:brightness-105 disabled:opacity-40"
+                  className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#3f5b36] text-white transition hover:brightness-110 disabled:opacity-40"
                   aria-label="Send"
                 >
                   <Glyph icon={Send} size={16} />
@@ -442,20 +442,22 @@ export function Chatbot({ signedIn = false }: { signedIn?: boolean }) {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => (open ? closePanel() : openPanel("chat"))}
-        className="chat-launcher"
-        aria-label={open ? "Close assistant" : "Open ApplyEmail assistant"}
-        aria-expanded={open}
-      >
-        {open ? (
-          <Glyph icon={X} size={22} />
-        ) : (
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-4 4v-4.2A2.5 2.5 0 0 1 4 13.5v-8Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><circle cx="9" cy="9.5" r="1.1" fill="currentColor" /><circle cx="12.5" cy="9.5" r="1.1" fill="currentColor" /><circle cx="16" cy="9.5" r="1.1" fill="currentColor" /></svg>
-        )}
-        {!open && unread > 0 && <span className="chat-badge">{unread}</span>}
-      </button>
+      {!signedIn && (
+        <button
+          type="button"
+          onClick={() => (open ? closePanel() : openPanel("chat"))}
+          className="chat-launcher"
+          aria-label={open ? "Close assistant" : "Open ApplyEmail assistant"}
+          aria-expanded={open}
+        >
+          {open ? (
+            <Glyph icon={X} size={22} />
+          ) : (
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-4 4v-4.2A2.5 2.5 0 0 1 4 13.5v-8Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><circle cx="9" cy="9.5" r="1.1" fill="currentColor" /><circle cx="12.5" cy="9.5" r="1.1" fill="currentColor" /><circle cx="16" cy="9.5" r="1.1" fill="currentColor" /></svg>
+          )}
+          {!open && unread > 0 && <span className="chat-badge">{unread}</span>}
+        </button>
+      )}
     </>
   );
 }

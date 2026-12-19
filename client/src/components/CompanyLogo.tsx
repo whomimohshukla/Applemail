@@ -133,7 +133,7 @@ export function CompanyLogo({
         aria-label={`Open ${name} website`}
         title={`${name} — open website`}
         onClick={(event) => event.stopPropagation()}
-        className={`${baseClass} group transition duration-200 hover:-translate-y-0.5 hover:border-[#a4b885] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a4b885]/60 focus-visible:ring-offset-1`}
+        className={`${baseClass} group transition duration-200 hover:-translate-y-0.5 hover:border-[#8fae78] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fae78]/60 focus-visible:ring-offset-1`}
       >
         {inner}
       </a>

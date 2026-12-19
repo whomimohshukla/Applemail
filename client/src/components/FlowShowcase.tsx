@@ -16,8 +16,8 @@ export function FlowShowcase({
   onClose,
   active = 0,
   eyebrow = "THE APPLYEMAIL FLOW",
-  title = "Five steps from resume to reply",
-  subtitle = "Everything runs in one workspace: research, people, personal email, and a follow-up that takes care of itself.",
+  title = "Five steps from resume to follow-up",
+  subtitle = "Everything runs in one workspace: research, people, personal email, and automatic follow-ups. Free covers research; Starter and Pro unlock outreach.",
   onContinue,
   continueLabel = "Continue",
   onSecondary,
@@ -43,8 +43,8 @@ export function FlowShowcase({
       subtitle={subtitle}
       footer={
         <>
-          <p className="text-xs text-slate-500">
-            Step <span className="font-semibold text-slate-700">{active + 1}</span> of {DEMO_SLIDES.length}
+          <p className="text-xs text-[#857d6e]">
+            Step <span className="font-semibold text-[#3f5b36]">{active + 1}</span> of {DEMO_SLIDES.length}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {onSecondary && (
@@ -73,17 +73,17 @@ export function FlowShowcase({
             <div
               key={slide.eyebrow}
               className={`card-glow animate-in delay-${(index % 5) + 1} relative overflow-hidden p-4 ${
-                isActive ? "!border-sky-300 !bg-sky-50/60" : ""
+                isActive ? "!border-[#a8c594] !bg-[#f4f8f0]" : ""
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`grid size-9 place-items-center rounded-xl text-white ${
+                  className={`grid size-9 shrink-0 place-items-center rounded-xl text-white ${
                     isActive
-                      ? "bg-indigo-700 shadow-lg shadow-indigo-200"
+                      ? "bg-[#3f5b36] shadow-lg shadow-[#dbe7d1]"
                       : isDone
-                        ? "bg-emerald-500"
-                        : "bg-slate-800"
+                        ? "bg-[#5d7a4d]"
+                        : "bg-[#2b2820]"
                   }`}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -91,16 +91,16 @@ export function FlowShowcase({
                   </svg>
                 </span>
                 {isActive ? (
-                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">You are here</span>
+                  <span className="whitespace-nowrap rounded-full bg-[#e7f0df] px-2 py-0.5 text-[10px] font-semibold text-[#3f5b36]">You are here</span>
                 ) : isDone ? (
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Done</span>
+                  <span className="whitespace-nowrap rounded-full bg-[#e7f0df] px-2 py-0.5 text-[10px] font-semibold text-[#3f5b36]">Done</span>
                 ) : (
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">Step {index + 1}</span>
+                  <span className="whitespace-nowrap rounded-full bg-[#f2eee5] px-2 py-0.5 text-[10px] font-semibold text-[#7a7163]">Step {index + 1}</span>
                 )}
               </div>
-              <p className="mt-3 text-[10px] font-semibold tracking-[.12em] text-slate-400">{slide.eyebrow}</p>
-              <h3 className="mt-1 text-sm font-semibold text-slate-900">{slide.title}</h3>
-              <p className="mt-1.5 text-xs leading-5 text-slate-500">{slide.body}</p>
+              <p className="mt-3 text-[10px] font-semibold tracking-[.12em] text-[#857d6e]">{slide.eyebrow}</p>
+              <h3 className="mt-1 text-sm font-semibold text-[#24211c]">{slide.title}</h3>
+              <p className="mt-1.5 text-xs leading-5 text-[#6b6457]">{slide.body}</p>
             </div>
           );
         })}
