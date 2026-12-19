@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import { hasPremiumAccess } from "../services/subscription.service.js";
 
 export const PREMIUM_REQUIRED_MESSAGE =
-  "Full Access is required to see emails and contact details. Upgrade to unlock them.";
+  "Starter or Pro is required to see emails and contact details. Upgrade to unlock them.";
 
 /**
  * Blocks premium-only endpoints. The client hides these actions for free users,

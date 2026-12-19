@@ -65,7 +65,7 @@ const billingUrl = `${appUrl}/billing`;
 const workspaceUrl = `${appUrl}/workspace`;
 const trialLine = env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
   ? "Plans start at ₹249/month."
-  : "Try Full Access free — no card needed.";
+  : "Start free with 3 searches/month — Starter and Pro activate instantly in test mode.";
 
 /** Shared shell so every email has the same warm, solid-color ApplyEmail look. */
 function emailShell({ title, body, footer }: { title: string; body: string; footer?: string }) {
@@ -88,13 +88,13 @@ function emailShell({ title, body, footer }: { title: string; body: string; foot
 function promoBlock() {
   return `
     <div style="margin:28px 0 6px;padding:20px;border:1px solid #f0e2b4;border-radius:14px;background:#fdf6e3">
-      <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:1.6px;color:#7a6423">FULL ACCESS</p>
+      <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:1.6px;color:#7a6423">STARTER &amp; PRO</p>
       <p style="margin:8px 0 4px;font-size:16px;font-weight:700;color:#24211c">More contact details, more replies</p>
       <p style="margin:0;font-size:13px;line-height:1.6;color:#5d574c">
-        Verified work emails, phone numbers and social profiles, unlimited research, personalized sending and automatic follow-ups. ${trialLine}
+        Verified work emails, phone numbers and social profiles, 30 or 100 company searches a month, personalized sending and automatic follow-ups. ${trialLine}
       </p>
       <a href="${billingUrl}" style="display:inline-block;margin-top:14px;padding:10px 16px;border-radius:10px;background:#1a1813;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none">
-        See Full Access →
+        See plans →
       </a>
     </div>`;
 }
@@ -153,7 +153,7 @@ export async function deliverWelcomeEmail(email: string, name: string) {
     from,
     to: email,
     subject: "Welcome to ApplyEmail",
-    text: `Hi ${name},\n\nWelcome to ApplyEmail. Add your resume, describe the companies you want to find, and we will research real matches with sources. Then find decision-makers, write a personal email, send it, and schedule the follow-up.\n\n${trialLine} ${billingUrl}\n\nApplyEmail`,
+    text: `Hi ${name},\n\nWelcome to ApplyEmail. Add your resume, describe the companies you want to find, and we will research real matches with sources on the Free plan. Starter and Pro add verified work emails, personalized sending, and automatic follow-ups.\n\n${trialLine} ${billingUrl}\n\nApplyEmail`,
     html: emailShell({
       title: `Welcome, ${safeName.split(" ")[0] || "there"}.`,
       body: `
@@ -162,7 +162,7 @@ export async function deliverWelcomeEmail(email: string, name: string) {
           <li>Add your resume so matches are grounded in your experience.</li>
           <li>Describe the companies you want and review sourced results.</li>
           <li>Open a company to find the people who actually decide.</li>
-          <li>Send a personalized email with your resume attached.</li>
+          <li>On Starter and Pro, send a personalized email with your resume attached.</li>
           <li>Let the follow-up go out automatically if there is no reply.</li>
         </ol>
         <a href="${workspaceUrl}" style="display:inline-block;margin-top:18px;padding:11px 18px;border-radius:10px;background:#1a1813;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none">
