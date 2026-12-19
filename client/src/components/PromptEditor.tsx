@@ -84,7 +84,7 @@ export function PromptEditor({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-stretch justify-center bg-[#15130f]/55 backdrop-blur-[3px] sm:items-center sm:p-6"
+      className="fixed inset-0 z-[80] flex items-stretch justify-center bg-[#16140f]/55 backdrop-blur-[3px] sm:items-center sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -92,7 +92,7 @@ export function PromptEditor({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal-pop flex h-[100dvh] w-full flex-col overflow-hidden border border-black/10 bg-[#fbfaf6] shadow-[0_50px_140px_-50px_rgba(15,14,11,.7)] sm:h-[min(92vh,860px)] sm:max-w-5xl sm:rounded-[26px]">
+      <div className="modal-pop flex h-[100dvh] w-full flex-col overflow-hidden border border-black/10 bg-[#fcf9f4] shadow-[0_50px_140px_-50px_rgba(15,14,11,.7)] sm:h-[min(92vh,860px)] sm:max-w-5xl sm:rounded-[26px]">
         <header className="flex items-start justify-between gap-4 border-b border-[#e8e4d8] px-4 py-3.5 sm:px-7 sm:py-5">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-[#6d7f52]">
@@ -106,7 +106,7 @@ export function PromptEditor({
             type="button"
             onClick={onClose}
             aria-label="Close full-screen editor"
-            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#e0ddd4] bg-white text-neutral-500 transition hover:rotate-90 hover:border-[#a4b885] hover:text-neutral-900"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#dcd5c8] bg-white text-neutral-500 transition hover:rotate-90 hover:border-[#8fae78] hover:text-neutral-900"
           >
             <Glyph icon={X} size={16} />
           </button>
@@ -126,7 +126,7 @@ export function PromptEditor({
           </div>
         </div>
 
-        <footer className="border-t border-[#e8e4d8] bg-[#f7f5ee] px-4 py-3.5 sm:px-7 sm:py-4">
+        <footer className="border-t border-[#e8e4d8] bg-[#f6f2e9] px-4 py-3.5 sm:px-7 sm:py-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {presets.map((preset) => {
@@ -138,8 +138,8 @@ export function PromptEditor({
                     onClick={() => setDraft(preset.text)}
                     className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ring-1 ring-inset transition ${
                       active
-                        ? "bg-[#5f7247] text-white ring-[#5f7247]"
-                        : "bg-white text-neutral-600 ring-[#ddd9cd] hover:-translate-y-0.5 hover:text-[#4f5f3c] hover:ring-[#a4b885] hover:shadow-sm"
+                        ? "bg-[#4f6e44] text-white ring-[#4f6e44]"
+                        : "bg-white text-neutral-600 ring-[#dad3c5] hover:-translate-y-0.5 hover:text-[#435e3a] hover:ring-[#8fae78] hover:shadow-sm"
                     }`}
                   >
                     {preset.label}
@@ -148,7 +148,7 @@ export function PromptEditor({
               })}
             </div>
             <div className="flex items-center justify-between gap-3 lg:justify-end">
-              <span className={`text-[10px] font-medium tabular-nums ${count > maxLength * 0.9 ? "text-[#b54a24]" : "text-neutral-400"}`}>
+              <span className={`text-[10px] font-medium tabular-nums ${count > maxLength * 0.9 ? "text-[#a64221]" : "text-neutral-400"}`}>
                 {count.toLocaleString()}/{maxLength.toLocaleString()}
               </span>
               <div className="flex items-center gap-2">
@@ -168,9 +168,9 @@ export function PromptEditor({
             </div>
           </div>
           <p className="mt-2.5 hidden text-[10px] text-neutral-400 sm:block">
-            <kbd className="rounded border border-[#ddd9cd] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-neutral-500">Esc</kbd> to discard
+            <kbd className="rounded border border-[#dad3c5] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-neutral-500">Esc</kbd> to discard
             <span className="mx-2 text-neutral-300">·</span>
-            <kbd className="rounded border border-[#ddd9cd] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-neutral-500">⌘/Ctrl + Enter</kbd> to save
+            <kbd className="rounded border border-[#dad3c5] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-neutral-500">⌘/Ctrl + Enter</kbd> to save
           </p>
         </footer>
       </div>

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Glyph } from "./Glyph.js";
 
+type TourVideoElementRef = { current: HTMLVideoElement | null };
+
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const total = Math.floor(seconds);
@@ -13,37 +15,67 @@ function formatTime(seconds: number) {
  * Autoplay (muted) only while on screen — IntersectionObserver pauses it
  * when scrolled away so it never burns CPU/battery off-screen.
  */
-export function TourVideo({ src, poster }: { src: string; poster: string }) {
+export function TourVideo({
+  src,
+  poster,
+  videoRef: externalVideoRef
+}: {
+  src: string;
+  poster: string;
+  videoRef?: TourVideoElementRef;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const ownVideoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = externalVideoRef ?? ownVideoRef;
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const userPausedRef = useRef(false);
+  const visibleRef = useRef(false);
 
   // Play while visible, pause while off-screen (unless the user paused).
+  // A low threshold + retry on canplay/visibility keeps autoplay reliable
+  // when the preview is only partly on screen while scrolling.
   useEffect(() => {
     const container = containerRef.current;
     const video = videoRef.current;
     if (!container || !video) return;
+
+    const tryPlay = () => {
+      if (document.visibilityState === "hidden") return;
+      const attempt = video.play();
+      if (attempt) void attempt.catch(() => setPlaying(false));
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
+          visibleRef.current = entry.isIntersecting;
           if (entry.isIntersecting) {
-            if (!userPausedRef.current) {
-              void video.play().catch(() => setPlaying(false));
-            }
+            if (!userPausedRef.current) tryPlay();
           } else {
             video.pause();
           }
         });
       },
-      { threshold: 0.35 }
+      { threshold: 0.15 }
     );
     observer.observe(container);
-    return () => observer.disconnect();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && visibleRef.current && !userPausedRef.current) {
+        tryPlay();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function togglePlay() {
@@ -87,19 +119,30 @@ export function TourVideo({ src, poster }: { src: string; poster: string }) {
   return (
     <div
       ref={containerRef}
-      className="group/video relative aspect-video w-full overflow-hidden rounded-[24px] border border-white/60 bg-[#111009] shadow-[0_40px_90px_-35px_rgba(26,24,19,0.65)]"
+      className="group/video relative aspect-video w-full overflow-hidden rounded-[24px] border border-white/60 bg-[#0f0e0a] shadow-[0_40px_90px_-35px_rgba(26,24,19,0.65)]"
     >
       <video
         ref={videoRef}
         src={src}
         poster={poster}
+        autoPlay
         muted={muted}
         loop
         playsInline
         preload="metadata"
         className="absolute inset-0 h-full w-full object-contain"
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          userPausedRef.current = false;
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
+        onCanPlay={() => {
+          const video = videoRef.current;
+          if (video && visibleRef.current && !userPausedRef.current && video.paused) {
+            const attempt = video.play();
+            if (attempt) void attempt.catch(() => setPlaying(false));
+          }
+        }}
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
         onTimeUpdate={(event) => {
           const video = event.currentTarget;
@@ -132,7 +175,7 @@ export function TourVideo({ src, poster }: { src: string; poster: string }) {
         >
           <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/25 transition group-hover/bar:h-2" aria-hidden="true" />
           <span
-            className="absolute left-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[#f4976c] transition-[height] group-hover/bar:h-2"
+            className="absolute left-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[#ef8556] transition-[height] group-hover/bar:h-2"
             style={{ width: `${Math.round(progress * 100)}%` }}
             aria-hidden="true"
           />
