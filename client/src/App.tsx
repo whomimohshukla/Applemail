@@ -27,6 +27,7 @@ const CampaignsPage = lazy(() => import("./pages/CampaignsPage.js"));
 const CampaignCreatePage = lazy(() => import("./pages/CampaignCreatePage.js"));
 const CampaignDetailPage = lazy(() => import("./pages/CampaignDetailPage.js"));
 const SentPage = lazy(() => import("./pages/SentPage.js"));
+const FollowUpsPage = lazy(() => import("./pages/FollowUpsPage.js"));
 const BillingPage = lazy(() => named(import("./pages/BillingPage.js"), "BillingPage"));
 
 function PageLoader() {
@@ -36,11 +37,15 @@ function PageLoader() {
         <div className="flex items-center gap-2.5">
           <Wordmark className="text-[23px] text-neutral-900" />
         </div>
-        <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
+        <span className="size-4 animate-spin rounded-full border-2 border-[#cfe0bf] border-t-[#557648]" aria-hidden="true" />
       </div>
     </main>
   );
 }
+
+// Shared across StrictMode's double effect run so a visitor's landing-page
+// mount only asks the server once whether a session exists.
+let bootAuthRequest: Promise<{ user: User }> | null = null;
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -134,10 +139,16 @@ export default function App() {
   const loadUser = useCallback(async () => {
     setSessionError("");
     try {
-      const result = await request<{ user: User }>("/auth/me");
+      bootAuthRequest ??= request<{ user: User }>("/auth/me");
+      const result = await bootAuthRequest;
       setUser(result.user);
       setName(result.user.name);
+      // Start billing right after the session is confirmed instead of on
+      // mount, so signed-out visitors on the landing page never trigger a
+      // 401 billing request in the console.
+      billingBootRef.current = getBillingSummary().catch(() => null);
     } catch (loadError) {
+      bootAuthRequest = null;
       const message = loadError instanceof Error ? loadError.message : "Could not load your session.";
       if (message === "Authentication required") {
         setUser(null);
@@ -154,10 +165,6 @@ export default function App() {
   useEffect(() => {
     void loadUser();
   }, [loadUser]);
-
-  useEffect(() => {
-    billingBootRef.current = getBillingSummary().catch(() => null);
-  }, []);
 
   // Plan state is needed before the workspace renders: first-time accounts
   // choose a plan, and everyone else sees their live quota in the shell.
@@ -284,7 +291,7 @@ export default function App() {
             <div className="flex items-center gap-2.5">
                   <Wordmark className="text-[23px] text-neutral-900" />
             </div>
-            <span className="size-4 animate-spin rounded-full border-2 border-[#dbe4c4] border-t-[#708a53]" aria-hidden="true" />
+            <span className="size-4 animate-spin rounded-full border-2 border-[#cfe0bf] border-t-[#557648]" aria-hidden="true" />
           </div>
         </main>
       </ToastProvider>
@@ -411,6 +418,10 @@ export default function App() {
 
     if (pathname === "/contacts") {
       return <ContactsPage navigate={navigate} />;
+    }
+
+    if (pathname === "/follow-ups") {
+      return <FollowUpsPage navigate={navigate} />;
     }
 
     if (pathname === "/sent") {

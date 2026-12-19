@@ -35,7 +35,7 @@ export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
 
   return (
     <article
-      className="card-dark group relative cursor-pointer overflow-hidden p-5 shadow-sm outline-none animate-in focus-visible:ring-2 focus-visible:ring-[#a4b885] focus-visible:ring-offset-2"
+      className="card-dark group relative cursor-pointer overflow-hidden p-5 shadow-sm outline-none animate-in focus-visible:ring-2 focus-visible:ring-[#8fae78] focus-visible:ring-offset-2"
       onClick={() => onView(campaign)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -51,7 +51,7 @@ export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-semibold text-neutral-900">{campaign.name}</h3>
           {company && (
-            <p className="mt-0.5 truncate text-[11px] font-semibold uppercase tracking-[.12em] text-[#6b7a52]">
+            <p className="mt-0.5 truncate text-[11px] font-semibold uppercase tracking-[.12em] text-[#5a7048]">
               {company.name}
             </p>
           )}
@@ -63,15 +63,15 @@ export default function CampaignCard({ campaign, onView }: CampaignCardProps) {
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-[#f8f6f1] px-3 py-2.5">
+        <div className="rounded-xl bg-[#f6f2e9] px-3 py-2.5">
           <p className="text-xl font-semibold tracking-tight text-neutral-900">{campaign.sentCount}</p>
           <p className="text-[10px] font-medium uppercase tracking-wide text-neutral-500">Sent</p>
         </div>
-        <div className="rounded-xl bg-[#f8f6f1] px-3 py-2.5">
+        <div className="rounded-xl bg-[#f6f2e9] px-3 py-2.5">
           <p className="text-xl font-semibold tracking-tight text-neutral-900">{campaign.replyCount}</p>
           <p className="text-[10px] font-medium uppercase tracking-wide text-neutral-500">Replies</p>
         </div>
-        <div className="rounded-xl bg-[#f8f6f1] px-3 py-2.5">
+        <div className="rounded-xl bg-[#f6f2e9] px-3 py-2.5">
           <p className="text-xl font-semibold tracking-tight text-neutral-900">{replyRate}%</p>
           <p className="text-[10px] font-medium uppercase tracking-wide text-neutral-500">Reply rate</p>
         </div>
