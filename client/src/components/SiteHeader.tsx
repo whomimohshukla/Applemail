@@ -11,11 +11,12 @@ import {
   X
 } from "lucide-react";
 import { LogoMark, Wordmark } from "./Logo.js";
+import { UserAvatar } from "./UserAvatar.js";
 import { FlowShowcase } from "./FlowShowcase.js";
 import { request } from "../lib/api.js";
 
 type NavItem = { label: string; path: string; match: (path: string) => boolean };
-type HeaderUser = { name: string; email: string };
+type HeaderUser = { id: string; name: string; email: string };
 
 /**
  * Signed-in bar stays minimal on purpose: the four workspace destinations.
@@ -52,7 +53,7 @@ function loadHeaderUser(): Promise<HeaderUser | null> {
   pendingUser ??= (async () => {
     try {
       const result = await request<{ user: HeaderUser }>("/auth/me");
-      cachedUser = { name: result.user.name, email: result.user.email };
+      cachedUser = { id: result.user.id, name: result.user.name, email: result.user.email };
       return cachedUser;
     } catch {
       // Do not cache a transient failure (rate limit, network blip) — the
@@ -80,7 +81,7 @@ function initialsOf(user: HeaderUser | null) {
  * No link is repeated anywhere else in the bar. Ask Ava lives only in the
  * floating chat launcher, so it isn't duplicated here three times anymore.
  */
-export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
+export function SiteHeader({ signedIn = false, onWatchTour }: { signedIn?: boolean; onWatchTour?: () => void }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
@@ -225,9 +226,24 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
           {!signedIn ? (
             <>
               <nav className="hidden flex-1 items-center justify-center gap-8 md:flex" aria-label="Main navigation">
-                <a className="site-nav-link" href="#preview">How it works</a>
+                <a
+                  className="site-nav-link"
+                  href="#preview"
+                  onClick={(event) => {
+                    if (onWatchTour) {
+                      event.preventDefault();
+                      onWatchTour();
+                    }
+                  }}
+                >
+                  How it works
+                </a>
                 <a className="site-nav-link" href="#features">Why ApplyEmail</a>
-                <button type="button" className="site-nav-link" onClick={() => setTourOpen(true)}>
+                <button
+                  type="button"
+                  className="site-nav-link"
+                  onClick={() => (onWatchTour ? onWatchTour() : setTourOpen(true))}
+                >
                   Product tour
                 </button>
               </nav>
@@ -270,9 +286,17 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
                   aria-label={user ? `Account menu for ${user.name}` : "Account menu"}
                   className="group flex items-center gap-2 rounded-full py-1 pl-1 pr-1.5 transition hover:bg-neutral-900/[0.05]"
                 >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-[12px] font-semibold text-white ring-2 ring-transparent transition group-hover:ring-[#a4b885]/70">
-                    {initials ?? <User size={16} aria-hidden="true" />}
-                  </span>
+                  {user ? (
+                    <UserAvatar
+                      user={user}
+                      size={36}
+                      className="shrink-0 ring-2 ring-transparent transition group-hover:ring-[#8fae78]/60"
+                    />
+                  ) : (
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-neutral-900 text-[12px] font-semibold text-white ring-2 ring-transparent transition group-hover:ring-[#8fae78]/70">
+                      {initials ?? <User size={16} aria-hidden="true" />}
+                    </span>
+                  )}
                   {firstName && (
                     <span className="hidden max-w-28 truncate text-[13px] font-semibold text-neutral-800 lg:block">
                       {firstName}
@@ -290,12 +314,16 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
                     role="menu"
                     aria-label="Account menu"
                     onKeyDown={onMenuKeyDown}
-                    className="site-menu absolute right-0 top-[calc(100%+10px)] w-64 origin-top-right rounded-2xl border border-[#e7e2d6] bg-white p-1.5 shadow-[0_28px_60px_-24px_rgba(26,24,19,0.4)]"
+                    className="site-menu absolute right-0 top-[calc(100%+10px)] w-64 origin-top-right rounded-2xl border border-[#e6dfd2] bg-white p-1.5 shadow-[0_28px_60px_-24px_rgba(26,24,19,0.4)]"
                   >
                     <div className="flex items-center gap-3 px-3 pb-2.5 pt-2">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[13px] font-bold text-[#41502f]">
-                        {initials ?? <User size={17} aria-hidden="true" />}
-                      </span>
+                      {user ? (
+                        <UserAvatar user={user} size={40} className="shrink-0" />
+                      ) : (
+                        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#eaf2e2] text-[13px] font-bold text-[#3a5033]">
+                          {initials ?? <User size={17} aria-hidden="true" />}
+                        </span>
+                      )}
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-neutral-900">
                           {user?.name?.trim() || "Your account"}
@@ -312,7 +340,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
                         type="button"
                         role="menuitem"
                         onClick={item.onSelect}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-neutral-700 transition hover:bg-[#f2f5ea] hover:text-neutral-900"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-neutral-700 transition hover:bg-[#ebf3e4] hover:text-neutral-900"
                       >
                         <item.icon size={16} aria-hidden="true" className="shrink-0 text-neutral-400" />
                         {item.label}
@@ -347,7 +375,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
         </div>
 
         {mobileOpen && (
-          <nav className="site-menu border-t border-[#eee9dd] bg-white/95 md:hidden" aria-label={signedIn ? "Workspace navigation" : "Main navigation"}>
+          <nav className="site-menu border-t border-[#efe9dd] bg-white/95 md:hidden" aria-label={signedIn ? "Workspace navigation" : "Main navigation"}>
             <div className="mx-auto grid w-full max-w-6xl gap-1 px-4 py-3">
               {signedIn
                 ? workspaceNav.map((item) => {
@@ -358,7 +386,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
                         type="button"
                         onClick={() => go(item.path)}
                         aria-current={active ? "page" : undefined}
-                        className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-[#f6f4ee] ${active ? "bg-[#eef1e6] font-semibold text-neutral-900" : "text-neutral-700"}`}
+                        className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-[#f4f0e8] ${active ? "bg-[#eaf2e2] font-semibold text-neutral-900" : "text-neutral-700"}`}
                       >
                         {item.label}
                       </button>
@@ -366,21 +394,34 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
                   })
                 : (
                     <>
-                      <a href="#preview" onClick={() => setMobileOpen(false)} className="rounded-xl px-3 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-[#f6f4ee]">How it works</a>
-                      <a href="#features" onClick={() => setMobileOpen(false)} className="rounded-xl px-3 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-[#f6f4ee]">Why ApplyEmail</a>
+                      <a
+                        href="#preview"
+                        onClick={(event) => {
+                          setMobileOpen(false);
+                          if (onWatchTour) {
+                            event.preventDefault();
+                            onWatchTour();
+                          }
+                        }}
+                        className="rounded-xl px-3 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-[#f4f0e8]"
+                      >
+                        How it works
+                      </a>
+                      <a href="#features" onClick={() => setMobileOpen(false)} className="rounded-xl px-3 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-[#f4f0e8]">Why ApplyEmail</a>
                       <button
                         type="button"
                         onClick={() => {
                           setMobileOpen(false);
-                          setTourOpen(true);
+                          if (onWatchTour) onWatchTour();
+                          else setTourOpen(true);
                         }}
-                        className="rounded-xl px-3 py-2.5 text-left text-sm font-medium text-neutral-700 transition hover:bg-[#f6f4ee]"
+                        className="rounded-xl px-3 py-2.5 text-left text-sm font-medium text-neutral-700 transition hover:bg-[#f4f0e8]"
                       >
                         Product tour
                       </button>
                       <div className="mx-2 my-1.5 h-px bg-neutral-100" aria-hidden="true" />
                       <div className="grid grid-cols-2 gap-2 pb-1">
-                        <button type="button" onClick={() => go("/login")} className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-800 transition hover:border-[#a4b885]">Sign in</button>
+                        <button type="button" onClick={() => go("/login")} className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm font-semibold text-neutral-800 transition hover:border-[#8fae78]">Sign in</button>
                         <button type="button" onClick={() => go("/signup")} className="rounded-xl bg-neutral-900 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-700">Get started</button>
                       </div>
                     </>
@@ -395,7 +436,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
         onClose={() => setTourOpen(false)}
         eyebrow="PRODUCT TOUR"
         title="A guided look at ApplyEmail"
-        subtitle="Five connected steps — no spreadsheets, no copy-paste, no forgotten follow-ups."
+        subtitle="Five connected steps — start free with company research, then unlock verified work emails, sending, and automatic follow-ups on Starter or Pro."
         onContinue={() => {
           setTourOpen(false);
           appNavigate(signedIn ? "/workspace" : "/signup");

@@ -199,7 +199,7 @@ export async function checkoutPlan(plan: PlanId): Promise<BillingSummary> {
       modal: {
         ondismiss: () => reject(new Error("Checkout closed before payment was completed."))
       },
-      theme: { color: "#f4976c" }
+      theme: { color: "#ef8556" }
     });
     checkout.open();
   });

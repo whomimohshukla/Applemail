@@ -29,34 +29,14 @@ const LOADER_DELAY_MS = 250;
 /** Once shown, keep it visible at least this long so it doesn't flash. */
 const LOADER_MIN_VISIBLE_MS = 500;
 
-const KIND_STYLES: Record<
+const KIND_META: Record<
   ToastKind,
-  { icon: typeof CheckCircle2; iconClass: string; barClass: string; borderClass: string }
+  { icon: typeof CheckCircle2; label: string }
 > = {
-  success: {
-    icon: CheckCircle2,
-    iconClass: "bg-[#eef1e6] text-[#5f7247]",
-    barClass: "bg-[#8ba26b]",
-    borderClass: "border-[#dbe4c4]"
-  },
-  error: {
-    icon: AlertCircle,
-    iconClass: "bg-[#fdeee6] text-[#b74b22]",
-    barClass: "bg-[#d95f2e]",
-    borderClass: "border-[#f3cdb8]"
-  },
-  warning: {
-    icon: AlertTriangle,
-    iconClass: "bg-[#fdf6da] text-[#b98327]",
-    barClass: "bg-[#e8bd52]",
-    borderClass: "border-[#f3d77e]"
-  },
-  info: {
-    icon: Info,
-    iconClass: "bg-[#f1efe8] text-neutral-700",
-    barClass: "bg-neutral-400",
-    borderClass: "border-neutral-200"
-  }
+  success: { icon: CheckCircle2, label: "Success" },
+  error: { icon: AlertCircle, label: "Something went wrong" },
+  warning: { icon: AlertTriangle, label: "Heads up" },
+  info: { icon: Info, label: "Notice" }
 };
 
 function ToastCard({
@@ -87,12 +67,13 @@ function ToastCard({
     return () => window.clearInterval(timer);
   }, [hovering, item.duration, item.id]);
 
-  const style = KIND_STYLES[item.kind];
-  const Icon = style.icon;
+  const meta = KIND_META[item.kind];
+  const Icon = meta.icon;
 
   return (
     <div
       role={item.kind === "error" ? "alert" : "status"}
+      data-kind={item.kind}
       onMouseEnter={() => {
         remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
         setHovering(true);
@@ -101,29 +82,35 @@ function ToastCard({
         deadlineRef.current = Date.now() + remainingRef.current;
         setHovering(false);
       }}
-      className={`toast-card ${item.leaving ? "toast-leaving" : ""} pointer-events-auto relative overflow-hidden rounded-2xl border ${style.borderClass} bg-white shadow-[0_24px_50px_-24px_rgba(26,24,19,0.45)]`}
+      className={`toast-card pointer-events-auto ${item.leaving ? "toast-leaving" : ""}`}
     >
-      <div className="flex items-start gap-3 px-4 py-3">
-        <span className={`grid size-9 shrink-0 place-items-center rounded-full ${style.iconClass}`}>
-          <Icon size={17} aria-hidden="true" />
+      <div className="flex items-start gap-3 px-4 py-3.5 pl-[18px]">
+        <span className="toast-icon" aria-hidden="true">
+          <Icon size={18} strokeWidth={2.05} />
         </span>
         <span className="min-w-0 flex-1 pt-0.5">
-          <span className="block text-[13px] font-semibold leading-snug text-neutral-900">{item.message}</span>
+          <span className="toast-kind">{meta.label}</span>
+          <span className="toast-message">{item.message}</span>
           {item.description && (
-            <span className="mt-0.5 block text-xs leading-snug text-neutral-500">{item.description}</span>
+            <span className="toast-desc">{item.description}</span>
           )}
         </span>
         <button
           type="button"
           onClick={() => onExpire(item.id)}
           aria-label="Dismiss notification"
-          className="grid size-7 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
+          className="toast-close"
         >
-          <X size={14} aria-hidden="true" />
+          <X size={14} strokeWidth={2.2} aria-hidden="true" />
         </button>
       </div>
-      <div className="h-[3px] w-full bg-neutral-100" aria-hidden="true">
-        <div className={`h-full ${style.barClass}`} style={{ width: `${Math.round(progress * 100)}%` }} />
+      <div className="toast-progress" aria-hidden="true">
+        <span
+          style={{
+            transform: `scaleX(${Math.max(0, Math.min(1, progress))})`,
+            transition: hovering ? "none" : undefined
+          }}
+        />
       </div>
     </div>
   );
@@ -154,7 +141,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((current) => current.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
     window.setTimeout(() => {
       setToasts((current) => current.filter((item) => item.id !== id));
-    }, 180);
+    }, 220);
   }, []);
 
   useEffect(() => {
