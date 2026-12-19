@@ -508,7 +508,7 @@ export default function CampaignDetailPage({
                 type="button"
                 onClick={() => setConfirmAction('delete')}
                 disabled={actionLoading}
-                className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center !text-[#8a3012]"
+                className="btn-ghost btn-sm max-sm:flex-1 max-sm:justify-center !text-[#8e3619]"
               >
                 <Glyph icon={Trash2} size={14} /> Delete campaign
               </button>
@@ -523,12 +523,12 @@ export default function CampaignDetailPage({
 
           <section className="card-dark animate-in delay-2 p-5 sm:p-6">
             <h2 className="mb-3 text-sm font-semibold text-neutral-900">Email subject</h2>
-            <div className="mb-4 whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 text-sm text-neutral-800">
+            <div className="mb-4 whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f6f2e9] p-3.5 text-sm text-neutral-800">
               {campaign.subject}
             </div>
 
             <h2 className="mb-3 mt-6 text-sm font-semibold text-neutral-900">Email template</h2>
-            <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f8f6f1] p-3.5 font-mono text-xs leading-relaxed text-neutral-700">
+            <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#f6f2e9] p-3.5 font-mono text-xs leading-relaxed text-neutral-700">
               {campaign.templateBody}
             </div>
           </section>
@@ -539,7 +539,7 @@ export default function CampaignDetailPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-neutral-900">Recipients ({recipients.length})</h2>
               {campaign.status === 'DRAFT' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 text-[10px] font-semibold text-[#4f5f3c]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaf2e2] px-2.5 py-1 text-[10px] font-semibold text-[#435e3a]">
                   <Glyph icon={Sparkles} size={11} /> Personal drafts ready
                 </span>
               )}
@@ -554,7 +554,7 @@ export default function CampaignDetailPage({
                   return (
                     <li key={cc.id}>
                       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eef1e6] text-[11px] font-bold text-[#4f5f3c]">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eaf2e2] text-[11px] font-bold text-[#435e3a]">
                           {cc.contact.fullName.slice(0, 2).toUpperCase()}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -585,7 +585,7 @@ export default function CampaignDetailPage({
                           <button
                             type="button"
                             onClick={() => openRecipient(cc)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:border-[#a4b885] hover:bg-[#f5f8ee] hover:text-[#4f5f3c]"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition hover:border-[#8fae78] hover:bg-[#f3f7ef] hover:text-[#435e3a]"
                           >
                             <Glyph icon={Mail} size={12} /> {sent ? 'View email' : 'Review / edit'}
                           </button>
@@ -596,7 +596,7 @@ export default function CampaignDetailPage({
                 })}
               </ul>
             ) : (
-              <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-[#f8f6f1] p-6 text-center">
+              <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-[#f6f2e9] p-6 text-center">
                 <span className="mx-auto grid size-12 place-items-center rounded-full bg-neutral-100 text-neutral-500" aria-hidden="true">
                   <Glyph icon={Inbox} size={20} />
                 </span>
@@ -609,17 +609,17 @@ export default function CampaignDetailPage({
           <section className="card-dark animate-in delay-4 p-5 sm:p-6">
             <h2 className="mb-4 text-sm font-semibold text-neutral-900">Campaign settings</h2>
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f6f2e9] px-3 py-2">
                 <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Paperclip} size={14} /> Resume</span>
                 <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium ring-1 ring-inset ${campaign.includeResume ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
                   {campaign.includeResume ? 'Attached' : 'Not attached'}
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f6f2e9] px-3 py-2">
                 <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Clock} size={14} /> Delay between emails</span>
                 <span className="text-sm font-medium text-neutral-900">{campaign.delayBetweenEmails}s</span>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f8f6f1] px-3 py-2">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#f6f2e9] px-3 py-2">
                 <span className="inline-flex items-center gap-2 text-sm text-neutral-600"><Glyph icon={Users} size={14} /> Follow-up</span>
                 <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium ring-1 ring-inset ${campaign.followUpEnabled ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-neutral-50 text-neutral-600 ring-neutral-200'}`}>
                   {campaign.followUpEnabled ? `After ${campaign.followUpDays} days` : 'Off'}
@@ -644,11 +644,11 @@ export default function CampaignDetailPage({
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-500">
               {recipientMessage?.metadata?.resumeFileName ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 font-semibold text-[#4f5f3c]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaf2e2] px-2.5 py-1 font-semibold text-[#435e3a]">
                   <Glyph icon={Paperclip} size={11} /> {recipientMessage.metadata.resumeFileName}
                 </span>
               ) : campaign.includeResume ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1e6] px-2.5 py-1 font-semibold text-[#4f5f3c]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaf2e2] px-2.5 py-1 font-semibold text-[#435e3a]">
                   <Glyph icon={Paperclip} size={11} /> Resume attached on send
                 </span>
               ) : (
@@ -695,9 +695,9 @@ export default function CampaignDetailPage({
             )}
 
             {recipientEditable && emailsOf(recipient.contact).length > 1 && (
-              <div className="rounded-xl border border-[#dbe4c4] bg-[#f6f8ef] p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#55613f]">Send to</p>
-                <p className="mt-1 text-[11px] leading-5 text-[#55613f]">
+              <div className="rounded-xl border border-[#cfe0bf] bg-[#f3f7ef] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#465c3f]">Send to</p>
+                <p className="mt-1 text-[11px] leading-5 text-[#465c3f]">
                   All saved addresses are listed. Choose the one that should receive this email; follow-ups use the same address.
                 </p>
                 <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
@@ -709,13 +709,13 @@ export default function CampaignDetailPage({
                       onClick={() => void changeSendingEmail(email)}
                       className={`flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition disabled:cursor-default ${
                         email === recipient.contact.email
-                          ? 'border-[#a4b885] bg-white font-semibold text-[#41502f]'
-                          : 'border-transparent bg-white/70 text-neutral-600 hover:border-[#c5d3a5]'
+                          ? 'border-[#8fae78] bg-white font-semibold text-[#3a5033]'
+                          : 'border-transparent bg-white/70 text-neutral-600 hover:border-[#aec99b]'
                       }`}
                     >
-                      <span className={`size-2 shrink-0 rounded-full ${email === recipient.contact.email ? 'bg-[#5f7247]' : 'bg-neutral-300'}`} aria-hidden="true" />
+                      <span className={`size-2 shrink-0 rounded-full ${email === recipient.contact.email ? 'bg-[#4f6e44]' : 'bg-neutral-300'}`} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{email}</span>
-                      {email === recipient.contact.email && <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-[#5f7247]">Sending</span>}
+                      {email === recipient.contact.email && <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-[#4f6e44]">Sending</span>}
                     </button>
                   ))}
                 </div>
@@ -735,7 +735,7 @@ export default function CampaignDetailPage({
                   maxLength={200}
                 />
               ) : (
-                <p className="rounded-xl border border-neutral-200 bg-[#fbfaf6] px-3.5 py-2.5 text-sm font-semibold text-neutral-900">
+                <p className="rounded-xl border border-neutral-200 bg-[#fcf9f4] px-3.5 py-2.5 text-sm font-semibold text-neutral-900">
                   {draftSubject || recipientMessage?.subject}
                 </p>
               )}
@@ -753,13 +753,13 @@ export default function CampaignDetailPage({
               {recipientEditable ? (
                 <textarea
                   id="recipient-body"
-                  className="min-h-72 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3.5 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                  className="min-h-72 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3.5 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15"
                   value={draftBody}
                   onChange={(event) => setDraftBody(event.target.value)}
                   maxLength={12000}
                 />
               ) : (
-                <div className="whitespace-pre-wrap break-words rounded-xl border border-neutral-200 bg-[#fbfaf6] p-4 text-sm leading-7 text-neutral-800 [overflow-wrap:anywhere]">
+                <div className="whitespace-pre-wrap break-words rounded-xl border border-neutral-200 bg-[#fcf9f4] p-4 text-sm leading-7 text-neutral-800 [overflow-wrap:anywhere]">
                   {draftBody}
                 </div>
               )}
@@ -772,7 +772,7 @@ export default function CampaignDetailPage({
                 </label>
                 <textarea
                   id="recipient-follow-up"
-                  className="min-h-24 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#a4b885] focus:ring-4 focus:ring-[#a4b885]/15"
+                  className="min-h-24 w-full resize-y rounded-xl border border-neutral-200 bg-white p-3 text-sm leading-6 text-neutral-800 outline-none transition focus:border-[#8fae78] focus:ring-4 focus:ring-[#8fae78]/15"
                   value={draftFollowUp}
                   onChange={(event) => setDraftFollowUp(event.target.value)}
                   placeholder="2–3 short sentences: check in gently and offer to help. No resume or links."
@@ -782,7 +782,7 @@ export default function CampaignDetailPage({
             )}
 
             {!recipientEditable && recipientFollowUp && (
-              <div className="rounded-xl border border-neutral-200 bg-[#fbfaf6] p-3.5 text-xs leading-5 text-neutral-600">
+              <div className="rounded-xl border border-neutral-200 bg-[#fcf9f4] p-3.5 text-xs leading-5 text-neutral-600">
                 <p className="font-semibold text-neutral-800">Follow-up · {recipientFollowUp.status}</p>
                 <p className="mt-1">
                   {recipientFollowUp.sentAt

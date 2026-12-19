@@ -76,10 +76,10 @@ function displayUrl(url: string) {
 }
 
 function fitTone(person: LeadFinderPerson) {
-  if (person.isBestMatch) return "bg-[#a4b885]";
-  if (person.fitScore >= 75) return "bg-[#8ba26b]";
-  if (person.fitScore >= 55) return "bg-[#f4976c]";
-  return "bg-[#cbc7bb]";
+  if (person.isBestMatch) return "bg-[#8fae78]";
+  if (person.fitScore >= 75) return "bg-[#74965f]";
+  if (person.fitScore >= 55) return "bg-[#ef8556]";
+  return "bg-[#cfc7b9]";
 }
 
 export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
@@ -362,7 +362,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
         <section className="glass-card mt-6 p-5 sm:p-7">
           <div className="flex items-start gap-4">
             <span
-              className="hidden size-12 shrink-0 place-items-center rounded-2xl bg-[#15130f] text-[#fbe8a6] shadow-[0_16px_30px_-18px_rgba(26,24,19,.9)] sm:grid"
+              className="hidden size-12 shrink-0 place-items-center rounded-2xl bg-[#16140f] text-[#f6dfa0] shadow-[0_16px_30px_-18px_rgba(26,24,19,.9)] sm:grid"
               aria-hidden="true"
             >
               <Glyph icon={Telescope} size={22} />
@@ -417,7 +417,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
               <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11.5px] text-neutral-500">
                 <span className="font-semibold text-neutral-600">Works with</span>
                 {inputHints.map((hint) => (
-                  <span key={hint} className="rounded-full border border-[#e4e1d8] bg-white/80 px-2.5 py-1">
+                  <span key={hint} className="rounded-full border border-[#e6dfd2] bg-white/80 px-2.5 py-1">
                     {hint}
                   </span>
                 ))}
@@ -462,7 +462,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                   <div key={step.title} className="card-dark p-5">
                     <div className="flex items-center justify-between">
                       <span
-                        className="grid size-10 place-items-center rounded-xl bg-[#f1efe8] text-[#3f3a2f]"
+                        className="grid size-10 place-items-center rounded-xl bg-[#f0ece3] text-[#3f3a2f]"
                         aria-hidden="true"
                       >
                         <Icon size={18} />
@@ -545,7 +545,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                         href={result.company.linkedinUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 font-medium text-[#0A66C2] underline decoration-[#0A66C2]/30 underline-offset-4"
+                        className="inline-flex items-center gap-1.5 font-medium text-[#3f5b36] underline decoration-[#3f5b36]/30 underline-offset-4"
                       >
                         <span className="inline-flex shrink-0 scale-[.78]" aria-hidden="true">
                           <LinkedInIcon />
@@ -642,8 +642,8 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                 <section className="alert alert-success mt-4 items-start" role="status" id="lead-finder-saved">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 size={16} className="shrink-0 text-[#4a5f34]" aria-hidden="true" />
-                      <p className="text-[13.5px] font-semibold text-[#2c3723]">
+                      <CheckCircle2 size={16} className="shrink-0 text-[#3f5a36]" aria-hidden="true" />
+                      <p className="text-[13.5px] font-semibold text-[#2a3924]">
                         Saved {saveResult.contacts.length}{" "}
                         {saveResult.contacts.length === 1 ? "person" : "people"} to People
                         {saveResult.emailsFound > 0
@@ -655,12 +655,12 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                       {saveResult.contacts.map((contact) => (
                         <li
                           key={contact.id}
-                          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#cdd8bd] bg-white/70 px-3 py-2 text-[12.5px]"
+                          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#c2d6b2] bg-white/70 px-3 py-2 text-[12.5px]"
                         >
                           <span className="font-semibold text-neutral-900">{contact.fullName}</span>
                           {contact.position && <span className="text-neutral-600">{contact.position}</span>}
                           {contact.email ? (
-                            <span className="inline-flex items-center gap-1 text-[#3a482b]">
+                            <span className="inline-flex items-center gap-1 text-[#334a2f]">
                               <Mail size={13} aria-hidden="true" /> {contact.email}
                             </span>
                           ) : (
@@ -682,7 +682,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                       ))}
                     </ul>
                     {saveResult.warnings.length > 0 && (
-                      <ul className="mt-2.5 grid gap-1 text-[12px] leading-5 text-[#7d571f]">
+                      <ul className="mt-2.5 grid gap-1 text-[12px] leading-5 text-[#75561f]">
                         {saveResult.warnings.map((warning) => (
                           <li key={warning}>{warning}</li>
                         ))}
@@ -728,7 +728,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
 
               {result.people.length > 0 ? (
                 <>
-                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[#e4e1d8] bg-white/80 px-4 py-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[#e6dfd2] bg-white/80 px-4 py-3">
                     <p className="text-[12.5px] font-semibold text-neutral-700">
                       {selectedPeople.length > 0
                         ? `${selectedPeople.length} selected`
@@ -764,13 +764,13 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                           key={key}
                           className={`card-glow flex flex-col p-5 ${
                             person.isBestMatch && result.people.length > 1
-                              ? "md:col-span-2 !border-[#b9c9a1] bg-[#fbfdf7]"
+                              ? "md:col-span-2 !border-[#a8c594] bg-[#fbfdf7]"
                               : ""
-                          } ${isSelected && !isSaved ? "!border-[#a4b885] ring-1 ring-[#a4b885]/35" : ""}`}
+                          } ${isSelected && !isSaved ? "!border-[#8fae78] ring-1 ring-[#8fae78]/35" : ""}`}
                         >
                           <div className="flex items-start gap-3">
                             <span
-                              className="grid size-12 shrink-0 place-items-center rounded-full border border-[#dbe4c4] bg-[#eef1e6] text-[13px] font-semibold text-[#4a5f34]"
+                              className="grid size-12 shrink-0 place-items-center rounded-full border border-[#cfe0bf] bg-[#eaf2e2] text-[13px] font-semibold text-[#3f5a36]"
                               aria-hidden="true"
                             >
                               {initialsOf(person.fullName)}
@@ -817,10 +817,10 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                                     ? `Deselect ${person.fullName}`
                                     : `Select ${person.fullName}`
                                 }
-                                className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a4b885] ${
+                                className={`grid size-6 shrink-0 place-items-center rounded-full border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fae78] ${
                                   isSelected
-                                    ? "border-transparent bg-[#1a1813] text-white"
-                                    : "border-neutral-300 bg-white text-transparent hover:border-[#a4b885]"
+                                    ? "border-transparent bg-[#17150f] text-white"
+                                    : "border-neutral-300 bg-white text-transparent hover:border-[#8fae78]"
                                 }`}
                               >
                                 <Glyph icon={Check} size={12} strokeWidth={3} />
@@ -868,7 +868,7 @@ export function LeadFinderPage({ navigate }: { navigate: Navigate }) {
                             </a>
                             <div className="ml-auto">
                               {isSaved ? (
-                                <span className="text-[11.5px] font-semibold text-[#41502f]">
+                                <span className="text-[11.5px] font-semibold text-[#3a5033]">
                                   In People
                                 </span>
                               ) : (

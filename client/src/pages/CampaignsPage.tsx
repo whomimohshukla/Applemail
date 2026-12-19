@@ -60,7 +60,7 @@ export default function CampaignsPage({ navigate }: { navigate: (path: string) =
             <p className="eyebrow">Outreach campaigns</p>
             <h1 className="page-title">Campaigns</h1>
             <p className="page-subtitle">
-              Build a sequence from your contacts, send it from Gmail, and track replies and follow-ups in one place.
+              On Starter and Pro, build a sequence from your contacts, send it from Gmail, and track replies and follow-ups in one place.
             </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
